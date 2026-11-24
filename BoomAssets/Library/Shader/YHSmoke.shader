@@ -1,0 +1,274 @@
+Shader "Practice/SmokeSilhouette"
+{
+    Properties
+    {
+        _SmokeMask("烟雾遮罩",2D) = "white" {}
+        _SmokeColor("调试颜色",Color) = (0.65,0.65,0.65,1)
+        [Space(30)]
+        _NormalMap("烟雾法线",2D) = "bump" {}
+        [Toggle(_SMOKE_SPECULAR)]_SmokeSpecular("PBR 镜面与环境反射",Float) = 1
+        _Roughness("感知粗糙度",Range(0,1)) = 1
+        _Metallic("金属度",Range(0,1)) = 0
+        [NoScaleOffset]_BRDFLut("UE4 环境反射近似表",2D) = "black" {}
+        _DetailFadeStart("远景细节淡出开始",Float) = 35
+        _DetailFadeEnd("远景细节淡出结束",Float) = 55
+        [HDR]_Emission_Color("火光颜色",Color) = (135.58704,0,0,0)
+
+    }
+    SubShader
+    {
+        Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Transparent" "RenderType"="Transparent" }
+        Pass
+        {
+            Tags { "LightMode"="UniversalForward" }
+            Blend SrcAlpha OneMinusSrcAlpha
+            ZWrite Off
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma target 3.0
+            #pragma shader_feature_local _ _SMOKE_SPECULAR
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
+            #define _SURFACE_TYPE_TRANSPARENT 1
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+
+            TEXTURE2D(_SmokeMask);SAMPLER(sampler_SmokeMask);
+            TEXTURE2D(_NormalMap);SAMPLER(sampler_NormalMap);
+            #if defined(_SMOKE_SPECULAR)
+            TEXTURE2D(_BRDFLut);SAMPLER(sampler_BRDFLut);
+            #endif
+            TEXTURE2D(WIND_SETTINGS_TexGust);SAMPLER(samplerWIND_SETTINGS_TexGust);
+            TEXTURE2D(WIND_SETTINGS_TexNoise);SAMPLER(samplerWIND_SETTINGS_TexNoise);
+            
+            CBUFFER_START(UnityPerMaterial)
+            half4 _SmokeColor;
+            float4 _Emission_Color;
+            float _Roughness, _Metallic;
+            float _DetailFadeStart, _DetailFadeEnd;
+            CBUFFER_END
+            
+            float4 WIND_SETTINGS_WorldDirectionAndSpeed;
+            float WIND_SETTINGS_GustSpeed, WIND_SETTINGS_GustScale, WIND_SETTINGS_GustWorldScale;
+            float WIND_SETTINGS_ShiverNoiseScale, WIND_SETTINGS_Turbulence;
+            
+            struct Attributes
+            {
+                float3 positionOS : POSITION;
+                float4 uv : TEXCOORD0; // xy 是图集 UV，z 是 AgePercent
+                float4 uv1 : TEXCOORD1;
+                half4 color : COLOR;
+                float3 normalOS :NORMAL;
+                float4 tangentOS : TANGENT;
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 uv : TEXCOORD0;
+                half4 color : TEXCOORD1;
+                float3 normalWS : TEXCOORD2;
+                float4 tangentWS : TEXCOORD3;
+                float4 positionWS : TEXCOORD4; // w 保存位移后的眼深
+                float2 fade : TEXCOORD5; // x 是近淡出，y 是风和软交界权重
+                float3 fireRGB : TEXCOORD6;
+                #if !defined(_SMOKE_SPECULAR)
+                half3 ambientSH : TEXCOORD7;
+                #endif
+            };
+
+            Varyings Vert(Attributes v)
+            {
+                Varyings o;
+                o.positionWS.xyz = TransformObjectToWorld(v.positionOS);
+               //--------------------顶点风--------------------
+                float age = v.uv.z;
+                float3 cameraWS = GetCameraPositionWS();
+                float distanceBeforeWind = distance(o.positionWS.xyz,cameraWS);
+                float detailRange = max(_DetailFadeEnd - _DetailFadeStart,0.01);
+                o.fade.y = saturate((_DetailFadeEnd - distanceBeforeWind) / detailRange);
+                [branch] if (o.fade.y > 0.0)
+                {
+                    float windWeight = age * age * sqrt(v.uv1.w);
+                    float4 wind = WIND_SETTINGS_WorldDirectionAndSpeed;
+                    float time = _TimeParameters.x;
+
+                    float3 gustOriginWS = TransformObjectToWorld(float3(v.uv.w,v.uv1.xy));
+                    float2 gustUV = gustOriginWS.xz - float2(WIND_SETTINGS_GustSpeed * time,0.0);
+                    gustUV *= WIND_SETTINGS_GustWorldScale;
+                    float gust = 0.0;
+                    if (WIND_SETTINGS_GustSpeed > 0.0)
+                        gust = SAMPLE_TEXTURE2D_LOD(WIND_SETTINGS_TexGust,samplerWIND_SETTINGS_TexGust,gustUV,3).r;
+                    float gustAmount = gust * gust * WIND_SETTINGS_GustScale * 2.0;
+                    float3 gustOffset = float3(wind.x,0.0,wind.z) * (gustAmount * windWeight);
+
+                    float2 shiverUV = o.positionWS.xz - float2(wind.w * time,0.0);
+                    shiverUV *= WIND_SETTINGS_ShiverNoiseScale;
+                    float shiver = SAMPLE_TEXTURE2D_LOD(WIND_SETTINGS_TexNoise,samplerWIND_SETTINGS_TexNoise,shiverUV,3).g;
+                    float shiverOffset = (shiver - 0.5) * WIND_SETTINGS_Turbulence * 0.01 * windWeight;
+
+                    o.positionWS.xyz += (gustOffset + shiverOffset.xxx) * o.fade.y;
+                }
+                o.positionCS = TransformWorldToHClip(o.positionWS.xyz);
+                o.positionWS.w = -TransformWorldToView(o.positionWS.xyz).z;
+                o.uv = v.uv.xyz; // 粒子系统传入当前帧 UV 和归一化年龄
+                o.color = v.color;
+                VertexNormalInputs normal_inputs = GetVertexNormalInputs(v.normalOS.xyz,v.tangentOS);
+                o.normalWS = normal_inputs.normalWS.xyz;
+                o.tangentWS = float4(normal_inputs.tangentWS,v.tangentOS.w);
+                float cameraDistance = distance(o.positionWS.xyz,cameraWS);
+                o.fade.x = saturate((cameraDistance - 1.0) / 2.0);
+                float fireAge = 1.0 - age * 3;
+                float fireWeight = saturate(fireAge * fireAge * fireAge);
+                float3 fireColor = _Emission_Color.rgb;
+                #ifdef UNITY_COLORSPACE_GAMMA
+                fireColor = LinearToSRGB(fireColor);
+                #endif
+                o.fireRGB = fireColor * fireWeight;
+                #if !defined(_SMOKE_SPECULAR)
+                o.ambientSH = SampleSH(normalize(o.normalWS));
+                #endif
+                return o;
+            }
+
+            float Pow5Smoke(float x)
+            {
+                float x2 = x * x;
+                return x2 * x2 * x;
+            }
+
+            //--------------------主光漫反射和镜面--------------------
+            float DiffuseBurley(float NdotL,float viewGrazing,float LdotH,float roughness)
+            {
+                float fd90 = 0.5 + 2.0 * roughness * LdotH * LdotH;
+                float scatterWeight = fd90 - 1.0;
+                float lightScatter = 1.0 + scatterWeight * Pow5Smoke(1.0 - NdotL);
+                float viewScatter = 1.0 + scatterWeight * viewGrazing;
+                return lightScatter * viewScatter * INV_PI;
+            }
+
+            #if defined(_SMOKE_SPECULAR)
+            float3 DirectSpecular(float NdotL,float NdotV,float NdotH,float roughness,float3 fresnel)
+            {
+                float ggxRoughness = max(roughness * roughness,0.002);
+                float roughness2 = ggxRoughness * ggxRoughness;
+                float NdotH2 = NdotH * NdotH;
+                float denominator = (1.0 - NdotH2) + roughness2 * NdotH2;
+                float D = roughness2 * INV_PI / (denominator * denominator);
+                float smoothWeight = 1.0 - roughness2;
+                float viewMask = NdotL * sqrt(NdotV * NdotV * smoothWeight + roughness2);
+                float lightMask = NdotV * sqrt(NdotL * NdotL * smoothWeight + roughness2);
+                float visibility = 0.5 / max(viewMask + lightMask,1e-5); // Vis 已包含 G / (4 * NdotV * NdotL)
+                return D * visibility * fresnel;
+            }
+
+            #endif
+
+            float3 EvaluateSmokeDirect(float3 diffuseColor,float3 F0,float NdotL,float NdotV,
+                float NdotH,float LdotH,float viewGrazing,float roughness,Light light)
+            {
+                float3 F = F0 + (1.0 - F0) * Pow5Smoke(1.0 - LdotH);//LdotH 越小，菲涅尔反射越强；LdotH 越大，反射越接近 F0。
+                float burley = DiffuseBurley(NdotL,viewGrazing,LdotH,roughness);//考虑了光方向和视线方向的漫反射
+                float3 diffuse = diffuseColor * (1.0 - F) * burley;//根据菲涅尔反射比例，减少漫反射的能量贡献。
+                #if defined(_SMOKE_SPECULAR)
+                diffuse += DirectSpecular(NdotL,NdotV,NdotH,roughness,F);
+                #endif
+                return diffuse * NdotL * light.color * light.distanceAttenuation;
+            }
+
+            //--------------------SH 和 UE4 环境反射--------------------
+            #if defined(_SMOKE_SPECULAR)
+            float2 SampleEnvBRDFApprox(float roughness,float NdotV)
+            {
+                float2 uv = (float2(NdotV,roughness) * 255.0 + 0.5) / 256.0; // 输入端点对应首尾像素中心
+                float2 encoded = SAMPLE_TEXTURE2D(_BRDFLut,sampler_BRDFLut,uv).rg;
+                return encoded * 1.1 - 0.05; // 还原 UE4 拟合系数的编码范围
+            }
+
+            float3 EvaluateSmokeIndirect(float3 diffuseColor,float3 F0,float3 N,float3 V,
+                float NdotV,float viewGrazing,float roughness,float3 positionWS,float2 screenUV)
+            {
+                float3 Fenv = F0 + (max(1.0 - roughness,F0) - F0) * viewGrazing;
+                float3 diffuse = SampleSH(N) * diffuseColor * (1.0 - Fenv) * 2; // 小幅增加环境补光
+                float3 reflectionDir = reflect(-V,N);
+                float3 prefiltered = GlossyEnvironmentReflection(
+                    reflectionDir,positionWS,roughness,1.0,screenUV);
+                float2 envBRDF = SampleEnvBRDFApprox(roughness,NdotV);
+                return diffuse + prefiltered * (Fenv * envBRDF.x + envBRDF.y);
+            }
+
+            #endif
+
+            half4 Frag(Varyings i) : SV_Target
+            {
+                half4 mask = SAMPLE_TEXTURE2D(_SmokeMask,sampler_SmokeMask,i.uv.xy);
+                half4 color = saturate(i.color);
+                float2 uvDx = ddx(i.uv.xy), uvDy = ddy(i.uv.xy); // 提前取梯度，供 clip 后的法线采样
+                half alpha = mask.a * color.a * _SmokeColor.a * i.fade.x;
+                clip(alpha - 0.02);
+                float2 screenUV = GetNormalizedScreenSpaceUV(i.positionCS);
+                [branch] if (i.fade.y > 0.0)
+                {
+                    float rawSceneDepth = SampleSceneDepth(screenUV);
+                    float sceneEyeDepth = LinearEyeDepth(rawSceneDepth,_ZBufferParams);
+                    float softFade = saturate((sceneEyeDepth - i.positionWS.w) * 0.2);
+                    alpha *= lerp(1.0,softFade,i.fade.y);
+                    clip(alpha - 0.02);
+                }
+                float4 normalSample = SAMPLE_TEXTURE2D_GRAD(
+                    _NormalMap,sampler_NormalMap,i.uv.xy,uvDx,uvDy);
+                float3 normalTS = UnpackNormal(normalSample);
+                //--------------------世界空间法线--------------------
+                float3 normalWS = normalize(i.normalWS), tangentWS = normalize(i.tangentWS.xyz);
+                float sign = (i.tangentWS.w > 0.0 ? 1.0 : -1.0) * GetOddNegativeScale();
+                float3 bitangentWS = normalize(cross(normalWS,tangentWS) * sign);
+                float3x3 tbnWS = float3x3(tangentWS,bitangentWS,normalWS);
+                float3 pixelNormalWS = normalize(mul(normalTS,tbnWS));
+                float3 softenedNormalTS = float3(normalTS.xy * 0.5,lerp(1.0,normalTS.z,0.5));
+                
+                float3 N = normalize(mul(softenedNormalTS,tbnWS));
+                float3 V = GetWorldSpaceNormalizeViewDir(i.positionWS.xyz);
+                
+                float NdotV = max(saturate(dot(N,V)),1e-4);
+                float roughness = saturate(_Roughness), metallic = saturate(_Metallic);
+                Light light = GetMainLight();
+                //--------------------烟团底色--------------------
+                float smokeLight = (dot(light.direction,pixelNormalWS) + 1.0) * 0.5 * 1.1;
+                float midpoint = 0.218;
+                smokeLight = (smokeLight - midpoint) * 0.6 + midpoint;
+                float3 smokeColor = lerp(mask.rrr,_SmokeColor.rgb,0.73) * color.rgb;
+                smokeColor *= (float3(0.822,0.838,0.867) + float3(1.0,0.995,0.948) * smokeLight);
+
+                //-------------------- PBR--------------------
+                float3 F0 = lerp(float3(0.04,0.04,0.04),smokeColor,metallic);
+                float3 diffuseColor = smokeColor * (1.0 - metallic);
+                float3 H = normalize(light.direction + V);
+                
+                float NdotL = saturate(dot(N,light.direction));
+                float NdotH = saturate(dot(N,H)),
+                            LdotH = saturate(dot(light.direction,H));
+                
+                float viewGrazing = Pow5Smoke(1.0 - NdotV);
+                //直接光
+                float3 direct = EvaluateSmokeDirect(diffuseColor,F0,NdotL,NdotV,
+                    NdotH,LdotH,viewGrazing,roughness,light);
+                
+                //间接光
+                #if defined(_SMOKE_SPECULAR)
+                float3 indirect = EvaluateSmokeIndirect(diffuseColor,F0,N,V,
+                    NdotV,viewGrazing,roughness,i.positionWS.xyz,screenUV);
+                #else
+                float3 Fenv = F0 + (max(1.0 - roughness,F0) - F0) * viewGrazing;
+                float3 indirect = i.ambientSH * diffuseColor * (1.0 - Fenv) * 2;
+                #endif
+                float3 emission = i.fireRGB * mask.b;
+                return half4(direct + indirect + emission,alpha);
+            }
+            ENDHLSL
+        }
+    }
+}
