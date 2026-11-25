@@ -26,32 +26,34 @@ Material:
     m_Ints: []
     m_Floats:
     - _AutoPlay: 0
-    - _BottomExtend: 1
+    - _BottomExtend: 1.08
     - _CycleSpeed: 1.2
     - _EaseCurve: -0.65
     - _EasePower: 2.8
-    - _EdgeSoftness: 1.25
+    - _EdgeSoftness: 1.15
     - _EnableBillboard: 1
     - _EndAngle: 0
     - _EndFadeOut: 0
-    - _EndOuterConcavity: 0.36
-    - _EndScale: 0.78
-    - _GlowIntensity: 0.48
+    - _EndHoleRadius: 0.78
+    - _EndOuterConcavity: 0.255
+    - _EndScale: 0.9
+    - _GlowIntensity: 0.45
     - _GlowWidth: 0.22
-    - _HeightScale: 0.96
+    - _HeightScale: 1
     - _HoleCloseSpeed: 1.12
-    - _Progress: 0
+    - _Progress: 1
     - _QuadEdgeFade: 0.08
-    - _RimWidth: 0.08
+    - _RimWidth: 0.075
     - _StartAngle: -18
-    - _StartHoleRadius: 0.68
-    - _StartOuterConcavity: 0.5
-    - _StartScale: 0.92
-    - _StartSkew: 0.16
+    - _StartHoleRadius: 0.78
+    - _StartOuterConcavity: 0.42
+    - _StartScale: 0.96
+    - _StartSkew: 0.14
+    - _TopScale: 0.65
     - _UseParticleAge: 0
-    - _WidthScale: 1.08
+    - _WidthScale: 1.1
     m_Colors:
-    - _CoreColor: {r: 3.6, g: 3.8, b: 4.6, a: 1}
-    - _GlowColor: {r: 1.15, g: 0.12, b: 1.85, a: 1}
-    - _RimColor: {r: 0.72, g: 0.2, b: 2.95, a: 1}
+    - _CoreColor: {r: 3.4, g: 3.6, b: 4.4, a: 1}
+    - _GlowColor: {r: 1.15, g: 0.12, b: 1.9, a: 1}
+    - _RimColor: {r: 0.78, g: 0.22, b: 3.1, a: 1}
   m_BuildTextureStacks: []
