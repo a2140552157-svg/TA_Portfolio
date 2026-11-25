@@ -33,8 +33,9 @@ Shader "Custom/URP/HollowStarImplosion"
         [Space(10)]
         [Header(Hollow Star SDF Shape)]
         _StartOuterConcavity ("起始外凹度(越大越厚实)", Range(0.28, 0.75)) = 0.50
-        _EndOuterConcavity   ("闭合外凹度(越小越尖锐细刃)", Range(0.24, 0.65)) = 0.36
-        _StartHoleRadius     ("起始中空镂空大小", Range(0.0, 0.85)) = 0.68
+        _EndOuterConcavity   ("回正外凹度(越小越尖锐细刃)", Range(0.24, 0.65)) = 0.38
+        _StartHoleRadius     ("起始中空镂空大小", Range(0.0, 0.85)) = 0.70
+        _EndHoleRadius       ("回正后镂空大小(保持中空)", Range(0.0, 0.85)) = 0.58
         _EdgeSoftness        ("抗锯齿边缘柔度", Range(0.5, 3.0)) = 1.25
 
         [Space(10)]
@@ -119,6 +120,7 @@ Shader "Custom/URP/HollowStarImplosion"
                 float _StartOuterConcavity;
                 float _EndOuterConcavity;
                 float _StartHoleRadius;
+                float _EndHoleRadius;
                 float _EdgeSoftness;
 
                 half4 _CoreColor;
@@ -173,10 +175,9 @@ Shader "Custom/URP/HollowStarImplosion"
                 float easeOut = 1.0 - pow(max(1.0 - t, 0.0001), _EasePower);
                 float ease    = lerp(easeOut, easeIn, saturate(_EaseCurve * 0.5 + 0.5));
 
-                // 镂空洞略提前于外廓完成闭合，制造“啪”一下收紧成实心刃的打击感
                 float holeEase = saturate(ease * _HoleCloseSpeed);
 
-                // 可选末段淡出（用于闭合瞬间无缝交接给实心 ChargeFlash）
+                // 可选末段淡出（用于无缝交接给其他光效层）
                 float endAlpha = 1.0;
                 if (_EndFadeOut > 0.001)
                 {
@@ -185,7 +186,7 @@ Shader "Custom/URP/HollowStarImplosion"
                 o.color = half4(i.color.rgb * (i.color.a * (half)endAlpha), i.color.a);
 
                 // ==========================================================
-                // 2. 预计算：逆时针回正旋转 + 错切归正 + 从大到小缩放 + 凹度收尖
+                // 2. 预计算：逆时针回正旋转 + 错切归正 + 从大到小缩放 + 全程保持中空镂空
                 // ==========================================================
                 float visualAngle = radians(lerp(_StartAngle, _EndAngle, ease));
                 float s, c;
@@ -198,12 +199,12 @@ Shader "Custom/URP/HollowStarImplosion"
 
                 float outerC = clamp(lerp(_StartOuterConcavity, _EndOuterConcavity, ease), 0.22, 0.85);
                 // 内镂空凹度比外廓略缓，使星框在腰部厚实、四角自然收成极锐刀锋
-                float innerC = clamp(outerC + lerp(0.06, 0.02, ease), 0.24, 0.90);
+                float innerC = clamp(outerC + lerp(0.06, 0.03, ease), 0.24, 0.90);
 
                 o.shapeA = float4(outerC, 1.0 / outerC, innerC, 1.0 / innerC);
 
                 float outerR = 0.92;
-                float innerR = lerp(_StartHoleRadius, 0.0, holeEase);
+                float innerR = lerp(_StartHoleRadius, _EndHoleRadius, holeEase);
 
                 o.shapeB = float4(
                     outerR,
@@ -251,7 +252,7 @@ Shader "Custom/URP/HollowStarImplosion"
 
                 half outerMask = (half)(1.0 - smoothstep(outerR - aaOuter, outerR + aaOuter, outerField));
 
-                // 中空镂空洞 + 内沿蓝紫描边（闭合后自动跳过）
+                // 中空镂空洞 + 内沿蓝紫描边（仅当 _EndHoleRadius 主动设为 0 且完全闭合时跳过）
                 half innerHole = 1.0h;
                 half inEdgeRim = 0.0h;
                 [branch]
@@ -262,7 +263,7 @@ Shader "Custom/URP/HollowStarImplosion"
                     inEdgeRim = inRimBand * (1.0h - innerHole);
                 }
 
-                // 4. 分层着色：纯白锐利星框 + 外/内电光蓝紫描边 + 外扩散洋红紫微光
+                // 4. 分层着色：纯白锐利星框 + 外/内电光蓝紫描边 + 仅向外扩散的洋红紫微光（镂空中心保持彻底透亮）
                 half coreStar = outerMask * innerHole;
 
                 half rimOuter   = (half)(1.0 - smoothstep(outerR, outerR + max(_RimWidth, aaOuter), outerField));
@@ -270,7 +271,7 @@ Shader "Custom/URP/HollowStarImplosion"
                 half rimMask    = saturate(outEdgeRim + inEdgeRim * 0.75h);
 
                 half haloOuter = (half)(1.0 - smoothstep(outerR * 0.85, outerR + max(_GlowWidth, 0.01), outerField));
-                half haloMask  = haloOuter * haloOuter * (0.35h + 0.65h * innerHole) * (half)_GlowIntensity;
+                half haloMask  = haloOuter * haloOuter * innerHole * (half)_GlowIntensity;
 
                 half3 finalRGB = (_CoreColor.rgb * coreStar
                                 + _RimColor.rgb  * rimMask
