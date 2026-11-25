@@ -29,7 +29,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _Brightness: 0.9
+    - _Brightness: 1.21
     - _BurstProgress: 1
     - _BurstStretch: 0.72
     - _ColorSeparation: 0.48
