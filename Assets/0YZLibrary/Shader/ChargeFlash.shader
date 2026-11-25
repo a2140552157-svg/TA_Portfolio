@@ -46,6 +46,13 @@ Shader "Custom/URP/ChargeFlash_V2"
         _StreakFadePower  ("光条消散衰减曲线", Range(0.5, 5.0)) = 2.0
 
         [Space(10)]
+        [Header(Sub Horizontal Streak)]
+        _SubStreakIntensity ("下方短横线强度", Range(0.0, 2.0)) = 0.72
+        _SubStreakOffsetY   ("下方短横线垂直偏移(负向下 正向上)", Range(-0.4, 0.4)) = -0.055
+        _SubStreakLength    ("下方短横线长度比例", Range(0.0, 2.0)) = 0.52
+        _SubStreakThin      ("下方短横线压扁(越大越细)", Range(0.5, 12.0)) = 5.5
+
+        [Space(10)]
         [Header(Charge And Flicker)]
         _Charge       ("蓄力进度", Range(0, 1.5)) = 0.65
         _FlickerSpeed ("闪动速度", Range(0.5, 3.0)) = 1.0
@@ -104,8 +111,9 @@ Shader "Custom/URP/ChargeFlash_V2"
                 nointerpolation half4  streakAndRayInterf : TEXCOORD6; // rgb: streakColMul, a: _RaysInterference * 2.0
                 nointerpolation half4  vertStreakAndFlag  : TEXCOORD7; // rgb: vertStreakColMul, a: 是否启用纵向光条(0/1)
                 nointerpolation half4  coreAndRaysFlag    : TEXCOORD8; // rgb: coreColMul, a: 是否启用体积光(0/1)
-                nointerpolation half3  raysColMul         : TEXCOORD9; // 紫色光束预乘HDR色
+                nointerpolation half4  raysColAndSubMul   : TEXCOORD9; // rgb: 紫色光束预乘HDR色, a: 下方短横线强度系数(0时跳过采样)
                 nointerpolation half3  raysCol2Mul        : TEXCOORD10; // 橙色光束预乘HDR色
+                nointerpolation float4 subStreakParams    : TEXCOORD11; // xy: 下方短横线UV倒数缩放, z: subReach, w: subFadeStart
             };
 
             TEXTURE2D(_GlowTex);   SAMPLER(sampler_GlowTex);
@@ -141,6 +149,11 @@ Shader "Custom/URP/ChargeFlash_V2"
                 float _VertStreakThin;
                 float _StreakFadeStart;
                 float _StreakFadePower;
+
+                float _SubStreakIntensity;
+                float _SubStreakOffsetY;
+                float _SubStreakLength;
+                float _SubStreakThin;
 
                 float _Charge;
                 float _FlickerSpeed;
@@ -214,10 +227,11 @@ Shader "Custom/URP/ChargeFlash_V2"
                 float dynamicAmp = _FlickerAmp * (0.4 + 0.9 * _Charge);
                 float flashMul   = 1.0 + jitter * dynamicAmp * 0.45 + spike * dynamicAmp * 1.6;
 
-                // 横/纵光条动态长度（保底 0.002 防止 smoothstep(0, 0, x) 除零出 NaN 黑块）
+                // 横/纵/副横光条动态长度（保底 0.002 防止 smoothstep(0, 0, x) 除零出 NaN 黑块）
                 float reachDyn   = lerp(0.55, 1.0, charge01) * (0.88 + spike * 0.22 + jitter * 0.06);
                 float horizReach = max(saturate(_StreakLength * reachDyn), 0.002);
                 float vertReach  = max(saturate(_VertStreakLength * reachDyn), 0.002);
+                float subReach   = max(saturate(_SubStreakLength * reachDyn), 0.002);
 
                 // w 分量预乘 2.0 * log2(e)，片元阶段直接用 length(coreOff) 省去一次向量乘 2
                 o.animParams = float4(
@@ -237,24 +251,29 @@ Shader "Custom/URP/ChargeFlash_V2"
                 );
 
                 // 各层 UV 倒数缩放
-                float outerScale    = _OuterSize * lerp(0.75, 1.0, charge01) * (0.95 + 0.08 * pulse);
-                float hStreakScaleX = max(horizReach, 0.05) * 1.35;
-                float hStreakScaleY = (1.0 / max(_StreakThin, 0.01)) * (0.85 + spike * 0.35);
-                float vStreakScaleX = max(vertReach, 0.05) * 1.35;
-                float vStreakScaleY = (1.0 / max(_VertStreakThin, 0.01)) * (0.85 + spike * 0.28);
-                float coreScale     = _CoreSize * lerp(0.35, 0.68, charge01) * (0.92 + spike * 0.22 + jitter * 0.06);
+                float outerScale      = _OuterSize * lerp(0.75, 1.0, charge01) * (0.95 + 0.08 * pulse);
+                float hStreakScaleX   = max(horizReach, 0.05) * 1.35;
+                float hStreakScaleY   = (1.0 / max(_StreakThin, 0.01)) * (0.85 + spike * 0.35);
+                float vStreakScaleX   = max(vertReach, 0.05) * 1.35;
+                float vStreakScaleY   = (1.0 / max(_VertStreakThin, 0.01)) * (0.85 + spike * 0.28);
+                float subStreakScaleX = max(subReach, 0.05) * 1.35;
+                float subStreakScaleY = (1.0 / max(_SubStreakThin, 0.01)) * (0.85 + spike * 0.25);
+                float coreScale       = _CoreSize * lerp(0.35, 0.68, charge01) * (0.92 + spike * 0.22 + jitter * 0.06);
 
-                float2 outerScaleVec   = float2(outerScale, outerScale) * circularFix;
-                float2 hStreakScaleVec = float2(hStreakScaleX, hStreakScaleY);
-                float2 vStreakScaleVec = float2(vStreakScaleX, vStreakScaleY);
-                float2 coreScaleVec    = float2(coreScale, coreScale / max(_CoreThin, 0.01)) * circularFix;
+                float2 outerScaleVec     = float2(outerScale, outerScale) * circularFix;
+                float2 hStreakScaleVec   = float2(hStreakScaleX, hStreakScaleY);
+                float2 vStreakScaleVec   = float2(vStreakScaleX, vStreakScaleY);
+                float2 subStreakScaleVec = float2(subStreakScaleX, subStreakScaleY);
+                float2 coreScaleVec      = float2(coreScale, coreScale / max(_CoreThin, 0.01)) * circularFix;
 
-                o.invScales1 = 1.0 / max(float4(outerScaleVec, hStreakScaleVec), 0.001);
-                o.invScales2 = 1.0 / max(float4(coreScaleVec,  vStreakScaleVec), 0.001);
+                o.invScales1      = 1.0 / max(float4(outerScaleVec, hStreakScaleVec), 0.001);
+                o.invScales2      = 1.0 / max(float4(coreScaleVec,  vStreakScaleVec), 0.001);
+                o.subStreakParams = float4(1.0 / max(subStreakScaleVec, 0.001), subReach, subReach * _StreakFadeStart);
 
                 // 预乘各层 HDR 颜色并打包功能启用标记
                 half invBlackRange = (half)(1.0 / max(1.0 - _BlackCutoff, 0.0001));
                 half hasVertStreak = (half)step(0.001, _VertStreakLength);
+                half hasSubStreak  = (half)(step(0.001, _SubStreakLength) * step(0.001, _SubStreakIntensity));
                 half hasRays       = (half)step(0.001, _RaysIntensity);
                 half rayCommonMul  = (half)(_RaysIntensity * flashMul * (0.7 + 0.3 * pulse) * (0.7 + 0.55 * _Charge));
 
@@ -262,7 +281,7 @@ Shader "Custom/URP/ChargeFlash_V2"
                 o.streakAndRayInterf = half4(_StreakColor.rgb     * (half)(flashMul * (0.7 + 0.6 * _Charge)), (half)(_RaysInterference * 2.0));
                 o.vertStreakAndFlag  = half4(_VertStreakColor.rgb * (half)(flashMul * (0.65 + 0.55 * _Charge)) * hasVertStreak, hasVertStreak);
                 o.coreAndRaysFlag    = half4(_CoreColor.rgb       * (half)(flashMul * (0.8 + 0.8 * _Charge)), hasRays);
-                o.raysColMul         = _RaysColor.rgb  * rayCommonMul;
+                o.raysColAndSubMul   = half4(_RaysColor.rgb * rayCommonMul, (half)_SubStreakIntensity * hasSubStreak);
                 o.raysCol2Mul        = _RaysColor2.rgb * rayCommonMul;
 
                 return o;
@@ -314,6 +333,18 @@ Shader "Custom/URP/ChargeFlash_V2"
                     accumRGB         += i.vertStreakAndFlag.rgb * (vClean * vFade);
                 }
 
+                // 3.5 下方较短平行横线：仅在长度与强度 > 0 时采样
+                [branch]
+                if (i.raysColAndSubMul.a > 0.001h)
+                {
+                    float2 subCenteredUV = float2(centeredUV.x, centeredUV.y - _SubStreakOffsetY);
+                    float2 subStreakOff  = subCenteredUV * i.subStreakParams.xy;
+                    half   subStreakRaw  = SAMPLE_TEXTURE2D_LOD(_StreakTex, sampler_StreakTex, saturate(subStreakOff + 0.5), 0).r * GetOffsetBoundsMask(subStreakOff);
+                    half   subClean      = saturate((subStreakRaw - cutoff) * invBlack);
+                    half   subFade       = SafePow((half)smoothstep(i.subStreakParams.z, i.subStreakParams.w, normUV.x), (half)_StreakFadePower);
+                    accumRGB            += i.streakAndRayInterf.rgb * (subClean * subFade * i.raysColAndSubMul.a);
+                }
+
                 // 4. 径向体积光束：仅在总强度 > 0 时执行双层采样
                 [branch]
                 if (i.coreAndRaysFlag.a > 0.5h)
@@ -328,7 +359,7 @@ Shader "Custom/URP/ChargeFlash_V2"
                     half rayOuterFade = (half)smoothstep(0.5, 0.125, length(rayOff));
                     half overlapBoost = 1.0h + raysClean.x * raysClean.y * i.streakAndRayInterf.a;
 
-                    accumRGB += (i.raysColMul * raysClean.x + i.raysCol2Mul * raysClean.y) * (overlapBoost * rayOuterFade);
+                    accumRGB += (i.raysColAndSubMul.rgb * raysClean.x + i.raysCol2Mul * raysClean.y) * (overlapBoost * rayOuterFade);
                 }
 
                 // 5. 统一乘以四边保护遮罩与粒子顶点色（修复了原代码末尾的减号笔误）
