@@ -6,8 +6,10 @@ Shader "Custom/URP/OuterPurpleMist"
 
         [Space(10)]
         [Header(Burst Stage Progression)]
-        _BurstProgress ("爆发阶段进度(0淡紫->0.5迸发洋红->1大范围双色)", Range(0.0, 1.0)) = 1.0
-        _Brightness    ("整体明暗程度", Range(0.0, 3.0)) = 0.90
+        _BurstProgress   ("爆发阶段进度(0淡紫-1满爆)", Range(0.0, 1.0)) = 1.0
+        _MinBrightness   ("初段明暗(进度=0)", Range(0.0, 1.0)) = 0.15
+        _MaxBrightness   ("满爆明暗(进度=1)", Range(0.2, 4.0)) = 1.65
+        _BrightnessCurve ("明暗爬升曲线(越高后段越亮)", Range(0.5, 3.0)) = 1.60
 
         [Space(10)]
         [Header(Burst Magenta And Purple Palette)]
@@ -81,7 +83,7 @@ Shader "Custom/URP/OuterPurpleMist"
                 float4 positionHCS : SV_POSITION;
                 float2 localPos    : TEXCOORD0;
                 float2 uvCloud     : TEXCOORD1; // 顶点预计算柔云UV（与放射采样完全并行，零依赖读取）
-                half4  color       : COLOR;     // rgb 已预乘 alpha * _Brightness * 阶段亮度
+                half4  color       : COLOR;     // rgb 已预乘 alpha 与随爆发阶段变化的整体明暗
 
                 nointerpolation float4 radialCfg : TEXCOORD2; // x: radialBase, y: radialElong, z: invReach, w: pulsePhase
                 nointerpolation half4  stageA    : TEXCOORD3; // x: magEmerge, y: frontStart, z: fullCombine, w: rayAmt
@@ -95,7 +97,9 @@ Shader "Custom/URP/OuterPurpleMist"
 
             CBUFFER_START(UnityPerMaterial)
                 float _BurstProgress;
-                float _Brightness;
+                float _MinBrightness;
+                float _MaxBrightness;
+                float _BrightnessCurve;
 
                 half4 _SoftPurpleColor;
                 half4 _PurpleMistColor;
@@ -145,11 +149,12 @@ Shader "Custom/URP/OuterPurpleMist"
 
                 // ==========================================================
                 // 三阶段爆发曲线全前置到顶点（片元零阶段计算开销）
-                // 0.0~0.35: 淡淡紫雾 -> 0.35~0.70: 中心迸发放射洋红 -> 0.70~1.0: 大范围双色结合
+                // 整体明暗直接随爆发阶段递增：0(淡紫微光) -> 0.5(洋红迸发提亮) -> 1(大范围满爆高亮)
                 // ==========================================================
                 float prog        = saturate(_BurstProgress);
+                float brightT     = pow(max(prog, 0.0001), _BrightnessCurve);
+                float stageBright = lerp(_MinBrightness, _MaxBrightness, brightT);
                 float reach       = lerp(0.64, 1.0,  smoothstep(0.05, 0.92, prog));
-                float stageBright = lerp(0.42, 1.0,  smoothstep(0.00, 0.88, prog)) * _Brightness;
                 float magEmerge   = smoothstep(0.12, 0.68, prog);
                 float magFront    = lerp(0.22, 1.18, smoothstep(0.12, 0.92, prog));
                 float fullCombine = smoothstep(0.55, 1.00, prog);
@@ -178,7 +183,7 @@ Shader "Custom/URP/OuterPurpleMist"
                 o.stageB = half4(
                     (half)(1.0 / max(0.15, _MistSoftness)),
                     (half)lerp(1.0, 3.6, saturate(_ColorSeparation)),
-                    (half)(_VeilOpacity * lerp(0.55, 1.0, prog)),
+                    (half)(_VeilOpacity * lerp(0.35, 1.0, prog)),
                     (half)purpleLerpT
                 );
 
