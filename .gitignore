@@ -1,0 +1,54 @@
+# =============================================================================
+# Unity 根目录自动生成的缓存与临时文件
+# 注意：开头的 "/" 确保只忽略工程根目录的 /Library/，
+# 绝不会误伤存放 Shader 和材质的 Assets/Library/！
+# =============================================================================
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+/.vs/
+/.idea/
+/.gradle/
+/ExportedObj/
+/.consulo/
+
+# IDE 与编译产物
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+*.apk
+*.aab
+*.unitypackage
+*.app
+crashlytics-build.properties
+
+# 第三方大型插件资源包（本地保留即可，不上传 GitHub）
+/Assets/NatureManufacture Assets/
+/Assets/NatureManufacture Assets.meta
+/Assets/Piloto Studio/
+/Assets/Piloto Studio.meta
+
+# 系统文件
+.DS_Store
+Thumbs.db
