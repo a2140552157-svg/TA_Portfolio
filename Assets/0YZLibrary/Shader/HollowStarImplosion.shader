@@ -87,9 +87,9 @@ Shader "Custom/URP/HollowStarImplosion"
 
             struct Varyings
             {
-                float4 positionHCS : SV_POSITION;
-                float2 localPos    : TEXCOORD0; // [-1, 1] 归一化面片坐标
-                half4  color       : COLOR;     // 预乘顶点色、Alpha 与末段淡出
+                float4 positionHCS  : SV_POSITION;
+                float4 localAndQuad : TEXCOORD0; // xy: 实际面片坐标(含自动扩边), zw: [-1, 1] 原始面片边界坐标
+                half4  color        : COLOR;     // 预乘顶点色、Alpha 与末段淡出
 
                 // 所有非线性缓动、旋转三角函数、阈值与倒数全在顶点预计算
                 nointerpolation float4 rotSkewScale : TEXCOORD1; // x: cos, y: sin, z: skew, w: invScale
@@ -144,26 +144,6 @@ Shader "Custom/URP/HollowStarImplosion"
             Varyings vert(Attributes i)
             {
                 Varyings o;
-                o.localPos = i.positionOS.xy * 2.0;
-
-                // 广告牌朝向相机（兼容 Unity Quad 与 SmokeTightOctagon.obj）
-                if (_EnableBillboard > 0.5)
-                {
-                    float4x4 objToWorld = GetObjectToWorldMatrix();
-                    float3 objScale = float3(
-                        length(objToWorld._m00_m10_m20),
-                        length(objToWorld._m01_m11_m21),
-                        length(objToWorld._m02_m12_m22)
-                    );
-                    float3 scaledOS = i.positionOS.xyz * objScale;
-                    float3 centerVS = TransformWorldToView(objToWorld._m03_m13_m23);
-                    float3 posVS    = centerVS + float3(scaledOS.x, scaledOS.y, -scaledOS.z);
-                    o.positionHCS   = mul(UNITY_MATRIX_P, float4(posVS, 1.0));
-                }
-                else
-                {
-                    o.positionHCS = TransformObjectToHClip(i.positionOS.xyz);
-                }
 
                 // ==========================================================
                 // 1. 解析进度 t ∈ [0, 1] 与非线性缓动（零片元开销）
@@ -217,28 +197,58 @@ Shader "Custom/URP/HollowStarImplosion"
 
                 o.shapeA = float4(outerC, outerThresh, innerC, innerThresh);
 
-                o.shapeB = float4(
-                    outerR,
-                    innerR,
-                    1.0 / max(_WidthScale, 0.05),
-                    1.0 / max(_HeightScale, 0.05)
-                );
+                float wScale = max(_WidthScale, 0.05);
+                float hScale = max(_HeightScale, 0.05);
+                float tScale = max(_TopScale, 0.1);
+                float bScale = max(_BottomExtend, 0.1);
 
-                o.miscParams = float3(
-                    1.0 / max(_BottomExtend, 0.1),
-                    1.0 - _QuadEdgeFade,
-                    1.0 / max(_TopScale, 0.1)
-                );
+                o.shapeB = float4(outerR, innerR, 1.0 / wScale, 1.0 / hScale);
+                o.miscParams = float3(1.0 / bScale, 1.0 - _QuadEdgeFade, 1.0 / tScale);
+
+                // ==========================================================
+                // 3. 顶点自适应扩边（不改变星芒世界尺寸，彻底解决旋转/拉长/辉光碰到面片边缘切边）
+                // ==========================================================
+                float rx      = outerR * scale * wScale;
+                float ryMax   = outerR * scale * hScale * max(tScale, bScale);
+                float maxArm  = max(wScale, hScale * max(tScale, bScale));
+                float margin  = (_GlowWidth * 0.45 + _RimWidth * 0.32) * scale * maxArm + 0.14;
+                float maxP_X  = max(abs(rx * c), ryMax * abs(skew * c - s)) + margin;
+                float maxP_Y  = max(abs(rx * s), ryMax * abs(skew * s + c)) + margin;
+                float2 padXY  = max(float2(1.0, 1.0), float2(maxP_X, maxP_Y) / max(1.0 - _QuadEdgeFade, 0.5));
+
+                float2 rawQuad = i.positionOS.xy * 2.0;
+                o.localAndQuad = float4(rawQuad * padXY, rawQuad);
+
+                float3 paddedOS = float3(i.positionOS.xy * padXY, i.positionOS.z);
+
+                // 广告牌朝向相机（兼容 Unity Quad 与 SmokeTightOctagon.obj）
+                if (_EnableBillboard > 0.5)
+                {
+                    float4x4 objToWorld = GetObjectToWorldMatrix();
+                    float3 objScale = float3(
+                        length(objToWorld._m00_m10_m20),
+                        length(objToWorld._m01_m11_m21),
+                        length(objToWorld._m02_m12_m22)
+                    );
+                    float3 scaledOS = paddedOS * objScale;
+                    float3 centerVS = TransformWorldToView(objToWorld._m03_m13_m23);
+                    float3 posVS    = centerVS + float3(scaledOS.x, scaledOS.y, -scaledOS.z);
+                    o.positionHCS   = mul(UNITY_MATRIX_P, float4(posVS, 1.0));
+                }
+                else
+                {
+                    o.positionHCS = TransformObjectToHClip(paddedOS);
+                }
 
                 return o;
             }
 
             half4 frag(Varyings i) : SV_Target
             {
-                float2 p = i.localPos;
+                float2 p = i.localAndQuad.xy;
 
-                // 1. 面片四边保护遮罩（防止旋转/拉长时碰到 Quad 边缘切硬边）
-                float2 edgeFade = smoothstep(1.0, i.miscParams.y, abs(p));
+                // 1. 面片四边保护遮罩（基于扩边后的外圈边界，完全不切星尖与辉光）
+                float2 edgeFade = smoothstep(1.0, i.miscParams.y, abs(i.localAndQuad.zw));
                 half quadMask   = (half)(edgeFade.x * edgeFade.y);
                 clip(quadMask - 0.0001h);
 
@@ -251,7 +261,7 @@ Shader "Custom/URP/HollowStarImplosion"
                 float yArmInv = q.y >= 0.0 ? (i.shapeB.w * i.miscParams.z) : (i.shapeB.w * i.miscParams.x);
                 q *= float2(i.shapeB.z, yArmInv) * i.rotSkewScale.w;
 
-                // 3. 无奇点平移欧氏 SDF（仅 4 次 pow，跨坐标轴梯度严格连续，彻底杜绝镂空中心炸线）
+                // 3. 无奇点平移欧氏 SDF（仅 4 次 pow，跨坐标轴梯度严格连续，四尖自然平滑收尾无切边）
                 float2 absQ  = abs(q);
                 float2 a     = absQ + STAR_SHIFT_EPS;
                 float2 invA  = 1.0 / a;
@@ -261,11 +271,9 @@ Shader "Custom/URP/HollowStarImplosion"
                 float2 gradO = i.shapeA.x * po * invA;
                 float  sdO   = (go - i.shapeA.y) / max(length(gradO), 0.1);
 
-                float outerR    = i.shapeB.x;
                 float innerR    = i.shapeB.y;
                 float aaO       = clamp(fwidth(sdO) * _EdgeSoftness, 0.0015, 0.025);
-                half  tipTaper  = (half)(1.0 - smoothstep(outerR * 0.90, outerR * 1.02, max(absQ.x, absQ.y)));
-                half  outerMask = (half)(1.0 - smoothstep(-aaO, aaO, sdO)) * tipTaper;
+                half  outerMask = (half)(1.0 - smoothstep(-aaO, aaO, sdO));
 
                 // 中空镂空洞 + 锐利内沿蓝紫描边（提前算 sdI 与 fwidth(sdI) 避免分支内梯度警告）
                 float rimW      = _RimWidth * 0.32;
@@ -291,10 +299,10 @@ Shader "Custom/URP/HollowStarImplosion"
                 half coreStar = outerMask * innerHole;
 
                 half outRimBand = (half)(1.0 - smoothstep(0.0, max(rimW, aaO), max(sdO, 0.0)));
-                half outEdgeRim = outRimBand * (1.0h - outerMask) * innerHole * tipTaper;
+                half outEdgeRim = outRimBand * (1.0h - outerMask) * innerHole;
                 half rimMask    = saturate(outEdgeRim + inEdgeRim * 0.85h);
 
-                half haloT    = (half)(1.0 - smoothstep(0.0, max(glowW, 0.01), max(sdO, 0.0))) * tipTaper;
+                half haloT    = (half)(1.0 - smoothstep(0.0, max(glowW, 0.01), max(sdO, 0.0)));
                 half haloMask = haloT * haloT * innerHole * (half)_GlowIntensity;
 
                 half3 finalRGB = (_CoreColor.rgb * coreStar
