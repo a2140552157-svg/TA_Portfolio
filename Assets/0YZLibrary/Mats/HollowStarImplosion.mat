@@ -35,19 +35,21 @@ Material:
     - _EnableBillboard: 1
     - _EndAngle: 0
     - _EndFadeOut: 0
-    - _EndHoleRadius: 0.78
-    - _EndOuterConcavity: 0.255
+    - _EndHoleRadius: 0.8
+    - _EndInnerConcavity: 0.27
+    - _EndOuterConcavity: 0.26
     - _EndScale: 0.9
     - _GlowIntensity: 0.45
     - _GlowWidth: 0.22
     - _HeightScale: 1
     - _HoleCloseSpeed: 1.12
-    - _Progress: 1
+    - _Progress: 0
     - _QuadEdgeFade: 0.08
     - _RimWidth: 0.075
     - _StartAngle: -18
-    - _StartHoleRadius: 0.78
-    - _StartOuterConcavity: 0.42
+    - _StartHoleRadius: 0.62
+    - _StartInnerConcavity: 0.58
+    - _StartOuterConcavity: 0.5
     - _StartScale: 0.96
     - _StartSkew: 0.14
     - _TopScale: 0.65

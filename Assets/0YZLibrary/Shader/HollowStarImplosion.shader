@@ -33,10 +33,12 @@ Shader "Custom/URP/HollowStarImplosion"
 
         [Space(10)]
         [Header(Hollow Star SDF Shape)]
-        _StartOuterConcavity ("起始外凹度(越大越张开)", Range(0.22, 0.75)) = 0.42
-        _EndOuterConcavity   ("回正外凹度(越小越像锐利十字)", Range(0.18, 0.65)) = 0.255
-        _StartHoleRadius     ("起始中空镂空大小", Range(0.0, 0.90)) = 0.78
-        _EndHoleRadius       ("回正后镂空大小(越大边越细越突出)", Range(0.0, 0.90)) = 0.78
+        _StartOuterConcavity ("起始外凹度(越大越圆润厚实)", Range(0.18, 0.85)) = 0.50
+        _EndOuterConcavity   ("结束外凹度(越小越像锐利十字)", Range(0.16, 0.85)) = 0.26
+        _StartInnerConcavity ("起始内洞凹度(越大洞越圆润)", Range(0.18, 0.90)) = 0.58
+        _EndInnerConcavity   ("结束内洞凹度(越小洞越往四臂深刺)", Range(0.16, 0.90)) = 0.27
+        _StartHoleRadius     ("起始镂空大小(越小框越厚)", Range(0.0, 0.90)) = 0.62
+        _EndHoleRadius       ("结束镂空大小(越大镂空加剧/边越突出)", Range(0.0, 0.90)) = 0.80
         _EdgeSoftness        ("抗锯齿边缘柔度", Range(0.5, 3.0)) = 1.15
 
         [Space(10)]
@@ -121,6 +123,8 @@ Shader "Custom/URP/HollowStarImplosion"
 
                 float _StartOuterConcavity;
                 float _EndOuterConcavity;
+                float _StartInnerConcavity;
+                float _EndInnerConcavity;
                 float _StartHoleRadius;
                 float _EndHoleRadius;
                 float _EdgeSoftness;
@@ -134,8 +138,8 @@ Shader "Custom/URP/HollowStarImplosion"
                 float _QuadEdgeFade;
             CBUFFER_END
 
-            #define STAR_EPS  0.004
-            #define STAR_EPS2 0.000016
+            // 坐标微偏移：让梯度在 q.x=0 / q.y=0 上严格平滑连续且不为 0，彻底消除镂空中心的坐标轴炸线
+            #define STAR_SHIFT_EPS 0.008
 
             Varyings vert(Attributes i)
             {
@@ -191,7 +195,7 @@ Shader "Custom/URP/HollowStarImplosion"
                 o.color = half4(i.color.rgb * (i.color.a * (half)endAlpha), i.color.a);
 
                 // ==========================================================
-                // 2. 预计算：逆时针回正旋转 + 错切归正 + 锐利十字凹度 + 欧氏 SDF 阈值
+                // 2. 预计算：逆时针回正旋转 + 错切归正 + 起始圆润厚实 -> 结束锐利十字深镂空
                 // ==========================================================
                 float visualAngle = radians(lerp(_StartAngle, _EndAngle, ease));
                 float s, c;
@@ -202,15 +206,14 @@ Shader "Custom/URP/HollowStarImplosion"
 
                 o.rotSkewScale = float4(c, s, skew, 1.0 / scale);
 
-                float outerC = clamp(lerp(_StartOuterConcavity, _EndOuterConcavity, ease), 0.16, 0.85);
-                // 极小内外凹度差：让镂空沿四臂深向延伸，形成紧致锐利的十字星框
-                float innerC = clamp(outerC + lerp(0.020, 0.008, ease), 0.17, 0.90);
+                float outerC = clamp(lerp(_StartOuterConcavity, _EndOuterConcavity, ease), 0.16, 0.90);
+                float innerC = clamp(lerp(_StartInnerConcavity, _EndInnerConcavity, holeEase), 0.16, 0.95);
 
                 float outerR = 0.95;
                 float innerR = lerp(_StartHoleRadius, _EndHoleRadius, holeEase);
 
-                float outerThresh = pow(sqrt(outerR * outerR + STAR_EPS2), outerC) + pow(STAR_EPS, outerC);
-                float innerThresh = pow(sqrt(innerR * innerR + STAR_EPS2), innerC) + pow(STAR_EPS, innerC);
+                float outerThresh = pow(outerR + STAR_SHIFT_EPS, outerC) + pow(STAR_SHIFT_EPS, outerC);
+                float innerThresh = pow(innerR + STAR_SHIFT_EPS, innerC) + pow(STAR_SHIFT_EPS, innerC);
 
                 o.shapeA = float4(outerC, outerThresh, innerC, innerThresh);
 
@@ -248,35 +251,33 @@ Shader "Custom/URP/HollowStarImplosion"
                 float yArmInv = q.y >= 0.0 ? (i.shapeB.w * i.miscParams.z) : (i.shapeB.w * i.miscParams.x);
                 q *= float2(i.shapeB.z, yArmInv) * i.rotSkewScale.w;
 
-                // 3. 平滑解析梯度欧氏 SDF（仅 4 次 pow，跨坐标轴零奇点、四尖不断裂）
-                float2 q2    = q * q + STAR_EPS2;
-                float2 a     = sqrt(q2);
-                float2 invQ2 = 1.0 / q2;
+                // 3. 无奇点平移欧氏 SDF（仅 4 次 pow，跨坐标轴梯度严格连续，彻底杜绝镂空中心炸线）
                 float2 absQ  = abs(q);
+                float2 a     = absQ + STAR_SHIFT_EPS;
+                float2 invA  = 1.0 / a;
 
                 float2 po    = pow(a, i.shapeA.x);
                 float  go    = po.x + po.y;
-                float2 gradO = i.shapeA.x * po * absQ * invQ2;
+                float2 gradO = i.shapeA.x * po * invA;
                 float  sdO   = (go - i.shapeA.y) / max(length(gradO), 0.1);
 
-                float outerR   = i.shapeB.x;
-                float innerR   = i.shapeB.y;
-                float aaO      = max(fwidth(sdO) * _EdgeSoftness, 0.0015);
-                half  tipTaper = (half)(1.0 - smoothstep(outerR * 0.90, outerR * 1.02, max(absQ.x, absQ.y)));
+                float outerR    = i.shapeB.x;
+                float innerR    = i.shapeB.y;
+                float aaO       = clamp(fwidth(sdO) * _EdgeSoftness, 0.0015, 0.025);
+                half  tipTaper  = (half)(1.0 - smoothstep(outerR * 0.90, outerR * 1.02, max(absQ.x, absQ.y)));
                 half  outerMask = (half)(1.0 - smoothstep(-aaO, aaO, sdO)) * tipTaper;
 
-                // 沿四臂深向延伸的中空镂空洞 + 锐利内沿蓝紫描边
+                // 中空镂空洞 + 锐利内沿蓝紫描边（提前算 sdI 与 fwidth(sdI) 避免分支内梯度警告）
                 float rimW      = _RimWidth * 0.32;
                 float glowW     = _GlowWidth * 0.45;
                 half  innerHole = 1.0h;
                 half  inEdgeRim = 0.0h;
 
-                // 提前算好 sdI 与 fwidth(sdI) 避免分支内梯度警告
                 float2 pi    = pow(a, i.shapeA.z);
                 float  gi    = pi.x + pi.y;
-                float2 gradI = i.shapeA.z * pi * absQ * invQ2;
+                float2 gradI = i.shapeA.z * pi * invA;
                 float  sdI   = (gi - i.shapeA.w) / max(length(gradI), 0.1);
-                float  aaI   = max(fwidth(sdI) * _EdgeSoftness, 0.0015);
+                float  aaI   = clamp(fwidth(sdI) * _EdgeSoftness, 0.0015, 0.025);
 
                 [branch]
                 if (innerR > 0.002)
@@ -286,7 +287,7 @@ Shader "Custom/URP/HollowStarImplosion"
                     inEdgeRim = inRimBand * (1.0h - innerHole) * outerMask;
                 }
 
-                // 4. 分层着色：锐利突出白框 + 紧致冷蓝紫描边 + 仅向外扩散的洋红紫微光
+                // 4. 分层着色：锐利白框 + 紧致冷蓝紫描边 + 仅向外扩散的洋红紫微光
                 half coreStar = outerMask * innerHole;
 
                 half outRimBand = (half)(1.0 - smoothstep(0.0, max(rimW, aaO), max(sdO, 0.0)));
