@@ -29,7 +29,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _Brightness: 0.9
+    - _BrightnessCurve: 1.6
     - _BurstProgress: 1
     - _BurstStretch: 0.72
     - _ColorSeparation: 0.48
@@ -38,6 +38,8 @@ Material:
     - _InnerRecess: 0.2
     - _MagentaRadialBias: 0.16
     - _MagentaWeight: 1.22
+    - _MaxBrightness: 1.65
+    - _MinBrightness: 0.15
     - _MistSoftLod: 1.25
     - _MistSoftness: 0.56
     - _MistThreshold: 0.24
