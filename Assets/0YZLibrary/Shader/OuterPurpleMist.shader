@@ -5,42 +5,43 @@ Shader "Custom/URP/OuterPurpleMist"
         [NoScaleOffset] _NoiseTex ("RGBA噪点图(复用T_SmokeNoise或sdCloud)", 2D) = "gray" {}
 
         [Space(10)]
-        [Header(Overall Brightness)]
-        _Brightness ("整体明暗程度", Range(0.0, 3.0)) = 0.85
+        [Header(Burst Stage Progression)]
+        _BurstProgress ("爆发阶段进度(0淡紫->0.5迸发洋红->1大范围双色)", Range(0.0, 1.0)) = 1.0
+        _Brightness    ("整体明暗程度", Range(0.0, 3.0)) = 0.90
 
         [Space(10)]
         [Header(Burst Magenta And Purple Palette)]
-        [HDR] _MagentaBurstColor ("发散洋红亮色", Color) = (2.45, 0.02, 0.45, 1)
-        [HDR] _OuterCrimsonColor ("外缘猩红洋红色", Color) = (1.45, 0.01, 0.16, 1)
-        [HDR] _PurpleMistColor   ("紫罗兰星云雾色", Color) = (0.34, 0.05, 1.75, 1)
-        _DarkVeilColor           ("暗紫压底雾色(亮天空下防发飘)", Color) = (0.08, 0.01, 0.16, 1)
-        _VeilOpacity             ("暗底实度(暗背景可设0变纯加法)", Range(0.0, 0.8)) = 0.30
+        [HDR] _SoftPurpleColor   ("初段淡淡紫雾色", Color) = (0.36, 0.09, 0.98, 1)
+        [HDR] _PurpleMistColor   ("爆发紫罗兰星云色", Color) = (0.40, 0.06, 1.70, 1)
+        [HDR] _MagentaBurstColor ("迸发洋红亮色", Color) = (2.55, 0.02, 0.42, 1)
+        [HDR] _OuterCrimsonColor ("外缘猩红洋红色", Color) = (1.50, 0.01, 0.16, 1)
+        _DarkVeilColor           ("暗紫压底雾色(亮天空下防发飘)", Color) = (0.07, 0.01, 0.14, 1)
+        _VeilOpacity             ("暗底实度(暗背景可设0变纯加法)", Range(0.0, 0.8)) = 0.28
 
         [Space(10)]
         [Header(Dual Color Balance)]
-        _MagentaWeight     ("发散洋红强度占比", Range(0.0, 2.0)) = 1.15
-        _PurpleWeight      ("紫罗兰星云强度占比", Range(0.0, 2.0)) = 1.05
-        _ColorSeparation   ("双色分区清晰度(越高越分明)", Range(0.0, 1.0)) = 0.62
-        _MagentaRadialBias ("外圈偏向洋红程度", Range(-0.6, 0.8)) = 0.22
+        _MagentaWeight     ("迸发洋红强度占比", Range(0.0, 2.0)) = 1.22
+        _PurpleWeight      ("紫罗兰星云强度占比", Range(0.0, 2.0)) = 1.08
+        _ColorSeparation   ("双色分区清晰度(越高越分明)", Range(0.0, 1.0)) = 0.48
+        _MagentaRadialBias ("外圈偏向洋红程度", Range(-0.6, 0.8)) = 0.16
 
         [Space(10)]
-        [Header(Mist Shape And Softness)]
-        _MistThreshold    ("雾团疏密阈值(越高越散)", Range(0.0, 0.65)) = 0.20
-        _MistSoftness     ("雾边羽化柔度", Range(0.15, 1.0)) = 0.55
+        [Header(Radial Burst Shape)]
+        _MistThreshold    ("雾团疏密阈值(越高越散)", Range(0.0, 0.65)) = 0.24
+        _MistSoftness     ("雾边羽化柔度", Range(0.15, 1.0)) = 0.56
         _FalloffTightness ("外圈收束紧度(0更宽广 1更聚拢)", Range(0.0, 1.0)) = 0.32
-        _InnerRecess      ("中心轻微避让(防叠加过曝)", Range(0.0, 1.0)) = 0.22
-        _MistSoftLod      ("Mip柔和模糊级别(越高越糊越省带宽)", Range(0.0, 4.0)) = 1.35
-        _BurstStretch     ("径向发散射线感", Range(0.0, 1.0)) = 0.65
+        _InnerRecess      ("中心轻微避让(防叠加过曝)", Range(0.0, 1.0)) = 0.20
+        _MistSoftLod      ("Mip柔和模糊级别(越高越糊越省带宽)", Range(0.0, 4.0)) = 1.25
+        _BurstStretch     ("放射状往外窜力度", Range(0.0, 1.0)) = 0.72
+        _RadialDensity    ("放射流束环向密度", Range(0.25, 1.4)) = 0.62
+        _RadialElongation ("放射流束径向细腻度", Range(0.15, 0.9)) = 0.42
 
         [Space(10)]
-        [Header(Outward Burst Motion)]
-        _NoiseScale               ("星云团块缩放", Range(0.4, 2.5)) = 1.05
-        [IntRange] _BurstAngularTiling ("发散流束环向密度", Range(1, 8)) = 3
-        _BurstRadialTiling        ("发散流束径向密度", Range(0.2, 2.0)) = 0.65
-        _OutwardSpeed             ("向外爆发发散速度(正外扩 负内吸)", Range(-2.0, 3.0)) = 0.55
-        _DistortStrength          ("星云柔和扭曲力度", Range(0.0, 0.35)) = 0.14
-        _RotSpeed                 ("整体慢转速度", Range(-1.0, 1.0)) = 0.08
-        _DriftSpeed               ("星云缓慢漂移速度", Range(0.0, 0.5)) = 0.05
+        [Header(Low Cost Subtle Motion)]
+        _NoiseScale        ("星云团块缩放", Range(0.4, 2.5)) = 1.05
+        _OutwardPulseSpeed ("微弱外窜脉冲速度(0可完全静止省开销)", Range(0.0, 2.0)) = 0.35
+        _OutwardPulseAmp   ("微弱外窜脉冲幅度", Range(0.0, 0.5)) = 0.20
+        _DriftSpeed        ("星云极慢漂移速度", Range(0.0, 0.3)) = 0.03
     }
 
     SubShader
@@ -54,7 +55,7 @@ Shader "Custom/URP/OuterPurpleMist"
             "DisableBatching" = "True"
         }
 
-        // 预乘透明混合：_VeilOpacity > 0 时可在亮色天空下压出深紫氛围，为 0 时自动退化为纯加法
+        // 预乘透明混合：_VeilOpacity > 0 时压出深紫氛围，为 0 时自动退化为纯加法
         Blend One OneMinusSrcAlpha
         ZWrite Off
         Cull Off
@@ -79,23 +80,27 @@ Shader "Custom/URP/OuterPurpleMist"
             {
                 float4 positionHCS : SV_POSITION;
                 float2 localPos    : TEXCOORD0;
-                float2 uvNebula    : TEXCOORD1; // 笛卡尔低频星云与双色分区UV（顶点算完，片元直接硬件插值）
-                half4  color       : COLOR;     // rgb 已预乘 alpha 与 _Brightness
+                float2 uvCloud     : TEXCOORD1; // 顶点预计算柔云UV（与放射采样完全并行，零依赖读取）
+                half4  color       : COLOR;     // rgb 已预乘 alpha * _Brightness * 阶段亮度
 
-                nointerpolation float4 burstCfg    : TEXCOORD2; // x: angTiles, y: outwardFlow, z: rotTurn, w: burstLod
-                nointerpolation half4  miscPrecomp : TEXCOORD3; // x: invSoftness, y: domainContrast, z: burstDistortX, w: burstDistortY
+                nointerpolation float4 radialCfg : TEXCOORD2; // x: radialBase, y: radialElong, z: invReach, w: pulsePhase
+                nointerpolation half4  stageA    : TEXCOORD3; // x: magEmerge, y: frontStart, z: fullCombine, w: rayAmt
+                nointerpolation half4  stageB    : TEXCOORD4; // x: invSoftness, y: domainContrast, z: veilOpacityScaled, w: purpleLerpT
+                nointerpolation half2  lodCfg    : TEXCOORD5; // x: cloudLod, y: radialLod
             };
 
-            // 内联三线性重复采样器：确保极坐标接缝无缝且高 Mip 采样丝滑无马赛克
+            // 内联三线性重复采样器：确保360°放射采样与高Mip柔云始终丝滑无马赛克
             TEXTURE2D(_NoiseTex);
             SAMPLER(sampler_OuterMist_Trilinear_Repeat);
 
             CBUFFER_START(UnityPerMaterial)
+                float _BurstProgress;
                 float _Brightness;
 
+                half4 _SoftPurpleColor;
+                half4 _PurpleMistColor;
                 half4 _MagentaBurstColor;
                 half4 _OuterCrimsonColor;
-                half4 _PurpleMistColor;
                 half4 _DarkVeilColor;
                 float _VeilOpacity;
 
@@ -110,18 +115,14 @@ Shader "Custom/URP/OuterPurpleMist"
                 float _InnerRecess;
                 float _MistSoftLod;
                 float _BurstStretch;
+                float _RadialDensity;
+                float _RadialElongation;
 
                 float _NoiseScale;
-                float _BurstAngularTiling;
-                float _BurstRadialTiling;
-                float _OutwardSpeed;
-                float _DistortStrength;
-                float _RotSpeed;
+                float _OutwardPulseSpeed;
+                float _OutwardPulseAmp;
                 float _DriftSpeed;
             CBUFFER_END
-
-            #define MIST_TWO_PI     6.28318530718
-            #define MIST_INV_TWO_PI 0.15915494309
 
             Varyings vert(Attributes i)
             {
@@ -129,7 +130,6 @@ Shader "Custom/URP/OuterPurpleMist"
 
                 float2 p   = i.positionOS.xy * 2.0;
                 o.localPos = p;
-                o.color    = half4(i.color.rgb * (i.color.a * (half)_Brightness), i.color.a);
 
                 // 固定广告牌朝向相机（兼容 Unity Quad 与 SmokeTightOctagon.obj）
                 float4x4 objToWorld = GetObjectToWorldMatrix();
@@ -143,31 +143,48 @@ Shader "Custom/URP/OuterPurpleMist"
                 float3 posVS    = centerVS + float3(scaledOS.x, scaledOS.y, -scaledOS.z);
                 o.positionHCS   = mul(UNITY_MATRIX_P, float4(posVS, 1.0));
 
-                // 笛卡尔大尺度星云层：顶点预计算慢转 + 漂移，片元零 UV 运算
-                float t    = _Time.y;
-                float rotA = fmod(t * _RotSpeed, MIST_TWO_PI);
-                float sA, cA;
-                sincos(rotA, sA, cA);
+                // ==========================================================
+                // 三阶段爆发曲线全前置到顶点（片元零阶段计算开销）
+                // 0.0~0.35: 淡淡紫雾 -> 0.35~0.70: 中心迸发放射洋红 -> 0.70~1.0: 大范围双色结合
+                // ==========================================================
+                float prog        = saturate(_BurstProgress);
+                float reach       = lerp(0.64, 1.0,  smoothstep(0.05, 0.92, prog));
+                float stageBright = lerp(0.42, 1.0,  smoothstep(0.00, 0.88, prog)) * _Brightness;
+                float magEmerge   = smoothstep(0.12, 0.68, prog);
+                float magFront    = lerp(0.22, 1.18, smoothstep(0.12, 0.92, prog));
+                float fullCombine = smoothstep(0.55, 1.00, prog);
+                float rayAmt      = smoothstep(0.10, 0.72, prog) * _BurstStretch;
+                float purpleLerpT = smoothstep(0.15, 0.85, prog);
 
-                float2 pRot  = float2(p.x * cA - p.y * sA, p.x * sA + p.y * cA);
-                float2 drift = frac(float2(t * _DriftSpeed, -t * _DriftSpeed * 0.67));
-                o.uvNebula   = pRot * (_NoiseScale * 0.45) + 0.5 + drift;
+                o.color = half4(i.color.rgb * (i.color.a * (half)stageBright), i.color.a);
 
-                // 极坐标向外发散参数：整数环向平铺 + [0,1) 相位归约（无缝且长时间运行无精度漂移）
-                float angTiles    = max(1.0, round(_BurstAngularTiling));
-                float outwardFlow = frac(t * _OutwardSpeed * 0.45);
-                float rotTurn     = frac(t * _RotSpeed * MIST_INV_TWO_PI * angTiles);
-                float burstLod    = max(0.0, _MistSoftLod - 0.85);
+                // 柔云 UV：随爆发进度轻微向外撑开 + 极慢漂移（零 sin/cos 旋转）
+                float  cloudScale = _NoiseScale * lerp(0.54, 0.42, prog);
+                float2 drift      = frac(float2(_Time.y * _DriftSpeed, -_Time.y * _DriftSpeed * 0.63));
+                o.uvCloud         = p * cloudScale + 0.5 + drift;
 
-                o.burstCfg = float4(angTiles, outwardFlow, rotTurn, burstLod);
+                // 放射采样参数：随进度把采样半径微微外推，产生“中间往外窜”的扩张感
+                float radialBase = _RadialDensity + (1.0 - prog) * 0.14;
+                float pulsePhase = frac(_Time.y * _OutwardPulseSpeed);
+                o.radialCfg      = float4(radialBase, _RadialElongation, 1.0 / reach, pulsePhase);
 
-                // 预计算片元常量（消除除法与重复插值）
-                float domainContrast = lerp(1.0, 4.2, saturate(_ColorSeparation));
-                o.miscPrecomp = half4(
+                o.stageA = half4(
+                    (half)magEmerge,
+                    (half)(magFront - 0.40),
+                    (half)fullCombine,
+                    (half)rayAmt
+                );
+
+                o.stageB = half4(
                     (half)(1.0 / max(0.15, _MistSoftness)),
-                    (half)domainContrast,
-                    (half)(_DistortStrength * 0.65),
-                    (half)_DistortStrength
+                    (half)lerp(1.0, 3.6, saturate(_ColorSeparation)),
+                    (half)(_VeilOpacity * lerp(0.55, 1.0, prog)),
+                    (half)purpleLerpT
+                );
+
+                o.lodCfg = half2(
+                    (half)_MistSoftLod,
+                    (half)max(0.0, _MistSoftLod - 0.85)
                 );
 
                 return o;
@@ -175,72 +192,81 @@ Shader "Custom/URP/OuterPurpleMist"
 
             half4 frag(Varyings i) : SV_Target
             {
-                // 1. 外接圆前置剔除（跳过 Quad 四角无效像素）
+                // 1. 外接圆前置剔除 + 仅 1 次 rsqrt（零 atan2、零 sin/cos、零除法）
                 float2 p  = i.localPos;
                 float  r2 = dot(p, p);
                 clip(0.98 - r2);
 
-                float invR   = rsqrt(max(r2, 1e-6));
-                float r      = r2 * invR;
-                half  rH     = (half)r;
-                half  r2H    = (half)r2;
-                float uTheta = atan2(p.y, p.x + 1e-6) * MIST_INV_TWO_PI;
+                float invR = rsqrt(max(r2, 1e-6));
+                float r    = r2 * invR;
+                half  rH   = (half)r;
+                half  r2H  = (half)r2;
+                half  rn   = (half)(r * i.radialCfg.z);
+                clip(1.0h - rn);
 
-                // 2. 第 1 次采样：笛卡尔大尺度柔云 + 扭曲场 + 双色分区基底
-                half4 nNebula = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_OuterMist_Trilinear_Repeat, i.uvNebula, _MistSoftLod);
+                // 2. 两次 100% 完全并行的贴图采样（零依赖采样）
+                // 采样A：笛卡尔大尺度柔云 + 色域底场
+                half4 nCloud = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_OuterMist_Trilinear_Repeat, i.uvCloud, i.lodCfg.x);
 
-                // 中心奇点柔化，防止 r=0 处极坐标捏死
-                half polarBlend = smoothstep(0.04h, 0.22h, rH);
-                half2 warpVec   = (nNebula.ba * 2.0h - 1.0h) * polarBlend;
+                // 采样B：单位方向向量无 atan2 放射投影（360° 天然无缝，中间往外窜的放射状粒子雾束）
+                float2 dir      = p * invR;
+                float2 radialUV = dir * i.radialCfg.x + p * i.radialCfg.y + 0.5;
+                half4  nRad     = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_OuterMist_Trilinear_Repeat, radialUV, i.lodCfg.y);
 
-                // 3. 第 2 次采样：极坐标向外爆发发散层（rCurve - outwardFlow 实现从中心向外喷涌扩散）
-                float rCurve   = r * (1.22 - 0.22 * r);
-                float angBurst = uTheta * i.burstCfg.x + i.burstCfg.z + (float)(warpVec.x * i.miscPrecomp.z);
-                float radBurst = rCurve * _BurstRadialTiling - i.burstCfg.y + (float)(warpVec.y * i.miscPrecomp.w);
-                half4 nBurst   = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_OuterMist_Trilinear_Repeat, float2(angBurst, radBurst), i.burstCfg.w);
+                // 3. 放射状破圆轮廓（初段为柔和紫云，随爆发推进长出往外窜的锯齿放射雾束）
+                half polarBlend = smoothstep(0.05h, 0.24h, rH);
+                half rayAmt     = i.stageA.w;
+                half edgeNoise  = lerp(nCloud.b, nRad.b, polarBlend * saturate(rayAmt * 1.4h));
+                half rnJagged   = saturate(rn * (1.34h - 0.34h * edgeNoise - 0.18h * nCloud.g));
+                half rn2        = rnJagged * rnJagged;
 
-                // 4. 径向柔和衰减 + 中心轻微避让
-                half f          = saturate(1.0h - r2H);
-                half radialFade = (f * f) * lerp(1.0h, f, (half)_FalloffTightness);
-                half innerMask  = lerp(1.0h, saturate(r2H * 3.2h), (half)_InnerRecess);
+                half f           = saturate(1.0h - rn2);
+                half outerSafety = saturate((1.0h - r2H) * 4.0h);
+                half radialFade  = (f * f) * lerp(1.0h, f, (half)_FalloffTightness) * outerSafety;
+                half innerMask   = lerp(1.0h, saturate(r2H * 3.2h), (half)_InnerRecess);
 
-                // 5. 合成蓬松星云 + 向外发散能量流束
-                half softCloud  = nNebula.g * 0.65h + nNebula.r * 0.35h;
-                half burstCloud = lerp(softCloud, nBurst.g * 0.52h + nBurst.r * 0.48h, polarBlend);
-                half baseField  = lerp(softCloud * 0.65h + burstCloud * 0.35h,
-                                       softCloud * 0.40h + burstCloud * 0.60h,
-                                       (half)_BurstStretch);
+                // 4. 极低成本微弱外窜脉冲（纯三角波，零 sin/cos，运动不抢戏且几乎零开销）
+                half pWave        = frac(rH * 1.35h - (half)i.radialCfg.w);
+                half tri          = 1.0h - abs(pWave * 2.0h - 1.0h);
+                half outwardSurge = 1.0h + (tri * tri - 0.35h) * ((half)_OutwardPulseAmp * rayAmt);
 
-                half tMist    = saturate((baseField - (half)_MistThreshold) * i.miscPrecomp.x);
+                // 5. 柔云底雾 + 中间往外窜的放射流束
+                half softCloud = nCloud.g * 0.50h + nCloud.b * 0.50h;
+                half radPlume  = lerp(softCloud, nRad.r * 0.50h + nRad.b * 0.50h, polarBlend);
+                half baseField = lerp(softCloud, softCloud * 0.48h + radPlume * 0.52h, rayAmt);
+
+                half tMist    = saturate((baseField - (half)_MistThreshold) * i.stageB.x);
                 half mistMask = tMist * tMist * (3.0h - 2.0h * tMist) * radialFade * innerMask;
 
-                // 爆发态径向流束：强化从星核向外冲出的能量感
-                half burstRays = saturate(nBurst.r * 1.45h - 0.30h) * polarBlend;
-                burstRays      = burstRays * burstRays;
-                half rayMask   = burstRays * (0.45h + 0.55h * softCloud) * radialFade * innerMask * (half)_BurstStretch;
+                half streakSrc = saturate((nRad.r * 0.55h + nRad.a * 0.45h) * 1.60h - 0.48h) * polarBlend;
+                half rayMask   = (streakSrc * streakSrc) * (0.35h + 0.65h * softCloud) * radialFade * innerMask * rayAmt * outwardSurge;
 
-                // 6. 双色空间交错分离（发散洋红 vs 紫罗兰星云，不再糊成单一粉紫色）
-                half domainNoise  = nNebula.b * 0.58h + lerp(nNebula.a, nBurst.b, polarBlend) * 0.42h;
-                half domainVal    = saturate(domainNoise + (rH - 0.42h) * (half)_MagentaRadialBias);
-                half magentaShare = saturate((domainVal - 0.5h) * i.miscPrecomp.y + 0.5h);
-                magentaShare      = magentaShare * magentaShare * (3.0h - 2.0h * magentaShare);
-                half purpleShare  = 1.0h - magentaShare;
+                // 6. 三阶段双色演进：淡紫 -> 中心放射迸发洋红 -> 大范围洋红+紫罗兰交错结合
+                half domNoise = nCloud.b * 0.62h + lerp(nCloud.a, nRad.a, polarBlend) * 0.38h;
+                half domVal   = saturate(domNoise + (rnJagged - 0.42h) * (half)_MagentaRadialBias);
+                half magShare = saturate((domVal - 0.5h) * i.stageB.y + 0.5h);
+                magShare      = magShare * magShare * (3.0h - 2.0h * magShare);
+                half purShare = 1.0h - magShare;
 
-                // 洋红发散层（云团分区 + 径向发散流束）与紫罗兰层独立叠加
-                half purpleDensity  = mistMask * (0.06h + 0.94h * purpleShare) * (half)_PurpleWeight;
-                half magentaDensity = (mistMask * (0.05h + 0.95h * magentaShare)
-                                     + rayMask  * (0.30h + 0.70h * magentaShare)) * (half)_MagentaWeight;
+                // 洋红由中心沿放射流束往外窜出的前沿遮罩（无除法 smoothstep）
+                half tFront       = saturate((rH - (nRad.b - 0.5h) * 0.28h - i.stageA.y) * 2.0833h);
+                half magFrontMask = 1.0h - tFront * tFront * (3.0h - 2.0h * tFront);
+                half magStage     = i.stageA.x * magFrontMask;
+                half fullCombine  = i.stageA.z;
 
-                // 洋红由内核灼热霓虹洋红向外过渡到浓烈猩红洋红；紫色内亮外深
-                half  crimsonBlend = saturate(r2H * 1.05h + (nNebula.a - 0.5h) * 0.35h);
-                half3 magentaCol   = lerp(_MagentaBurstColor.rgb, _OuterCrimsonColor.rgb, crimsonBlend);
-                half3 purpleCol    = _PurpleMistColor.rgb * lerp(1.12h, 0.72h, r2H);
+                half purPresence = lerp(1.0h, 0.12h + 0.88h * purShare, magStage * lerp(0.85h, 0.72h, fullCombine));
+                half purDensity  = (mistMask * purPresence + rayMask * (0.25h + 0.55h * purShare) * fullCombine) * (half)_PurpleWeight;
+                half magDensity  = (mistMask * (0.06h + 0.94h * magShare) + rayMask * (0.50h + 0.50h * magShare)) * magStage * (half)_MagentaWeight;
 
-                half3 glowRGB = magentaCol * magentaDensity + purpleCol * purpleDensity;
+                half3 purCol     = lerp(_SoftPurpleColor.rgb, _PurpleMistColor.rgb, i.stageB.w) * lerp(1.10h, 0.72h, rn2);
+                half  crimBlend  = saturate(rn2 * 0.95h + (nCloud.a - 0.5h) * 0.35h) * lerp(0.35h, 1.0h, fullCombine);
+                half3 magCol     = lerp(_MagentaBurstColor.rgb, _OuterCrimsonColor.rgb, crimBlend);
+
+                half3 glowRGB = magCol * magDensity + purCol * purDensity;
 
                 // 7. 预乘透明输出
                 half  totalDensity = saturate(mistMask + rayMask * 0.35h);
-                half  veilAlpha    = saturate(totalDensity * (half)_VeilOpacity);
+                half  veilAlpha    = saturate(totalDensity * i.stageB.z);
                 half3 finalRGB     = (_DarkVeilColor.rgb * veilAlpha + glowRGB) * i.color.rgb;
 
                 return half4(finalRGB, veilAlpha * i.color.a);
