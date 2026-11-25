@@ -29,18 +29,28 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _Brightness: 0.65
+    - _Brightness: 0.85
+    - _BurstAngularTiling: 3
+    - _BurstRadialTiling: 0.65
+    - _BurstStretch: 0.65
+    - _ColorSeparation: 0.62
+    - _DistortStrength: 0.14
     - _DriftSpeed: 0.05
-    - _FalloffTightness: 0.35
-    - _InnerRecess: 0.25
-    - _MistSoftLod: 2.5
-    - _MistSoftness: 0.65
-    - _MistThreshold: 0.22
-    - _NoiseScale: 1
+    - _FalloffTightness: 0.32
+    - _InnerRecess: 0.22
+    - _MagentaRadialBias: 0.22
+    - _MagentaWeight: 1.15
+    - _MistSoftLod: 1.35
+    - _MistSoftness: 0.55
+    - _MistThreshold: 0.2
+    - _NoiseScale: 1.05
+    - _OutwardSpeed: 0.55
+    - _PurpleWeight: 1.05
     - _RotSpeed: 0.08
-    - _VeilOpacity: 0.28
+    - _VeilOpacity: 0.3
     m_Colors:
-    - _DarkVeilColor: {r: 0.089999996, g: 0.02, b: 0.17999998, a: 1}
-    - _InnerMistColor: {r: 0.95, g: 0.24, b: 0.82, a: 1}
-    - _OuterMistColor: {r: 0.3, g: 0.1, b: 0.62, a: 1}
+    - _DarkVeilColor: {r: 0.08, g: 0.01, b: 0.16, a: 1}
+    - _MagentaBurstColor: {r: 2.45, g: 0.02, b: 0.45, a: 1}
+    - _OuterCrimsonColor: {r: 1.45, g: 0.01, b: 0.16, a: 1}
+    - _PurpleMistColor: {r: 0.34, g: 0.05, b: 1.75, a: 1}
   m_BuildTextureStacks: []
