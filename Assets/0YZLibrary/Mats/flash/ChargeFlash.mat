@@ -67,7 +67,11 @@ Material:
     - _StreakFadePower: 3.5
     - _StreakFadeStart: 0.9
     - _StreakLength: 2
-    - _StreakThin: 2.83
+    - _StreakThin: 1.61
+    - _SubStreakIntensity: 1.4
+    - _SubStreakLength: 0.52
+    - _SubStreakOffsetY: -0.026
+    - _SubStreakThin: 2.66
     - _VertStreakLength: 0.57
     - _VertStreakThin: 6
     m_Colors:

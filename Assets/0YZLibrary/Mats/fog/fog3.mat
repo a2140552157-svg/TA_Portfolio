@@ -33,7 +33,7 @@ Material:
     - _AngularTiling: 6
     - _AsyncSuction: 1.5
     - _BillboardRoll: 0
-    - _Brightness: 0.1
+    - _Brightness: 0.16
     - _DistortStrength: 0.133
     - _EnableBillboard: 1
     - _InwardSpeed: 0.69

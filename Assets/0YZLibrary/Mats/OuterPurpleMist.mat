@@ -29,27 +29,27 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _BrightnessCurve: 1.6
+    - _BrightnessCurve: 2.04
     - _BurstProgress: 1
-    - _BurstStretch: 0.72
+    - _BurstStretch: 1
     - _ColorSeparation: 0.48
     - _DriftSpeed: 0.03
     - _FalloffTightness: 0.32
     - _InnerRecess: 0.2
     - _MagentaRadialBias: 0.16
-    - _MagentaWeight: 1.22
-    - _MaxBrightness: 1.65
-    - _MinBrightness: 0.15
+    - _MagentaWeight: 0.85
+    - _MaxBrightness: 1.19
+    - _MinBrightness: 0.096
     - _MistSoftLod: 1.25
-    - _MistSoftness: 0.56
-    - _MistThreshold: 0.24
-    - _NoiseScale: 1.05
-    - _OutwardPulseAmp: 0.2
-    - _OutwardPulseSpeed: 0.35
-    - _PurpleWeight: 1.08
+    - _MistSoftness: 0.563
+    - _MistThreshold: 0.227
+    - _NoiseScale: 1.1
+    - _OutwardPulseAmp: 0.258
+    - _OutwardPulseSpeed: 0.77
+    - _PurpleWeight: 2
     - _RadialDensity: 0.62
-    - _RadialElongation: 0.42
-    - _VeilOpacity: 0.28
+    - _RadialElongation: 0.9
+    - _VeilOpacity: 0.344
     m_Colors:
     - _DarkVeilColor: {r: 0.07, g: 0.01, b: 0.14, a: 1}
     - _MagentaBurstColor: {r: 2.55, g: 0.02, b: 0.42, a: 1}
