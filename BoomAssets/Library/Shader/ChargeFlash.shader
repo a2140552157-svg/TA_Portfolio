@@ -38,9 +38,9 @@ Shader "Custom/URP/ChargeFlash_V2"
 
         [Space(10)]
         [Header(Cross Streak)]
-        _StreakLength     ("横向光条长度比例", Range(0.1, 1.0)) = 0.92
+        _StreakLength     ("横向光条长度比例", Range(0.1, 2.0)) = 0.92
         _StreakThin       ("横向光条压扁", Range(0.2, 6.0)) = 2.6
-        _VertStreakLength ("纵向光条长度比例(0关闭)", Range(0.0, 1.0)) = 0.58
+        _VertStreakLength ("纵向光条长度比例", Range(0.0, 2.0)) = 0.58
         _VertStreakThin   ("纵向光条压扁", Range(0.2, 6.0)) = 2.0
         _StreakFadeStart  ("光条开始消散位置", Range(0.0, 0.9)) = 0.2
         _StreakFadePower  ("光条消散衰减曲线", Range(0.5, 5.0)) = 2.0
