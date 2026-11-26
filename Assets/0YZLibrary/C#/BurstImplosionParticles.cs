@@ -14,8 +14,9 @@ using UnityEditor;
 public sealed class BurstImplosionParticles : MonoBehaviour
 {
     [Header("GPU Particle Mesh Settings")]
-    [Range(32, 600)]
-    public int particleCount = 220;
+    [Tooltip("有限粒子总数（吸入中心后即消失，不再循环再生）")]
+    [Range(1, 1200)]
+    public int particleCount = 280;
 
     public int randomSeed = 2026;
 
@@ -35,7 +36,7 @@ public sealed class BurstImplosionParticles : MonoBehaviour
 
     private void OnValidate()
     {
-        particleCount = Mathf.Clamp(particleCount, 32, 600);
+        particleCount = Mathf.Clamp(particleCount, 1, 1200);
         boundsSize = Mathf.Max(boundsSize, 4f);
         EnsureMesh(force: false);
     }
@@ -172,6 +173,48 @@ public sealed class BurstImplosionParticles : MonoBehaviour
         GameObjectUtility.SetParentAndAlign(go, menuCommand.context as GameObject);
         go.AddComponent<BurstImplosionParticles>();
         Undo.RegisterCreatedObjectUndo(go, "Create Burst Implosion Particles");
+        Selection.activeObject = go;
+    }
+
+    [MenuItem("GameObject/Effects/Burst Red Square Particles (0YZLibrary)", false, 11)]
+    private static void CreateBurstRedSquareParticles(MenuCommand menuCommand)
+    {
+        var go = new GameObject("BurstRedSquareParticles");
+        GameObjectUtility.SetParentAndAlign(go, menuCommand.context as GameObject);
+        var comp = go.AddComponent<BurstImplosionParticles>();
+        comp.particleCount = 120;
+        comp.randomSeed = 4096;
+        comp.EnsureMesh(force: true);
+
+        var mr = go.GetComponent<MeshRenderer>();
+        var mat = AssetDatabase.LoadAssetAtPath<Material>("Assets/0YZLibrary/Mats/BurstRedSquareParticles.mat");
+        if (mr != null && mat != null)
+        {
+            mr.sharedMaterial = mat;
+        }
+
+        Undo.RegisterCreatedObjectUndo(go, "Create Burst Red Square Particles");
+        Selection.activeObject = go;
+    }
+
+    [MenuItem("GameObject/Effects/Burst Energy Crackles (0YZLibrary)", false, 12)]
+    private static void CreateBurstEnergyCrackles(MenuCommand menuCommand)
+    {
+        var go = new GameObject("BurstEnergyCrackles");
+        GameObjectUtility.SetParentAndAlign(go, menuCommand.context as GameObject);
+        var comp = go.AddComponent<BurstImplosionParticles>();
+        comp.particleCount = 10;
+        comp.randomSeed = 7777;
+        comp.EnsureMesh(force: true);
+
+        var mr = go.GetComponent<MeshRenderer>();
+        var mat = AssetDatabase.LoadAssetAtPath<Material>("Assets/0YZLibrary/Mats/BurstEnergyCrackles.mat");
+        if (mr != null && mat != null)
+        {
+            mr.sharedMaterial = mat;
+        }
+
+        Undo.RegisterCreatedObjectUndo(go, "Create Burst Energy Crackles");
         Selection.activeObject = go;
     }
 #endif

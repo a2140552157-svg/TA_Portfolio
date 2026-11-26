@@ -28,6 +28,13 @@ Shader "Custom/URP/OuterPurpleMist"
         _MagentaRadialBias ("外圈偏向洋红程度", Range(-0.6, 0.8)) = 0.16
 
         [Space(10)]
+        [Header(Fullscreen Reach And Outer Softness)]
+        _MistScale      ("雾效整体范围倍率(调大铺满全屏)", Range(0.5, 8.0)) = 3.2
+        _AspectStretch  ("横向屏幕宽高比铺展(0正圆->1宽屏铺满)", Range(0.0, 1.0)) = 0.72
+        _OuterSoftness  ("外围柔化羽化度(越高外圈越丝滑无硬边)", Range(0.0, 1.0)) = 0.78
+        _OuterHazeBoost ("外围宽幅氛围霞光强度(填满全屏氛围)", Range(0.0, 1.0)) = 0.42
+
+        [Space(10)]
         [Header(Radial Burst Shape)]
         _MistThreshold    ("雾团疏密阈值(越高越散)", Range(0.0, 0.65)) = 0.24
         _MistSoftness     ("雾边羽化柔度", Range(0.15, 1.0)) = 0.56
@@ -113,6 +120,11 @@ Shader "Custom/URP/OuterPurpleMist"
                 float _ColorSeparation;
                 float _MagentaRadialBias;
 
+                float _MistScale;
+                float _AspectStretch;
+                float _OuterSoftness;
+                float _OuterHazeBoost;
+
                 float _MistThreshold;
                 float _MistSoftness;
                 float _FalloffTightness;
@@ -135,17 +147,20 @@ Shader "Custom/URP/OuterPurpleMist"
                 float2 p   = i.positionOS.xy * 2.0;
                 o.localPos = p;
 
-                // 固定广告牌朝向相机（兼容 Unity Quad 与 SmokeTightOctagon.obj）
+                // 固定广告牌朝向相机 + 支持全屏范围放大与屏幕宽高比横向铺展（兼容 Unity Quad 与 SmokeTightOctagon.obj）
                 float4x4 objToWorld = GetObjectToWorldMatrix();
                 float3 objScale = float3(
                     length(objToWorld._m00_m10_m20),
                     length(objToWorld._m01_m11_m21),
                     length(objToWorld._m02_m12_m22)
                 );
-                float3 scaledOS = i.positionOS.xyz * objScale;
-                float3 centerVS = TransformWorldToView(objToWorld._m03_m13_m23);
-                float3 posVS    = centerVS + float3(scaledOS.x, scaledOS.y, -scaledOS.z);
-                o.positionHCS   = mul(UNITY_MATRIX_P, float4(posVS, 1.0));
+                float screenAspect = clamp(abs(UNITY_MATRIX_P._m11) * rcp(max(abs(UNITY_MATRIX_P._m00), 0.1)), 0.5, 2.6);
+                float aspectX      = lerp(1.0, screenAspect, _AspectStretch);
+                float3 mistMul     = float3(_MistScale * aspectX, _MistScale, 1.0);
+                float3 scaledOS    = i.positionOS.xyz * (objScale * mistMul);
+                float3 centerVS    = TransformWorldToView(objToWorld._m03_m13_m23);
+                float3 posVS       = centerVS + float3(scaledOS.x, scaledOS.y, -scaledOS.z);
+                o.positionHCS      = mul(UNITY_MATRIX_P, float4(posVS, 1.0));
 
                 // ==========================================================
                 // 三阶段爆发曲线全前置到顶点（片元零阶段计算开销）
@@ -209,42 +224,55 @@ Shader "Custom/URP/OuterPurpleMist"
                 half  rn   = (half)(r * i.radialCfg.z);
                 clip(1.0h - rn);
 
-                // 2. 两次 100% 完全并行的贴图采样（零依赖采样）
+                // 2. 两次 100% 完全并行的贴图采样（越靠外圈自动拉高 Mip LOD，外围更柔润且更省纹理带宽）
+                half outerSoft = (half)_OuterSoftness;
+                half cloudLod  = i.lodCfg.x + r2H * outerSoft * 2.0h;
+                half radialLod = i.lodCfg.y + r2H * outerSoft * 1.4h;
+
                 // 采样A：笛卡尔大尺度柔云 + 色域底场
-                half4 nCloud = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_OuterMist_Trilinear_Repeat, i.uvCloud, i.lodCfg.x);
+                half4 nCloud = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_OuterMist_Trilinear_Repeat, i.uvCloud, cloudLod);
 
                 // 采样B：单位方向向量无 atan2 放射投影（360° 天然无缝，中间往外窜的放射状粒子雾束）
                 float2 dir      = p * invR;
                 float2 radialUV = dir * i.radialCfg.x + p * i.radialCfg.y + 0.5;
-                half4  nRad     = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_OuterMist_Trilinear_Repeat, radialUV, i.lodCfg.y);
+                half4  nRad     = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_OuterMist_Trilinear_Repeat, radialUV, radialLod);
 
-                // 3. 放射状破圆轮廓（初段为柔和紫云，随爆发推进长出往外窜的锯齿放射雾束）
-                half polarBlend = smoothstep(0.05h, 0.24h, rH);
-                half rayAmt     = i.stageA.w;
-                half edgeNoise  = lerp(nCloud.b, nRad.b, polarBlend * saturate(rayAmt * 1.4h));
-                half rnJagged   = saturate(rn * (1.34h - 0.34h * edgeNoise - 0.18h * nCloud.g));
-                half rn2        = rnJagged * rnJagged;
+                // 3. 放射状破圆轮廓 + 外围超柔和宽幅羽化（消除外圈锯齿硬边）
+                half polarBlend  = smoothstep(0.05h, 0.24h, rH);
+                half rayAmt      = i.stageA.w;
+                half edgeNoise   = lerp(nCloud.b, nRad.b, polarBlend * saturate(rayAmt * 1.4h));
+                half edgeScale   = lerp(1.32h, 1.06h, outerSoft);
+                half jagAmp      = lerp(0.34h, 0.16h, outerSoft);
+                half rnJagged    = saturate(rn * (edgeScale - jagAmp * edgeNoise - 0.14h * nCloud.g));
+                half rn2         = rnJagged * rnJagged;
 
                 half f           = saturate(1.0h - rn2);
-                half outerSafety = saturate((1.0h - r2H) * 4.0h);
-                half radialFade  = (f * f) * lerp(1.0h, f, (half)_FalloffTightness) * outerSafety;
+                half outerVelvet = saturate(1.0h - r2H);
+                half outerSafety = outerVelvet * outerVelvet * lerp(1.0h, outerVelvet, outerSoft);
+                half radialFade  = (f * f) * lerp(1.0h, f, (half)_FalloffTightness) * lerp(saturate(outerVelvet * 4.0h), outerSafety, outerSoft);
                 half innerMask   = lerp(1.0h, saturate(r2H * 3.2h), (half)_InnerRecess);
+
+                // 外圈逐渐弱化锐利放射细丝，只保留丝滑弥漫的大气雾光，过渡无硬边
+                half outerRayDamp = lerp(1.0h, saturate(1.0h - r2H * 1.15h), outerSoft);
 
                 // 4. 极低成本微弱外窜脉冲（纯三角波，零 sin/cos，运动不抢戏且几乎零开销）
                 half pWave        = frac(rH * 1.35h - (half)i.radialCfg.w);
                 half tri          = 1.0h - abs(pWave * 2.0h - 1.0h);
                 half outwardSurge = 1.0h + (tri * tri - 0.35h) * ((half)_OutwardPulseAmp * rayAmt);
 
-                // 5. 柔云底雾 + 中间往外窜的放射流束
+                // 5. 柔云底雾 + 中间往外窜的放射流束 + 外围丝滑全屏氛围霞光
                 half softCloud = nCloud.g * 0.50h + nCloud.b * 0.50h;
                 half radPlume  = lerp(softCloud, nRad.r * 0.50h + nRad.b * 0.50h, polarBlend);
-                half baseField = lerp(softCloud, softCloud * 0.48h + radPlume * 0.52h, rayAmt);
+                half baseField = lerp(softCloud, softCloud * 0.48h + radPlume * 0.52h, rayAmt * outerRayDamp);
 
-                half tMist    = saturate((baseField - (half)_MistThreshold) * i.stageB.x);
-                half mistMask = tMist * tMist * (3.0h - 2.0h * tMist) * radialFade * innerMask;
+                half tMist     = saturate((baseField - (half)_MistThreshold) * i.stageB.x);
+                half coreMist  = tMist * tMist * (3.0h - 2.0h * tMist) * radialFade;
+                // 宽幅丝绒底雾：从中心丝滑漫开到屏幕四角，避免外围突兀截断
+                half wideHaze  = outerSafety * (0.55h + 0.45h * softCloud) * (half)_OuterHazeBoost;
+                half mistMask  = saturate(coreMist + wideHaze) * innerMask;
 
                 half streakSrc = saturate((nRad.r * 0.55h + nRad.a * 0.45h) * 1.60h - 0.48h) * polarBlend;
-                half rayMask   = (streakSrc * streakSrc) * (0.35h + 0.65h * softCloud) * radialFade * innerMask * rayAmt * outwardSurge;
+                half rayMask   = (streakSrc * streakSrc) * (0.35h + 0.65h * softCloud) * radialFade * innerMask * rayAmt * outwardSurge * outerRayDamp;
 
                 // 6. 三阶段双色演进：淡紫 -> 中心放射迸发洋红 -> 大范围洋红+紫罗兰交错结合
                 half domNoise = nCloud.b * 0.62h + lerp(nCloud.a, nRad.a, polarBlend) * 0.38h;

@@ -1,0 +1,54 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: BurstRedSquareParticles
+  m_Shader: {fileID: 4800000, guid: e4b7c92a51d84e309a6f2c81b3d5e740, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _ArchHeight: 0.62
+    - _AspectJitter: 0.35
+    - _CenterScatter: 0.25
+    - _DepthSpread: 3
+    - _DissolveStart: 0.76
+    - _EdgeSoftness: 0.1
+    - _FadeInEnd: 0.05
+    - _GradientAngle: 90
+    - _InitialFill: 0.62
+    - _Loop: 0
+    - _LoopSpeed: 0.55
+    - _Opacity: 0.94
+    - _PowderDrift: 1.75
+    - _PowderGrid: 5
+    - _PowderRound: 0.45
+    - _Progress: 0.35
+    - _SquareSize: 0.052
+    - _StartDropY: -0.42
+    - _StreamLength: 5.2
+    - _StreamSpread: 1.25
+    - _SuctionPower: 1.5
+    - _VisibleRatio: 1
+    m_Colors:
+    - _AnnihilateColor: {r: 3, g: 0.35, b: 0.72, a: 1}
+    - _BrightRedColor: {r: 1.65, g: 0.08, b: 0.24, a: 1}
+    - _DarkRedColor: {r: 0.32, g: 0.015, b: 0.07, a: 1}
+  m_BuildTextureStacks: []

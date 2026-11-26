@@ -25,21 +25,25 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _AutoPlay: 1
-    - _CoreRadius: 0.05
-    - _CoreSharpness: 1.8
-    - _DepthPower: 1.25
-    - _DepthSpread: 4.6
-    - _FlowSpeed: 0.68
+    - _ArchHeight: 0.65
+    - _BaseLength: 4.2
+    - _DepthSpread: 4.8
+    - _EdgeFalloff: 1.6
+    - _FadeInEnd: 0.06
     - _GlobalIntensity: 1.15
-    - _ParticleSize: 0.085
-    - _Progress: 0
-    - _RadialPower: 1.45
-    - _SpawnRadius: 6.2
-    - _StretchScale: 14
-    - _SwirlAngle: 128
+    - _InitialFill: 0.65
+    - _Loop: 0
+    - _LoopSpeed: 0.65
+    - _ParticleSize: 0.048
+    - _Progress: 0.25
+    - _StartDropY: -0.42
+    - _StreamLength: 7
+    - _StreamSpread: 1.35
+    - _StretchScale: 9
+    - _SuctionPower: 1.55
+    - _VisibleRatio: 1
     m_Colors:
-    - _InnerColor: {r: 3.4, g: 1.95, b: 2.75, a: 1}
-    - _MidColor: {r: 2.6, g: 0.62, b: 1.55, a: 1}
-    - _OuterColor: {r: 2.4, g: 0.16, b: 0.38, a: 1}
+    - _InnerColor: {r: 3.4, g: 2.05, b: 2.85, a: 1}
+    - _MidColor: {r: 2.5, g: 0.58, b: 1.45, a: 1}
+    - _OuterColor: {r: 2.3, g: 0.16, b: 0.36, a: 1}
   m_BuildTextureStacks: []
