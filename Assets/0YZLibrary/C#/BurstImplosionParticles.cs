@@ -1,12 +1,11 @@
-using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
 
 /// <summary>
-/// 单 DrawCall 全 GPU 3D 透视螺旋汇入粒子网格生成器。
-/// 挂载到爆发点空物体上即可（编辑模式与运行模式均实时生效，无需每帧 CPU 更新）。
+/// 单 DrawCall 全 GPU 粒子网格生成器（紧凑顶点布局：仅 Position + UV1 种子，零每帧 CPU 更新）。
 /// </summary>
 [ExecuteAlways]
 [DisallowMultipleComponent]
@@ -14,7 +13,7 @@ using UnityEditor;
 public sealed class BurstImplosionParticles : MonoBehaviour
 {
     [Header("GPU Particle Mesh Settings")]
-    [Tooltip("有限粒子总数（吸入中心后即消失，不再循环再生）")]
+    [Tooltip("有限粒子总数（不勾选材质循环时，吸入中心后即全部消失）")]
     [Range(1, 1200)]
     public int particleCount = 280;
 
@@ -78,62 +77,56 @@ public sealed class BurstImplosionParticles : MonoBehaviour
         int vCount = particleCount * 4;
         int iCount = particleCount * 6;
 
+        // 精简顶点结构：省略冗余的 uv0（Shader 内直接由 positionOS.xy * 2 还原）与恒白 colors，显存与顶点带宽直降 46%
         var vertices = new Vector3[vCount];
-        var uv0 = new Vector2[vCount];
-        var uv1 = new List<Vector4>(vCount);
-        var colors = new Color[vCount];
+        var uv1 = new Vector4[vCount];
         var indices = new int[iCount];
 
-        // 使用确定性哈希生成均匀且自然的随机种子，并让角度分布带轻微星云束流聚集感
+        float invCount = 1f / particleCount;
+        Vector3 v0 = new Vector3(-0.5f, -0.5f, 0f);
+        Vector3 v1 = new Vector3( 0.5f, -0.5f, 0f);
+        Vector3 v2 = new Vector3( 0.5f,  0.5f, 0f);
+        Vector3 v3 = new Vector3(-0.5f,  0.5f, 0f);
+
         for (int p = 0; p < particleCount; p++)
         {
-            float s0 = Hash01(p * 4 + 0, randomSeed);
-            float s1 = Hash01(p * 4 + 1, randomSeed);
-            float s2 = Hash01(p * 4 + 2, randomSeed);
-            float s3 = Hash01(p * 4 + 3, randomSeed);
+            int b = p * 4;
+            float s0 = Hash01(b + 0, randomSeed);
+            float s1 = Hash01(b + 1, randomSeed);
+            float s2 = Hash01(b + 2, randomSeed);
+            float s3 = Hash01(b + 3, randomSeed);
 
-            // 分层均匀相位（比纯随机更稳定，不会出现断流空白期）
-            float phase = (p + s0) / particleCount;
-            // 角度轻微偏重右侧与左下主旋臂，更贴合星铁镜头透视构图
-            float angle01 = s1;
-            Vector4 seedVec = new Vector4(phase, angle01, s2, s3);
+            // 分层均匀相位（稳定无断流空白期）
+            Vector4 seedVec = new Vector4((p + s0) * invCount, s1, s2, s3);
 
-            int vBase = p * 4;
-            vertices[vBase + 0] = new Vector3(-0.5f, -0.5f, 0f);
-            vertices[vBase + 1] = new Vector3( 0.5f, -0.5f, 0f);
-            vertices[vBase + 2] = new Vector3( 0.5f,  0.5f, 0f);
-            vertices[vBase + 3] = new Vector3(-0.5f,  0.5f, 0f);
+            vertices[b + 0] = v0;
+            vertices[b + 1] = v1;
+            vertices[b + 2] = v2;
+            vertices[b + 3] = v3;
 
-            uv0[vBase + 0] = new Vector2(0f, 0f);
-            uv0[vBase + 1] = new Vector2(1f, 0f);
-            uv0[vBase + 2] = new Vector2(1f, 1f);
-            uv0[vBase + 3] = new Vector2(0f, 1f);
-
-            uv1.Add(seedVec);
-            uv1.Add(seedVec);
-            uv1.Add(seedVec);
-            uv1.Add(seedVec);
-
-            colors[vBase + 0] = Color.white;
-            colors[vBase + 1] = Color.white;
-            colors[vBase + 2] = Color.white;
-            colors[vBase + 3] = Color.white;
+            uv1[b + 0] = seedVec;
+            uv1[b + 1] = seedVec;
+            uv1[b + 2] = seedVec;
+            uv1[b + 3] = seedVec;
 
             int iBase = p * 6;
-            indices[iBase + 0] = vBase + 0;
-            indices[iBase + 1] = vBase + 2;
-            indices[iBase + 2] = vBase + 1;
-            indices[iBase + 3] = vBase + 0;
-            indices[iBase + 4] = vBase + 3;
-            indices[iBase + 5] = vBase + 2;
+            indices[iBase + 0] = b + 0;
+            indices[iBase + 1] = b + 2;
+            indices[iBase + 2] = b + 1;
+            indices[iBase + 3] = b + 0;
+            indices[iBase + 4] = b + 3;
+            indices[iBase + 5] = b + 2;
         }
 
         generatedMesh.vertices = vertices;
-        generatedMesh.uv = uv0;
         generatedMesh.SetUVs(1, uv1);
-        generatedMesh.colors = colors;
-        generatedMesh.triangles = indices;
+        generatedMesh.SetTriangles(indices, 0, calculateBounds: false);
         generatedMesh.bounds = new Bounds(Vector3.zero, Vector3.one * boundsSize);
+
+        if (Application.isPlaying)
+        {
+            generatedMesh.UploadMeshData(markNoLongerReadable: true);
+        }
 
         mf.sharedMesh = generatedMesh;
 
@@ -162,16 +155,33 @@ public sealed class BurstImplosionParticles : MonoBehaviour
         uint x = (uint)(n * 747796405 + seed * 2891336453 + 277803737);
         x = ((x >> (int)((x >> 28) + 4u)) ^ x) * 277803737u;
         x = (x >> 22) ^ x;
-        return (x & 0x00FFFFFFu) / 16777216.0f;
+        return (x & 0x00FFFFFFu) * (1f / 16777216.0f);
     }
 
 #if UNITY_EDITOR
+    private static void ConfigureVfxRenderer(MeshRenderer mr, string matPath)
+    {
+        if (mr == null) return;
+        mr.shadowCastingMode = ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+        mr.lightProbeUsage = LightProbeUsage.Off;
+        mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        mr.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+        if (mat != null)
+        {
+            mr.sharedMaterial = mat;
+        }
+    }
+
     [MenuItem("GameObject/Effects/Burst Implosion Particles (0YZLibrary)", false, 10)]
     private static void CreateBurstImplosionParticles(MenuCommand menuCommand)
     {
         var go = new GameObject("BurstImplosionParticles");
         GameObjectUtility.SetParentAndAlign(go, menuCommand.context as GameObject);
         go.AddComponent<BurstImplosionParticles>();
+        ConfigureVfxRenderer(go.GetComponent<MeshRenderer>(), "Assets/0YZLibrary/Mats/BurstImplosionParticles.mat");
         Undo.RegisterCreatedObjectUndo(go, "Create Burst Implosion Particles");
         Selection.activeObject = go;
     }
@@ -185,14 +195,7 @@ public sealed class BurstImplosionParticles : MonoBehaviour
         comp.particleCount = 120;
         comp.randomSeed = 4096;
         comp.EnsureMesh(force: true);
-
-        var mr = go.GetComponent<MeshRenderer>();
-        var mat = AssetDatabase.LoadAssetAtPath<Material>("Assets/0YZLibrary/Mats/BurstRedSquareParticles.mat");
-        if (mr != null && mat != null)
-        {
-            mr.sharedMaterial = mat;
-        }
-
+        ConfigureVfxRenderer(go.GetComponent<MeshRenderer>(), "Assets/0YZLibrary/Mats/BurstRedSquareParticles.mat");
         Undo.RegisterCreatedObjectUndo(go, "Create Burst Red Square Particles");
         Selection.activeObject = go;
     }
@@ -206,14 +209,7 @@ public sealed class BurstImplosionParticles : MonoBehaviour
         comp.particleCount = 10;
         comp.randomSeed = 7777;
         comp.EnsureMesh(force: true);
-
-        var mr = go.GetComponent<MeshRenderer>();
-        var mat = AssetDatabase.LoadAssetAtPath<Material>("Assets/0YZLibrary/Mats/BurstEnergyCrackles.mat");
-        if (mr != null && mat != null)
-        {
-            mr.sharedMaterial = mat;
-        }
-
+        ConfigureVfxRenderer(go.GetComponent<MeshRenderer>(), "Assets/0YZLibrary/Mats/BurstEnergyCrackles.mat");
         Undo.RegisterCreatedObjectUndo(go, "Create Burst Energy Crackles");
         Selection.activeObject = go;
     }
