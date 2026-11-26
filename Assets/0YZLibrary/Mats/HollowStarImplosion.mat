@@ -12,8 +12,7 @@ Material:
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
-  m_InvalidKeywords:
-  - _ENABLEBILLBOARD_ON
+  m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
   m_DoubleSidedGI: 0
@@ -29,30 +28,14 @@ Material:
     - _AutoPlay: 0
     - _BottomExtend: 1.08
     - _CycleSpeed: 1.2
-    - _EaseCurve: -0.65
-    - _EasePower: 2.8
-    - _EdgeSoftness: 1.15
-    - _EnableBillboard: 1
-    - _EndAngle: 0
     - _EndFadeOut: 0
-    - _EndHoleRadius: 0.8
-    - _EndInnerConcavity: 0.27
-    - _EndOuterConcavity: 0.26
+    - _EndHoleRadius: 0.689
     - _EndScale: 0.9
-    - _GlowIntensity: 0.45
-    - _GlowWidth: 0.22
     - _HeightScale: 1
-    - _HoleCloseSpeed: 1.12
-    - _Progress: 0
-    - _QuadEdgeFade: 0.08
-    - _RimWidth: 0.075
-    - _StartAngle: -18
-    - _StartHoleRadius: 0.62
-    - _StartInnerConcavity: 0.58
-    - _StartOuterConcavity: 0.5
-    - _StartScale: 0.96
-    - _StartSkew: 0.14
-    - _TopScale: 0.65
+    - _Progress: 1
+    - _StartHoleRadius: 0.416
+    - _StartScale: 1.156
+    - _TopScale: 0.501
     - _UseParticleAge: 0
     - _WidthScale: 1.1
     m_Colors:
