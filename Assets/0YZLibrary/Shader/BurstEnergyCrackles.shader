@@ -3,10 +3,9 @@ Shader "Custom/URP/BurstEnergyCrackles"
     Properties
     {
         [Header(Chaotic Energy Timing)]
-        [ToggleUI] _AutoPlay ("自动暴乱抽帧闪烁(编辑模式实时可见)", Float) = 1
-        _Progress            ("爆发驱动进度(0未起->中段暴乱->1消散)", Range(0.0, 1.0)) = 0.55
-        _FlickerFPS          ("日漫作画抽帧频率(Hz, 10~16最有电弧张力)", Range(4.0, 24.0)) = 13.0
-        _DutyCycle           ("同时亮起比例(克制数量, 不宜过多)", Range(0.15, 1.0)) = 0.62
+        _Progress   ("爆发驱动进度(0未起->中段暴乱->1消散)", Range(0.0, 1.0)) = 0.55
+        _FlickerFPS ("日漫作画抽帧频率(Hz, 10~16最有电弧张力)", Range(4.0, 24.0)) = 13.0
+        _DutyCycle  ("同时亮起比例(克制数量, 不宜过多)", Range(0.15, 1.0)) = 0.62
 
         [Space(10)]
         [Header(Arc Placement And Shape)]
@@ -68,7 +67,6 @@ Shader "Custom/URP/BurstEnergyCrackles"
             };
 
             CBUFFER_START(UnityPerMaterial)
-                float _AutoPlay;
                 float _Progress;
                 float _FlickerFPS;
                 float _DutyCycle;
@@ -93,17 +91,23 @@ Shader "Custom/URP/BurstEnergyCrackles"
                 float4 seed = i.seed;
                 float  t    = saturate(_Progress);
 
-                // 手动进度模式下两端自然收隐，未亮起时立刻早退（零多余哈希）
-                float env = (_AutoPlay > 0.5)
-                    ? 1.0
-                    : (smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.84, 1.0, t)));
+                // 两端自然收隐，未进入包络时在哈希计算前立刻早退
+                float env = smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.84, 1.0, t));
+                if (env < 0.01)
+                {
+                    o.positionHCS = float4(0.0, 0.0, -2.0, 1.0);
+                    o.localUV     = 0.0h;
+                    o.arcShape    = 0.0;
+                    o.coreCol     = 0.0h;
+                    o.glowCol     = 0.0h;
+                    return o;
+                }
 
-                float  animClock = (_AutoPlay > 0.5) ? _Time.y : (_Progress * 1.4);
-                float  stepId    = floor(animClock * _FlickerFPS + seed.x * 19.37);
-                float  k         = stepId * 13.71 + seed.x * 97.3 + seed.y * 41.9;
-                float4 hA        = BurstHash41(k); // x: on, y: ang, z: rad, w: tilt
+                float  stepId = floor(t * (1.4 * _FlickerFPS) + seed.x * 19.37);
+                float  k      = stepId * 13.71 + seed.x * 97.3 + seed.y * 41.9;
+                float4 hA     = BurstHash41(k); // x: on, y: ang, z: rad, w: tilt
 
-                if (hA.x > _DutyCycle || env < 0.01)
+                if (hA.x > _DutyCycle)
                 {
                     o.positionHCS = float4(0.0, 0.0, -2.0, 1.0);
                     o.localUV     = 0.0h;
@@ -114,7 +118,7 @@ Shader "Custom/URP/BurstEnergyCrackles"
                 }
 
                 o.localUV = (half2)(i.positionOS.xy * 2.0);
-                float4 hB = BurstHash41(k + 7.13); // x: len, y: bend, z: p1, w: p2
+                float4 hB    = BurstHash41(k + 7.13); // x: len, y: bend, z: p1, w: p2
                 float  hHero = frac(hA.z * 5.71 + hB.x * 3.19);
 
                 float4x4 objToWorld = GetObjectToWorldMatrix();
@@ -123,10 +127,10 @@ Shader "Custom/URP/BurstEnergyCrackles"
                 float    distToCam  = max(-centerVS.z, 0.5);
                 float    maxSafeZ   = distToCam * 0.48;
 
-                // 角度分布：轻微偏重右半区能量聚集区，同时兼顾四周零星闪现
+                // 角度分布（已预烘焙角度转弧度系数）：轻微偏重右半区能量聚集区，同时兼顾四周零星闪现
                 float angle = (hA.y < 0.62)
-                    ? radians(lerp(-75.0, 75.0, hA.y * 1.6129032))
-                    : radians(lerp(80.0, 280.0, (hA.y - 0.62) * 2.6315789));
+                    ? (-1.30899694 + hA.y * 4.2225708)
+                    : (1.39626340 + (hA.y - 0.62) * 9.1859434);
 
                 float sA, cA;
                 sincos(angle, sA, cA);
@@ -135,7 +139,7 @@ Shader "Custom/URP/BurstEnergyCrackles"
                 float  zOff  = min(_DepthSpread * objScale * (seed.z - 0.2), maxSafeZ);
                 float3 posVS = float3(cA * rad, sA * rad * 0.84, zOff);
 
-                float tangentAng = angle + 1.5707963 + radians((hA.w - 0.5) * 84.0);
+                float tangentAng = angle + 1.5707963 + (hA.w - 0.5) * 1.46607657;
                 float sT, cT;
                 sincos(tangentAng, sT, cT);
                 float2 dirFwd  = float2(cT, sT);
@@ -183,9 +187,9 @@ Shader "Custom/URP/BurstEnergyCrackles"
                 float curveVal = bend + (tri1 * 0.75 + tri2 * 0.35) * jagAmp;
                 float ySpine   = curveVal * endPinch;
 
-                float dTri1 = (f1 >= 0.5) ? 2.70 : -2.70;
-                float dTri2 = (f2 >= 0.5) ? 6.20 : -6.20;
-                float slope = (dTri1 * 0.75 + dTri2 * 0.35) * jagAmp * endPinch - 2.0 * x * curveVal;
+                float dTri1 = (f1 >= 0.5) ? 2.025 : -2.025;
+                float dTri2 = (f2 >= 0.5) ? 2.17  : -2.17;
+                float slope = (dTri1 + dTri2) * jagAmp * endPinch - 2.0 * x * curveVal;
 
                 half dist = (half)(abs(uv.y - ySpine) * rsqrt(1.0 + slope * slope * 0.35));
 

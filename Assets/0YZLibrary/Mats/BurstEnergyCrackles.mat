@@ -25,19 +25,19 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _ArcLength: 1.45
-    - _ArcWidth: 0.42
-    - _AutoPlay: 1
-    - _DepthSpread: 1.6
-    - _DutyCycle: 0.62
+    - _ArcLength: 1.08
+    - _ArcWidth: 0.457
+    - _AutoPlay: 0
+    - _DepthSpread: 4.78
+    - _DutyCycle: 0.229
     - _FlickerFPS: 13
-    - _GlobalIntensity: 1.15
-    - _GlowWidth: 3.2
-    - _JagAmp: 0.48
-    - _LineThick: 0.048
-    - _MaxRadius: 3.8
-    - _MinRadius: 1.15
-    - _Progress: 0.55
+    - _GlobalIntensity: 0.79
+    - _GlowWidth: 3.16
+    - _JagAmp: 0.803
+    - _LineThick: 0.0225
+    - _MaxRadius: 4.53
+    - _MinRadius: 1.1
+    - _Progress: 0.474
     m_Colors:
     - _CoreColor: {r: 4.2, g: 2.7, b: 3.3, a: 1}
     - _GlowColor: {r: 2.8, g: 0.14, b: 0.44, a: 1}

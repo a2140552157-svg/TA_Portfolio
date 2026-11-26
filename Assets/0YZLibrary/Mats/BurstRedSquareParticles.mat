@@ -34,7 +34,7 @@ Material:
     - _FadeInEnd: 0.05
     - _GradientAngle: 90
     - _InitialFill: 0.62
-    - _Loop: 0
+    - _Loop: 1
     - _LoopSpeed: 0.55
     - _Opacity: 0.94
     - _PowderDrift: 1.75

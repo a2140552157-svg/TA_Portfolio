@@ -3,19 +3,13 @@ Shader "Custom/URP/BurstLightBeams"
     Properties
     {
         [Header(Stage Progression FadeIn Then Boost)]
-        _Progress                  ("爆发进度(0淡入->中段增束增强->1满爆)", Range(0.0, 1.0)) = 0.75
-        _FadeInEnd                 ("初段淡入完成点", Range(0.05, 0.6)) = 0.30
-        _BoostStart                ("中后段增强起始点", Range(0.1, 0.7)) = 0.30
-        _BoostPower                ("增强爆发曲率", Range(0.5, 4.0)) = 1.6
-        _BaseIntensity             ("初段淡入后亮度", Range(0.05, 1.5)) = 0.22
-        _PeakIntensity             ("满爆最终亮度", Range(0.1, 2.5)) = 0.62
-        _EndFadeOut                ("末段淡出区间(0保持常亮)", Range(0.0, 0.5)) = 0.0
-
-        [Space(10)]
-        [Header(Preview And Particle Drive)]
-        [ToggleUI] _AutoPlay       ("开启自动循环预览", Float) = 0
-        _CycleSpeed                ("预览循环速度", Range(0.2, 4.0)) = 0.85
-        [ToggleUI] _UseParticleAge ("粒子年龄驱动(需CustomStream UV.z)", Float) = 0
+        _Progress      ("爆发进度(0淡入->中段增束增强->1满爆)", Range(0.0, 1.0)) = 0.75
+        _FadeInEnd     ("初段淡入完成点", Range(0.05, 0.6)) = 0.30
+        _BoostStart    ("中后段增强起始点", Range(0.1, 0.7)) = 0.30
+        _BoostPower    ("增强爆发曲率", Range(0.5, 4.0)) = 1.6
+        _BaseIntensity ("初段淡入后亮度", Range(0.05, 1.5)) = 0.22
+        _PeakIntensity ("满爆最终亮度", Range(0.1, 2.5)) = 0.62
+        _EndFadeOut    ("末段淡出区间(0保持常亮)", Range(0.0, 0.5)) = 0.0
 
         [Space(10)]
         [Header(Beams Layout 6 To 8)]
@@ -64,7 +58,6 @@ Shader "Custom/URP/BurstLightBeams"
             struct Attributes
             {
                 float4 positionOS : POSITION;
-                float4 uv         : TEXCOORD0; // z: 可选粒子生命周期 AgePercent
                 half4  color      : COLOR;
             };
 
@@ -79,9 +72,10 @@ Shader "Custom/URP/BurstLightBeams"
                 nointerpolation float4 dirY1     : TEXCOORD4;
                 nointerpolation float4 sinW0     : TEXCOORD5;
                 nointerpolation float4 sinW1     : TEXCOORD6;
-                nointerpolation float4 weight0   : TEXCOORD7;
-                nointerpolation float4 weight1   : TEXCOORD8;
-                nointerpolation float4 radialCfg : TEXCOORD9; // x: invReach, y: colorStart, z: invColorSpan, w: softFactor
+                nointerpolation half4  weight0   : TEXCOORD7;
+                nointerpolation half4  weight1   : TEXCOORD8;
+                nointerpolation float4 radialCfg : TEXCOORD9;  // x: invReach, y: colorStart, z: invColorSpan, w: softFactor
+                nointerpolation half2  innerCfg  : TEXCOORD10; // x: invInnerRecess, y: innerBypass(0/1)
                 half3  color                     : COLOR;
             };
 
@@ -93,10 +87,6 @@ Shader "Custom/URP/BurstLightBeams"
                 float _BaseIntensity;
                 float _PeakIntensity;
                 float _EndFadeOut;
-
-                float _AutoPlay;
-                float _CycleSpeed;
-                float _UseParticleAge;
 
                 float _BeamCount;
                 float _RotateOffset;
@@ -112,32 +102,41 @@ Shader "Custom/URP/BurstLightBeams"
                 float _PurpleRadius;
             CBUFFER_END
 
+            // 预烘焙 8 束基准角度(弧度)与基准半角正弦值，省去顶点内 8 次 radians/sin
+            static const float4 BEAM_ANG0_RAD  = float4(0.24434610, -0.15707963,  2.94960644, 1.62315620); // 14, -9, 169, 93 deg
+            static const float4 BEAM_ANG1_RAD  = float4(-1.85004901, 2.54818071, -0.59341195, 0.76794487); // -106, 146, -34, 44 deg
+            static const float4 BEAM_BASE_SIN0 = float4(0.10452846,  0.05756402,  0.09410831, 0.06279052); // sin(6.0, 3.3, 5.4, 3.6 deg)
+            static const float4 BEAM_BASE_SIN1 = float4(0.08715574,  0.05930637,  0.06627389, 0.05233596); // sin(5.0, 3.4, 3.8, 3.0 deg)
+
             Varyings vert(Attributes i)
             {
                 Varyings o;
 
                 // =========================================================================
-                // 1. 阶段解析：先淡入(4~5束主光束) -> 再大幅增强并陆续新增至 6~8 束
+                // 1. 阶段解析（时间轴脚本直接驱动）：强度归零时顶点坍缩，跳过全屏片元开销
                 // =========================================================================
-                float t = _Progress;
-                if (_UseParticleAge > 0.5)
-                {
-                    t = i.uv.z;
-                }
-                else if (_AutoPlay > 0.5)
-                {
-                    t = frac(_Time.y * _CycleSpeed);
-                }
-                t = saturate(t);
-
+                float t       = saturate(_Progress);
                 float fadeIn  = smoothstep(0.0, max(_FadeInEnd, 0.001), t);
                 float boostT  = smoothstep(_BoostStart, 1.0, t);
                 float boostP  = pow(max(boostT, 0.0001), _BoostPower) * step(0.0001, boostT);
                 float endFade = (_EndFadeOut > 0.001) ? (1.0 - smoothstep(1.0 - _EndFadeOut, 1.0, t)) : 1.0;
 
                 float stageIntensity = lerp(_BaseIntensity, _PeakIntensity, boostP) * fadeIn * endFade;
-                float widthGrow      = lerp(0.80, 1.18, boostP) * _WidthScale;
+                if (stageIntensity <= 0.0001)
+                {
+                    o.positionHCS = float4(0.0, 0.0, -2.0, 1.0);
+                    o.localP      = 0.0;
+                    o.dirX0       = 0.0; o.dirY0   = 0.0;
+                    o.dirX1       = 0.0; o.dirY1   = 0.0;
+                    o.sinW0       = 0.0; o.sinW1   = 0.0;
+                    o.weight0     = 0.0h; o.weight1 = 0.0h;
+                    o.radialCfg   = 0.0;
+                    o.innerCfg    = half2(0.0h, 1.0h);
+                    o.color       = 0.0h;
+                    return o;
+                }
 
+                float widthGrow = lerp(0.80, 1.18, boostP) * _WidthScale;
                 o.color = i.color.rgb * i.color.a;
 
                 // =========================================================================
@@ -146,15 +145,12 @@ Shader "Custom/URP/BurstLightBeams"
                 //    组1(第5束早段跟进 + 第6~8束中后段陆续新增)：左下斜束(-106°)、左上新增(+146°)、右下新增(-34°)、右上新增(+44°)
                 // =========================================================================
                 float rotRad = radians(_RotateOffset);
-                float4 ang0  = radians(float4(14.0, -9.0, 169.0, 93.0))   + rotRad;
-                float4 ang1  = radians(float4(-106.0, 146.0, -34.0, 44.0)) + rotRad;
-
-                sincos(ang0, o.dirY0, o.dirX0);
-                sincos(ang1, o.dirY1, o.dirX1);
+                sincos(BEAM_ANG0_RAD + rotRad, o.dirY0, o.dirX0);
+                sincos(BEAM_ANG1_RAD + rotRad, o.dirY1, o.dirX1);
 
                 // 每束独立的扇形半角宽度（主束宽而有张力，次束细而锐利）
-                o.sinW0 = clamp(sin(radians(float4(6.0, 3.3, 5.4, 3.6))) * widthGrow, 0.012, 0.35);
-                o.sinW1 = clamp(sin(radians(float4(5.0, 3.4, 3.8, 3.0))) * widthGrow, 0.012, 0.35);
+                o.sinW0 = clamp(BEAM_BASE_SIN0 * widthGrow, 0.012, 0.35);
+                o.sinW1 = clamp(BEAM_BASE_SIN1 * widthGrow, 0.012, 0.35);
 
                 // 前 4 束随主进度淡入增强；第 5 束稍晚淡入；第 6~8 束在中后段陆续新增并受 _BeamCount(6~8) 控制
                 float4 emerge0 = float4(
@@ -171,12 +167,13 @@ Shader "Custom/URP/BurstLightBeams"
                 );
 
                 // 各束固有亮度权重（主光束略亮，新增辅助光束略有层次）
-                o.weight0 = float4(1.00, 0.86, 0.96, 0.80) * emerge0 * stageIntensity;
-                o.weight1 = float4(0.92, 0.78, 0.74, 0.70) * emerge1 * stageIntensity;
+                o.weight0 = (half4)(float4(1.00, 0.86, 0.96, 0.80) * emerge0 * stageIntensity);
+                o.weight1 = (half4)(float4(0.92, 0.78, 0.74, 0.70) * emerge1 * stageIntensity);
 
                 float reach     = max(_BeamReach, 0.5);
                 float colorSpan = max(_PurpleRadius - _PinkRadius, 0.05);
                 o.radialCfg     = float4(rcp(reach), _PinkRadius, rcp(colorSpan), max(_BeamSoftness, 0.05));
+                o.innerCfg      = (_InnerRecess > 0.001) ? half2((half)rcp(_InnerRecess), 0.0h) : half2(0.0h, 1.0h);
 
                 // =========================================================================
                 // 3. 顶点自适应扩边 + 相机广告牌（同 HollowStarImplosion / BurstShockwaveRing 坐标标准）
@@ -219,19 +216,22 @@ Shader "Custom/URP/BurstLightBeams"
 
                 // 8 束光束分两组 4 路 SIMD 并行计算（用 |sin(Δθ)| 保证线性角羽化与高精度，零 atan2）
                 float4 perp0 = abs(dir.x * i.dirY0 - dir.y * i.dirX0);
-                float4 fwd0  = saturate((dir.x * i.dirX0 + dir.y * i.dirY0) * 6.0);
-                float4 u0    = saturate((i.sinW0 - perp0) * rcp(max(i.sinW0 * softFactor, aaAngle)));
-                float4 m0    = u0 * u0 * (3.0 - 2.0 * u0) * fwd0;
+                half4  fwd0  = (half4)saturate((dir.x * i.dirX0 + dir.y * i.dirY0) * 6.0);
+                half4  u0    = (half4)saturate((i.sinW0 - perp0) * rcp(max(i.sinW0 * softFactor, aaAngle)));
+                half4  m0    = u0 * u0 * (3.0h - 2.0h * u0) * fwd0;
 
                 float4 perp1 = abs(dir.x * i.dirY1 - dir.y * i.dirX1);
-                float4 fwd1  = saturate((dir.x * i.dirX1 + dir.y * i.dirY1) * 6.0);
-                float4 u1    = saturate((i.sinW1 - perp1) * rcp(max(i.sinW1 * softFactor, aaAngle)));
-                float4 m1    = u1 * u1 * (3.0 - 2.0 * u1) * fwd1;
+                half4  fwd1  = (half4)saturate((dir.x * i.dirX1 + dir.y * i.dirY1) * 6.0);
+                half4  u1    = (half4)saturate((i.sinW1 - perp1) * rcp(max(i.sinW1 * softFactor, aaAngle)));
+                half4  m1    = u1 * u1 * (3.0h - 2.0h * u1) * fwd1;
 
-                half beamSum = (half)(dot(m0, i.weight0) + dot(m1, i.weight1));
+                half beamSum = dot(m0, i.weight0) + dot(m1, i.weight1);
+                // 光束之间约 50% 空白缝隙直接早退，跳过高开销 pow() 与颜色渐变混合
+                clip(beamSum - 0.001h);
 
-                // 爆心柔化避让（防中间汇聚点过曝发白与接缝）+ 远端自然渐隐
-                half innerFade  = (_InnerRecess > 0.001) ? (half)smoothstep(0.0, _InnerRecess, r) : 1.0h;
+                // 爆心无分支/无除法柔化避让 + 远端自然渐隐
+                half tInner     = saturate((half)r * i.innerCfg.x + i.innerCfg.y);
+                half innerFade  = tInner * tInner * (3.0h - 2.0h * tInner);
                 half radialFade = pow(max(1.0h - (half)rNorm, 0.0001h), (half)_RadialFalloff) * innerFade;
 
                 // 颜色按真实半径 r 渐变：内侧亮粉(_PinkRadius) -> 屏幕中段迅速过渡为通透冷紫(_PurpleRadius)

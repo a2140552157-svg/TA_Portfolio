@@ -26,18 +26,18 @@ Material:
     m_Ints: []
     m_Floats:
     - _AutoPlay: 0
-    - _BottomExtend: 1.08
+    - _BottomExtend: 1.6
     - _CycleSpeed: 1.2
     - _EndFadeOut: 0
     - _EndHoleRadius: 0.689
-    - _EndScale: 0.9
+    - _EndScale: 0.587
     - _HeightScale: 1
     - _Progress: 1
-    - _StartHoleRadius: 0.416
-    - _StartScale: 1.156
-    - _TopScale: 0.501
+    - _StartHoleRadius: 0.677
+    - _StartScale: 0.963
+    - _TopScale: 0.968
     - _UseParticleAge: 0
-    - _WidthScale: 1.1
+    - _WidthScale: 1.6
     m_Colors:
     - _CoreColor: {r: 3.4, g: 3.6, b: 4.4, a: 1}
     - _GlowColor: {r: 1.15, g: 0.12, b: 1.9, a: 1}

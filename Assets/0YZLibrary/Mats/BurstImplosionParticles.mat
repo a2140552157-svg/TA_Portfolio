@@ -25,20 +25,20 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _ArchHeight: 0.65
+    - _ArchHeight: 0.251
     - _BaseLength: 4.2
     - _DepthSpread: 4.8
     - _EdgeFalloff: 1.6
-    - _FadeInEnd: 0.06
+    - _FadeInEnd: 0
     - _GlobalIntensity: 1.15
     - _InitialFill: 0.65
-    - _Loop: 0
-    - _LoopSpeed: 0.65
-    - _ParticleSize: 0.048
-    - _Progress: 0.25
-    - _StartDropY: -0.42
-    - _StreamLength: 7
-    - _StreamSpread: 1.35
+    - _Loop: 1
+    - _LoopSpeed: 0.66
+    - _ParticleSize: 0.024
+    - _Progress: 0.463
+    - _StartDropY: -1.079
+    - _StreamLength: 5.32
+    - _StreamSpread: 3.5
     - _StretchScale: 9
     - _SuctionPower: 1.55
     - _VisibleRatio: 1

@@ -2,14 +2,12 @@ Shader "Custom/URP/BurstRedSquareParticles"
 {
     Properties
     {
-        [Header(Implosion Mode Single Shot Or Loop)]
-        [ToggleUI] _Loop ("开启循环汇入(关闭=单次吸空消失)", Float) = 0
-        _LoopSpeed       ("循环汇入速度(勾选循环时生效)", Range(0.1, 3.0)) = 0.55
-        _Progress        ("单次吸入进度(0沿多股弧线汇入->1碎成粉末湮灭)", Range(0.0, 1.0)) = 0.35
-        _SuctionPower    ("向心加速曲线(越大后段吸力越猛)", Range(0.6, 3.0)) = 1.50
-        _InitialFill     ("单次模式初始铺开比例", Range(0.0, 0.85)) = 0.62
-        _FadeInEnd       ("初段淡入区间(0一开始即显示)", Range(0.0, 0.25)) = 0.05
-        _VisibleRatio    ("显示粒子比例(配合脚本ParticleCount调数量)", Range(0.0, 1.0)) = 1.0
+        [Header(Single Shot Implosion Timeline Driven)]
+        _Progress     ("吸入进度(0沿多股弧线汇入->1碎成粉末湮灭)", Range(0.0, 1.0)) = 0.35
+        _SuctionPower ("向心加速曲线(越大后段吸力越猛)", Range(0.6, 3.0)) = 1.50
+        _InitialFill  ("初始沿轨迹铺开比例", Range(0.0, 0.85)) = 0.62
+        _FadeInEnd    ("初段淡入区间(0一开始即显示)", Range(0.0, 0.25)) = 0.05
+        _VisibleRatio ("显示粒子比例(配合脚本ParticleCount调数量)", Range(0.0, 1.0)) = 1.0
 
         [Space(10)]
         [Header(Multi Stream Curved Trajectories Same As Streaks)]
@@ -82,12 +80,10 @@ Shader "Custom/URP/BurstRedSquareParticles"
                 nointerpolation half4  darkColAndAlpha : TEXCOORD1; // rgb: 暗端红, a: 实色不透明度
                 nointerpolation half4  brightAndRound  : TEXCOORD2; // rgb: 亮端红, a: roundBlend
                 nointerpolation float4 shatterA        : TEXCOORD3; // x: disT, y: 0.48*invExpand, z: particleHash, w: invAaCell
-                half3 gradCrackInvGrid                 : TEXCOORD4; // x: 线性插值 gradT(片元 saturate), y: crackBlend, z: 2/gridN
+                half4 gradCrackInvGrid                 : TEXCOORD4; // x: 线性插值 gradT, y: crackBlend, z: 2/gridN, w: invEdgeSoft
             };
 
             CBUFFER_START(UnityPerMaterial)
-                float _Loop;
-                float _LoopSpeed;
                 float _Progress;
                 float _SuctionPower;
                 float _InitialFill;
@@ -122,8 +118,10 @@ Shader "Custom/URP/BurstRedSquareParticles"
                 Varyings o;
                 float4 seed = i.seed;
 
-                // 1. 前置早退：裁掉或已吸空的粒子零哈希/零轨迹开销
-                if (seed.w > _VisibleRatio)
+                // 1. 合并前置早退：被裁掉或已吸空的粒子零哈希/零除法开销
+                float t       = saturate(_Progress);
+                float lifeEnd = lerp(0.44, 1.0, seed.x);
+                if (seed.w > _VisibleRatio || t >= lifeEnd)
                 {
                     o.positionHCS      = float4(0.0, 0.0, -2.0, 1.0);
                     o.uvAndGrid        = 0.0;
@@ -134,37 +132,12 @@ Shader "Custom/URP/BurstRedSquareParticles"
                     return o;
                 }
 
-                float randD = frac(seed.z * 8.117 + seed.x * 1.973);
-                float u;
-                float fadeIn;
+                float localT = t * rcp(lifeEnd);
+                float uStart = (1.0 - seed.x) * _InitialFill;
+                float u      = lerp(uStart, 1.0, pow(max(localT, 0.0001), _SuctionPower));
+                float fadeIn = (_FadeInEnd > 0.001) ? smoothstep(0.0, _FadeInEnd, t) : 1.0;
 
-                if (_Loop > 0.5)
-                {
-                    float speedMul = lerp(0.76, 1.30, randD);
-                    float age      = frac(_Time.y * _LoopSpeed * speedMul + seed.x);
-                    u              = pow(max(age, 0.0001), _SuctionPower);
-                    fadeIn         = smoothstep(0.0, 0.12, age);
-                }
-                else
-                {
-                    float t       = saturate(_Progress);
-                    float lifeEnd = lerp(0.44, 1.0, seed.x);
-                    float localT  = t * rcp(max(lifeEnd, 0.001));
-                    if (localT >= 1.0)
-                    {
-                        o.positionHCS      = float4(0.0, 0.0, -2.0, 1.0);
-                        o.uvAndGrid        = 0.0;
-                        o.darkColAndAlpha  = 0.0h;
-                        o.brightAndRound   = 0.0h;
-                        o.shatterA         = float4(1.0, 0.0, 0.0, 1.0);
-                        o.gradCrackInvGrid = 0.0h;
-                        return o;
-                    }
-                    float uStart = (1.0 - seed.x) * _InitialFill;
-                    u            = lerp(uStart, 1.0, pow(max(localT, 0.0001), _SuctionPower));
-                    fadeIn       = (_FadeInEnd > 0.001) ? smoothstep(0.0, _FadeInEnd, t) : 1.0;
-                }
-
+                float randD     = frac(seed.z * 8.117 + seed.x * 1.973);
                 float randA     = frac(seed.z * 5.317 + seed.w * 2.713);
                 float randB     = frac(seed.w * 7.193 + seed.y * 3.817);
                 float randC     = frac(seed.y * 4.931 + seed.x * 6.419);
@@ -199,13 +172,13 @@ Shader "Custom/URP/BurstRedSquareParticles"
                 float quadExpand = 1.0 + disT * _PowderDrift;
                 float invExpand  = rcp(quadExpand);
 
-                float sizeVar = lerp(0.42, 1.60, randA * randA);
-                float baseSz  = _SquareSize * objScale * sizeVar * lerp(1.0, 0.88, disT);
-                float aspect  = lerp(1.0, lerp(0.70, 1.42, randB), _AspectJitter);
+                float sizeVar  = lerp(0.42, 1.60, randA * randA);
+                float expandSz = _SquareSize * objScale * sizeVar * lerp(1.0, 0.88, disT) * quadExpand;
+                float aspect   = lerp(1.0, lerp(0.70, 1.42, randB), _AspectJitter);
 
                 float2 quadOff = float2(
-                    i.positionOS.x * baseSz * aspect * quadExpand,
-                    i.positionOS.y * baseSz * rsqrt(aspect) * quadExpand
+                    i.positionOS.x * expandSz * aspect,
+                    i.positionOS.y * expandSz * rsqrt(aspect)
                 );
                 o.positionHCS = mul(UNITY_MATRIX_P, float4(centerVS + posVS + float3(quadOff, 0.0), 1.0));
 
@@ -220,28 +193,29 @@ Shader "Custom/URP/BurstRedSquareParticles"
 
                 float gs, gc;
                 sincos(radians(_GradientAngle + (randE - 0.5) * 40.0), gs, gc);
-                half  gradT      = (half)(dot(localUV, float2(gc, gs)) * 0.5 + 0.5);
-                half  crackBlend = (half)smoothstep(0.0, 0.09, disT);
-                half  roundBlend = (half)(_PowderRound * smoothstep(0.04, 0.30, disT));
-                float invAaCell  = rcp(max(0.05 * invExpand, 0.015));
+                half  gradT       = (half)(dot(localUV, float2(gc, gs)) * 0.5 + 0.5);
+                half  crackBlend  = (half)smoothstep(0.0, 0.09, disT);
+                half  roundBlend  = (half)(_PowderRound * smoothstep(0.04, 0.30, disT));
+                float invAaCell   = rcp(max(0.05 * invExpand, 0.015));
+                half  invEdgeSoft = (half)rcp(max(_EdgeSoftness, 0.02));
 
                 half toneShift     = (half)lerp(0.60, 1.25, randE);
                 o.darkColAndAlpha  = half4(_DarkRedColor.rgb   * toneShift, (half)(_Opacity * fadeIn));
                 o.brightAndRound   = half4(_BrightRedColor.rgb * toneShift, roundBlend);
                 o.shatterA         = float4(disT, 0.48 * invExpand, seed.x * 37.3 + seed.y * 71.9, invAaCell);
-                o.gradCrackInvGrid = half3(gradT, crackBlend, (half)(2.0 * rcp(gridN)));
+                o.gradCrackInvGrid = half4(gradT, crackBlend, (half)(2.0 * rcp(gridN)), invEdgeSoft);
 
                 return o;
             }
 
             half4 frag(Varyings i) : SV_Target
             {
-                // 1. 完整态外框遮罩（FP16 无除法）
+                // 1. 完整态外框遮罩（零片元除法 + 外框透明边直接早退跳过碎裂哈希）
                 half2 edgeUV  = 1.0h - (half2)abs(i.uvAndGrid.xy);
-                half  invSoft = rcp(max((half)_EdgeSoftness, 0.02h));
-                half2 outerXY = saturate(edgeUV * invSoft);
+                half2 outerXY = saturate(edgeUV * i.gradCrackInvGrid.w);
                 outerXY       = outerXY * outerXY * (3.0h - 2.0h * outerXY);
                 half  outerSq = outerXY.x * outerXY.y;
+                clip(outerSq - 0.02h);
 
                 half finalMask  = outerSq;
                 half emberFlash = 0.0h;
@@ -260,7 +234,7 @@ Shader "Custom/URP/BurstRedSquareParticles"
                     float2 cellCenter = (cellId + 0.5) * (float)i.gradCrackInvGrid.z - 1.0;
                     float  edgeDist   = saturate(length(cellCenter));
                     float  cellDeath  = lerp(0.42, 1.0, saturate(h.x * 0.78 + (1.0 - edgeDist) * 0.28));
-                    float  grainLife  = saturate((cellDeath - disT) * rcp(max(cellDeath * 0.34, 0.12)));
+                    float  grainLife  = saturate((1.0 - disT * rcp(cellDeath)) * 2.9411765);
 
                     // 已彻底湮灭的单元格直接早退，跳过后续 jitter / sqrt 与着色
                     clip(grainLife - 0.001);
@@ -281,15 +255,13 @@ Shader "Custom/URP/BurstRedSquareParticles"
                     gMask      = gMask * gMask * (3.0h - 2.0h * gMask);
 
                     finalMask  = outerSq * gMask;
+                    clip(finalMask - 0.02h);
                     emberFlash = (half)(smoothstep(0.62, 0.08, grainLife) * crackBlend);
                 }
 
-                clip(finalMask - 0.02h);
-
-                // 3. 硬件线性插值 gradT 直接混合红色渐变 + 湮灭灼亮火星
+                // 3. 硬件线性插值 gradT 直接混合红色渐变 + 合并后的湮灭灼亮火星
                 half3 baseRGB  = lerp(i.darkColAndAlpha.rgb, i.brightAndRound.rgb, saturate(i.gradCrackInvGrid.x));
-                half3 finalRGB = lerp(baseRGB, _AnnihilateColor.rgb, emberFlash * 0.75h)
-                               + _AnnihilateColor.rgb * (emberFlash * 0.45h);
+                half3 finalRGB = baseRGB * (1.0h - emberFlash * 0.75h) + _AnnihilateColor.rgb * (emberFlash * 1.20h);
 
                 return half4(finalRGB, finalMask * i.darkColAndAlpha.a);
             }

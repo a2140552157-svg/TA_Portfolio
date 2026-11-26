@@ -53,9 +53,11 @@ void ComputeMultiStreamControlPoints(
     else
     {
         float ang = seed.y * 6.2831853 + randD * 1.3;
-        float s0, c0, s1, c1;
+        float s0, c0;
         sincos(ang, s0, c0);
-        sincos(ang + 0.55, s1, c1);
+        // 用和角公式由单次 sincos 推出 ang + 0.55（cos(0.55)=0.85252452, sin(0.55)=0.52268723）
+        float s1 = s0 * 0.85252452 + c0 * 0.52268723;
+        float c1 = c0 * 0.85252452 - s0 * 0.52268723;
         float r0 = L * lerp(0.65, 1.22, randE);
         p0 = float3(c0 * r0, s0 * r0 * 0.78, z0 * 0.85);
         p1 = float3(c1 * r0 * 0.52, s1 * r0 * 0.46, z1);
@@ -81,14 +83,15 @@ float3 EvalMultiStreamPos(float u, float3 p0, float3 p1, float2 scatterBase)
 // 同步求位置与解析切线增量 dPos = dB/du * 0.015（白色流光粒子使用，省去整整一次重复曲线求值与 pow）
 void EvalMultiStreamPosAndStep(float u, float3 p0, float3 p1, float2 scatterBase, out float3 pos0, out float3 pos1)
 {
-    float invU       = max(1.0 - u, 0.0001);
-    float spreadFade = pow(invU, 1.35);
+    float  invU       = max(1.0 - u, 0.0001);
+    float  spreadFade = pow(invU, 1.35);
+    float2 scatterOff = scatterBase * spreadFade;
 
     pos0     = (invU * invU) * p0 + (2.0 * invU * u) * p1;
-    pos0.xy += scatterBase * spreadFade;
+    pos0.xy += scatterOff;
 
     float3 dPosDu = (-2.0 * invU) * p0 + (2.0 * (1.0 - 2.0 * u)) * p1;
-    dPosDu.xy    -= scatterBase * (1.35 * spreadFade * rcp(invU));
+    dPosDu.xy    -= scatterOff * (1.35 * rcp(invU));
     pos1          = pos0 + dPosDu * 0.015;
 }
 

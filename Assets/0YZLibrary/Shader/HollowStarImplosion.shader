@@ -3,11 +3,8 @@ Shader "Custom/URP/HollowStarImplosion"
     Properties
     {
         [Header(Implosion Animation)]
-        _Progress                ("收束进度(0大斜镂空->1闭合归正)", Range(0.0, 1.0)) = 0.0
-        _EndFadeOut              ("闭合末段淡出区间(0常亮)", Range(0.0, 0.5)) = 0.0
-        [ToggleUI] _AutoPlay     ("开启自动循环预览", Float) = 0
-        _CycleSpeed              ("预览循环速度", Range(0.2, 4.0)) = 1.2
-        [ToggleUI] _UseParticleAge ("粒子年龄驱动(需CustomStream UV.z)", Float) = 0
+        _Progress   ("收束进度(0大斜镂空->1闭合归正)", Range(0.0, 1.0)) = 0.0
+        _EndFadeOut ("闭合末段淡出区间(0常亮)", Range(0.0, 0.5)) = 0.0
 
         [Space(10)]
         [Header(Size And Arm Proportions)]
@@ -56,7 +53,6 @@ Shader "Custom/URP/HollowStarImplosion"
             struct Attributes
             {
                 float4 positionOS : POSITION;
-                float4 uv         : TEXCOORD0; // xy: Quad UV, z: 可选粒子生命周期 AgePercent
                 half4  color      : COLOR;
             };
 
@@ -72,9 +68,6 @@ Shader "Custom/URP/HollowStarImplosion"
             CBUFFER_START(UnityPerMaterial)
                 float _Progress;
                 float _EndFadeOut;
-                float _AutoPlay;
-                float _CycleSpeed;
-                float _UseParticleAge;
 
                 float _StartScale;
                 float _EndScale;
@@ -126,29 +119,24 @@ Shader "Custom/URP/HollowStarImplosion"
             {
                 Varyings o;
 
-                // 1. 保留全部动画驱动：_Progress / 粒子年龄 UV.z / 自动循环预览 + 非线性缓动
-                float t = _Progress;
-                if (_UseParticleAge > 0.5)
+                // 1. 进度由时间轴脚本直接驱动，末段完全淡出时在顶点直接坍缩面片跳过全部片元着色
+                float t        = saturate(_Progress);
+                half  endAlpha = (_EndFadeOut > 0.001) ? (half)(1.0 - smoothstep(1.0 - _EndFadeOut, 1.0, t)) : 1.0h;
+                if (endAlpha <= 0.0001h)
                 {
-                    t = i.uv.z;
+                    o.positionHCS  = float4(0.0, 0.0, -2.0, 1.0);
+                    o.qBaseAndQuad = 0.0;
+                    o.shapeA       = float4(1.0, 1.0, 1.0, 1.0);
+                    o.armGlow      = 1.0;
+                    o.color        = 0.0h;
+                    return o;
                 }
-                else if (_AutoPlay > 0.5)
-                {
-                    t = frac(_Time.y * _CycleSpeed);
-                }
-                t = saturate(t);
 
                 float easeIn   = pow(max(t, 0.0001), EASE_POWER);
                 float easeOut  = 1.0 - pow(max(1.0 - t, 0.0001), EASE_POWER);
                 float ease     = lerp(easeOut, easeIn, EASE_BLEND);
                 float invEase  = 1.0 - ease;
                 float holeEase = saturate(ease * HOLE_CLOSE_SPEED);
-
-                half endAlpha = 1.0h;
-                if (_EndFadeOut > 0.001)
-                {
-                    endAlpha = (half)(1.0 - smoothstep(1.0 - _EndFadeOut, 1.0, t));
-                }
 
                 // 2. 预计算旋转、错切、缩放、四臂比例与内外 SDF / 同源外发光等值面阈值
                 float s, c;

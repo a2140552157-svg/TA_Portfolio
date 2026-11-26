@@ -39,15 +39,15 @@ Material:
     - _InnerRecess: 0.2
     - _MagentaRadialBias: 0.24
     - _MagentaWeight: 0.92
-    - _MaxBrightness: 1.15
+    - _MaxBrightness: 0.58
     - _MinBrightness: 0.096
-    - _MistScale: 3.2
+    - _MistScale: 1.49
     - _MistSoftLod: 1.45
     - _MistSoftness: 0.68
     - _MistThreshold: 0.16
-    - _NoiseScale: 1.1
+    - _NoiseScale: 2.5
     - _OuterHazeBoost: 0.42
-    - _OuterSoftness: 0.78
+    - _OuterSoftness: 1
     - _OutwardPulseAmp: 0.258
     - _OutwardPulseSpeed: 0.77
     - _PurpleWeight: 1.85

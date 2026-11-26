@@ -63,22 +63,24 @@ public sealed class BurstSequenceController : MonoBehaviour
     [Header("Choreographed Tracks")]
     public List<LayerTrack> tracks = new List<LayerTrack>();
 
-    // Shader Property IDs（零字符串 GC）
+    // Shader Property IDs（零字符串 GC；各 Shader 已移除多余自播/循环开关，单轨每帧仅写入 1 个浮点进度）
     private static readonly int IdProgress = Shader.PropertyToID("_Progress");
     private static readonly int IdBurstProgress = Shader.PropertyToID("_BurstProgress");
     private static readonly int IdCharge = Shader.PropertyToID("_Charge");
-    private static readonly int IdAutoPlay = Shader.PropertyToID("_AutoPlay");
-    private static readonly int IdLoop = Shader.PropertyToID("_Loop");
     private static readonly int IdEndFadeOut = Shader.PropertyToID("_EndFadeOut");
 
-    // 运行时克隆材质缓存（100% SRP Batcher 友好，不打断合批）
+    // 运行时克隆材质缓存（100% SRP Batcher 友好，不打断合批；并行数组实现 O(1) 零哈希读取）
     private readonly Dictionary<Renderer, Material> runtimeMaterials = new Dictionary<Renderer, Material>();
     private readonly Dictionary<Renderer, Material> originalSharedMaterials = new Dictionary<Renderer, Material>();
+    private Renderer[] cachedRenderers;
+    private Material[] trackRuntimeMats;
+    private float[] cachedEndFadeOut;
 
     // 编辑模式临时 MPB（不改脏 .mat 文件）
     private MaterialPropertyBlock editMpb;
 
     private bool isPlayingRuntime;
+    private float lastEvaluatedTime = float.NaN;
 #if UNITY_EDITOR
     private bool isPlayingInEditor;
     private double lastEditorTime;
@@ -104,6 +106,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             PrepareRuntimeMaterials();
             isPlayingRuntime = playOnEnable;
             if (playOnEnable) currentTime = 0f;
+            lastEvaluatedTime = float.NaN;
             Evaluate(currentTime);
         }
         else
@@ -114,6 +117,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             lastEditorTime = EditorApplication.timeSinceStartup;
             if (previewInEditMode)
             {
+                lastEvaluatedTime = float.NaN;
                 Evaluate(currentTime);
             }
 #endif
@@ -142,8 +146,15 @@ public sealed class BurstSequenceController : MonoBehaviour
     {
         totalDuration = Mathf.Max(totalDuration, 0.2f);
         currentTime = Mathf.Clamp(currentTime, 0f, totalDuration);
+        lastEvaluatedTime = float.NaN;
 
-        if (!Application.isPlaying && isActiveAndEnabled)
+        if (!isActiveAndEnabled) return;
+
+        if (Application.isPlaying)
+        {
+            Evaluate(currentTime);
+        }
+        else
         {
             if (previewInEditMode) Evaluate(currentTime);
             else
@@ -161,14 +172,14 @@ public sealed class BurstSequenceController : MonoBehaviour
         if (isPlayingRuntime)
         {
             AdvanceTime(Time.deltaTime * playbackSpeed);
+            Evaluate(currentTime);
         }
-        Evaluate(currentTime);
     }
 
     private void LateUpdate()
     {
-        // 支持 Timeline / Animation 在外部直接驱动 currentTime
-        if (Application.isPlaying && !isPlayingRuntime)
+        // 支持 Timeline / Animation 在外部直接驱动 currentTime（仅当时间变化时刷新，避免暂停/结束后每帧重复提交）
+        if (Application.isPlaying && !isPlayingRuntime && !Mathf.Approximately(currentTime, lastEvaluatedTime))
         {
             Evaluate(currentTime);
         }
@@ -244,14 +255,23 @@ public sealed class BurstSequenceController : MonoBehaviour
     public void Evaluate(float timeSec)
     {
         if (tracks == null) return;
+        lastEvaluatedTime = timeSec;
 
+        int trackCount = tracks.Count;
         bool useRuntimeMat = Application.isPlaying;
-        if (!useRuntimeMat && editMpb == null)
+        if (useRuntimeMat)
+        {
+            if (trackRuntimeMats == null || trackRuntimeMats.Length != trackCount)
+            {
+                PrepareRuntimeMaterials();
+            }
+        }
+        else if (editMpb == null)
         {
             editMpb = new MaterialPropertyBlock();
         }
 
-        for (int i = 0; i < tracks.Count; i++)
+        for (int i = 0; i < trackCount; i++)
         {
             LayerTrack track = tracks[i];
             if (track == null || track.targetRenderer == null) continue;
@@ -283,9 +303,11 @@ public sealed class BurstSequenceController : MonoBehaviour
 
             if (useRuntimeMat)
             {
-                Material mat = GetOrCreateRuntimeMaterial(track.targetRenderer);
+                Material mat = ReferenceEquals(cachedRenderers[i], track.targetRenderer)
+                    ? trackRuntimeMats[i]
+                    : CacheTrackRuntimeMaterial(i, track.targetRenderer);
                 if (mat == null) continue;
-                ApplyTrackToMaterial(mat, track, val);
+                ApplyTrackToMaterial(mat, track, val, ref cachedEndFadeOut[i]);
             }
             else
             {
@@ -296,7 +318,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         }
     }
 
-    private static void ApplyTrackToMaterial(Material mat, LayerTrack track, float val)
+    private static void ApplyTrackToMaterial(Material mat, LayerTrack track, float val, ref float lastFadeOut)
     {
         switch (track.kind)
         {
@@ -309,30 +331,19 @@ public sealed class BurstSequenceController : MonoBehaviour
                 break;
 
             case LayerKind.HollowStarImplosion:
-                mat.SetFloat(IdAutoPlay, 0f);
+            case LayerKind.BurstLightBeams:
                 mat.SetFloat(IdProgress, Mathf.Clamp01(val));
-                if (track.overrideEndFadeOut > 0f) mat.SetFloat(IdEndFadeOut, track.overrideEndFadeOut);
+                if (track.overrideEndFadeOut > 0f && !Mathf.Approximately(track.overrideEndFadeOut, lastFadeOut))
+                {
+                    mat.SetFloat(IdEndFadeOut, track.overrideEndFadeOut);
+                    lastFadeOut = track.overrideEndFadeOut;
+                }
                 break;
 
             case LayerKind.BurstShockwaveRing:
-                mat.SetFloat(IdAutoPlay, 0f);
-                mat.SetFloat(IdProgress, Mathf.Clamp01(val));
-                break;
-
-            case LayerKind.BurstLightBeams:
-                mat.SetFloat(IdAutoPlay, 0f);
-                mat.SetFloat(IdProgress, Mathf.Clamp01(val));
-                if (track.overrideEndFadeOut > 0f) mat.SetFloat(IdEndFadeOut, track.overrideEndFadeOut);
-                break;
-
             case LayerKind.BurstImplosionParticles:
             case LayerKind.BurstRedSquareParticles:
-                mat.SetFloat(IdLoop, 0f);
-                mat.SetFloat(IdProgress, Mathf.Clamp01(val));
-                break;
-
             case LayerKind.BurstEnergyCrackles:
-                mat.SetFloat(IdAutoPlay, 0f);
                 mat.SetFloat(IdProgress, Mathf.Clamp01(val));
                 break;
         }
@@ -351,30 +362,15 @@ public sealed class BurstSequenceController : MonoBehaviour
                 break;
 
             case LayerKind.HollowStarImplosion:
-                mpb.SetFloat(IdAutoPlay, 0f);
+            case LayerKind.BurstLightBeams:
                 mpb.SetFloat(IdProgress, Mathf.Clamp01(val));
                 if (track.overrideEndFadeOut > 0f) mpb.SetFloat(IdEndFadeOut, track.overrideEndFadeOut);
                 break;
 
             case LayerKind.BurstShockwaveRing:
-                mpb.SetFloat(IdAutoPlay, 0f);
-                mpb.SetFloat(IdProgress, Mathf.Clamp01(val));
-                break;
-
-            case LayerKind.BurstLightBeams:
-                mpb.SetFloat(IdAutoPlay, 0f);
-                mpb.SetFloat(IdProgress, Mathf.Clamp01(val));
-                if (track.overrideEndFadeOut > 0f) mpb.SetFloat(IdEndFadeOut, track.overrideEndFadeOut);
-                break;
-
             case LayerKind.BurstImplosionParticles:
             case LayerKind.BurstRedSquareParticles:
-                mpb.SetFloat(IdLoop, 0f);
-                mpb.SetFloat(IdProgress, Mathf.Clamp01(val));
-                break;
-
             case LayerKind.BurstEnergyCrackles:
-                mpb.SetFloat(IdAutoPlay, 0f);
                 mpb.SetFloat(IdProgress, Mathf.Clamp01(val));
                 break;
         }
@@ -382,11 +378,29 @@ public sealed class BurstSequenceController : MonoBehaviour
 
     private void PrepareRuntimeMaterials()
     {
-        for (int i = 0; i < tracks.Count; i++)
+        int count = tracks != null ? tracks.Count : 0;
+        cachedRenderers = new Renderer[count];
+        trackRuntimeMats = new Material[count];
+        cachedEndFadeOut = new float[count];
+
+        for (int i = 0; i < count; i++)
         {
-            var r = tracks[i]?.targetRenderer;
-            if (r != null) GetOrCreateRuntimeMaterial(r);
+            cachedEndFadeOut[i] = -1f;
+            LayerTrack track = tracks[i];
+            if (track != null && track.targetRenderer != null)
+            {
+                CacheTrackRuntimeMaterial(i, track.targetRenderer);
+            }
         }
+    }
+
+    private Material CacheTrackRuntimeMaterial(int index, Renderer r)
+    {
+        Material mat = GetOrCreateRuntimeMaterial(r);
+        cachedRenderers[index] = r;
+        trackRuntimeMats[index] = mat;
+        cachedEndFadeOut[index] = -1f;
+        return mat;
     }
 
     private Material GetOrCreateRuntimeMaterial(Renderer r)
@@ -430,6 +444,9 @@ public sealed class BurstSequenceController : MonoBehaviour
             }
         }
         runtimeMaterials.Clear();
+        cachedRenderers = null;
+        trackRuntimeMats = null;
+        cachedEndFadeOut = null;
     }
 
     private void ClearEditModeBlocks()
@@ -465,7 +482,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                 label = "1. 中心蓄力闪光 (ChargeFlash)",
                 kind = LayerKind.ChargeFlash,
                 startTime = 0.00f,
-                endTime = 2.25f,
+                endTime = 1.56f,
                 hideOutsideWindow = true,
                 valueCurve = new AnimationCurve(
                     new Keyframe(0.00f, 0.00f),
@@ -480,7 +497,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                 label = "2. 多股白色流光粒子吸入 (ImplosionParticles)",
                 kind = LayerKind.BurstImplosionParticles,
                 startTime = 0.00f,
-                endTime = 1.08f,
+                endTime = 0.86f,
                 hideOutsideWindow = true,
                 valueCurve = new AnimationCurve(
                     new Keyframe(0.00f, 0.00f, 0.4f, 0.4f),
@@ -492,8 +509,8 @@ public sealed class BurstSequenceController : MonoBehaviour
             {
                 label = "3. 红色渐变方片碎粉湮灭 (RedSquareParticles)",
                 kind = LayerKind.BurstRedSquareParticles,
-                startTime = 0.06f,
-                endTime = 1.12f,
+                startTime = 0.00f,
+                endTime = 0.88f,
                 hideOutsideWindow = true,
                 valueCurve = new AnimationCurve(
                     new Keyframe(0.00f, 0.00f, 0.5f, 0.5f),
@@ -505,8 +522,8 @@ public sealed class BurstSequenceController : MonoBehaviour
             {
                 label = "4. 能量暴乱杂线电弧 (EnergyCrackles)",
                 kind = LayerKind.BurstEnergyCrackles,
-                startTime = 0.14f,
-                endTime = 1.18f,
+                startTime = 0.00f,
+                endTime = 0.90f,
                 hideOutsideWindow = true,
                 valueCurve = AnimationCurve.Linear(0f, 0f, 1f, 1f)
             },
@@ -514,8 +531,8 @@ public sealed class BurstSequenceController : MonoBehaviour
             {
                 label = "5. 镂空星芒急刹收束 (HollowStarImplosion)",
                 kind = LayerKind.HollowStarImplosion,
-                startTime = 0.76f,
-                endTime = 2.00f,
+                startTime = 0.73f,
+                endTime = 1.97f,
                 hideOutsideWindow = true,
                 overrideEndFadeOut = 0.18f,
                 valueCurve = new AnimationCurve(
@@ -529,8 +546,8 @@ public sealed class BurstSequenceController : MonoBehaviour
             {
                 label = "6. 放射体积光束 6~8束 (LightBeams)",
                 kind = LayerKind.BurstLightBeams,
-                startTime = 0.84f,
-                endTime = 2.28f,
+                startTime = 0.70f,
+                endTime = 1.61f,
                 hideOutsideWindow = true,
                 overrideEndFadeOut = 0.24f,
                 valueCurve = new AnimationCurve(
@@ -545,8 +562,8 @@ public sealed class BurstSequenceController : MonoBehaviour
             {
                 label = "7. 偏心冲击波圆环扩出全屏 (ShockwaveRing)",
                 kind = LayerKind.BurstShockwaveRing,
-                startTime = 1.04f,
-                endTime = 1.94f,
+                startTime = 0.99f,
+                endTime = 2.40f,
                 hideOutsideWindow = true,
                 valueCurve = AnimationCurve.Linear(0f, 0f, 1f, 1f)
             },
@@ -554,8 +571,8 @@ public sealed class BurstSequenceController : MonoBehaviour
             {
                 label = "8. 外层全屏紫洋红氛围雾 (OuterPurpleMist)",
                 kind = LayerKind.OuterPurpleMist,
-                startTime = 0.04f,
-                endTime = 2.38f,
+                startTime = 0.00f,
+                endTime = 1.53f,
                 hideOutsideWindow = true,
                 valueCurve = new AnimationCurve(
                     new Keyframe(0.00f, 0.00f),

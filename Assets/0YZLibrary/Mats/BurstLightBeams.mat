@@ -27,23 +27,23 @@ Material:
     m_Floats:
     - _AutoPlay: 0
     - _BaseIntensity: 0.22
-    - _BeamCount: 7
+    - _BeamCount: 7.6
     - _BeamReach: 12
-    - _BeamSoftness: 0.72
+    - _BeamSoftness: 0.261
     - _BoostPower: 1.6
     - _BoostStart: 0.3
     - _CycleSpeed: 0.85
     - _EndFadeOut: 0
     - _FadeInEnd: 0.3
-    - _InnerRecess: 0.32
-    - _PeakIntensity: 0.62
-    - _PinkRadius: 0.35
-    - _Progress: 0.75
-    - _PurpleRadius: 2.1
-    - _RadialFalloff: 1.25
-    - _RotateOffset: 0
+    - _InnerRecess: 0
+    - _PeakIntensity: 2.5
+    - _PinkRadius: 0
+    - _Progress: 1
+    - _PurpleRadius: 1.78
+    - _RadialFalloff: 3
+    - _RotateOffset: -36
     - _UseParticleAge: 0
-    - _WidthScale: 1.05
+    - _WidthScale: 1.52
     m_Colors:
     - _InnerPinkColor: {r: 1.45, g: 0.36, b: 1.05, a: 1}
     - _OuterPurpleColor: {r: 0.36, g: 0.25, b: 1.28, a: 1}

@@ -2,14 +2,12 @@ Shader "Custom/URP/BurstImplosionParticles"
 {
     Properties
     {
-        [Header(Implosion Mode Single Shot Or Loop)]
-        [ToggleUI] _Loop ("开启循环汇入(关闭=单次吸空消失)", Float) = 0
-        _LoopSpeed       ("循环汇入速度(勾选循环时生效)", Range(0.1, 3.0)) = 0.65
-        _Progress        ("单次吸入进度(0铺开->1全部吸空消失)", Range(0.0, 1.0)) = 0.25
-        _SuctionPower    ("向心加速曲线(越大后段吸力越猛)", Range(0.6, 3.0)) = 1.55
-        _InitialFill     ("单次模式初始铺开比例", Range(0.0, 0.85)) = 0.65
-        _FadeInEnd       ("初段淡入区间(0一开始即显示)", Range(0.0, 0.25)) = 0.05
-        _VisibleRatio    ("显示粒子比例(配合脚本ParticleCount调数量)", Range(0.0, 1.0)) = 1.0
+        [Header(Single Shot Implosion Timeline Driven)]
+        _Progress     ("吸入进度(0铺开->1全部吸空消失)", Range(0.0, 1.0)) = 0.25
+        _SuctionPower ("向心加速曲线(越大后段吸力越猛)", Range(0.6, 3.0)) = 1.55
+        _InitialFill  ("初始沿轨迹铺开比例", Range(0.0, 0.85)) = 0.65
+        _FadeInEnd    ("初段淡入区间(0一开始即显示)", Range(0.0, 0.25)) = 0.05
+        _VisibleRatio ("显示粒子比例(配合脚本ParticleCount调数量)", Range(0.0, 1.0)) = 1.0
 
         [Space(10)]
         [Header(Multi Stream Curved Trajectories And 3D Perspective)]
@@ -76,8 +74,6 @@ Shader "Custom/URP/BurstImplosionParticles"
             };
 
             CBUFFER_START(UnityPerMaterial)
-                float _Loop;
-                float _LoopSpeed;
                 float _Progress;
                 float _SuctionPower;
                 float _InitialFill;
@@ -106,8 +102,10 @@ Shader "Custom/URP/BurstImplosionParticles"
                 Varyings o;
                 float4 seed = i.seed;
 
-                // 1. 前置早退：被 _VisibleRatio 裁掉或单次模式已吸空的粒子直接跳过全部哈希与轨迹计算
-                if (seed.w > _VisibleRatio)
+                // 1. 合并前置早退：被 _VisibleRatio 裁掉或已吸空的粒子在计算任何哈希/除法前直接跳过
+                float t       = saturate(_Progress);
+                float lifeEnd = lerp(0.42, 1.0, seed.x);
+                if (seed.w > _VisibleRatio || t >= lifeEnd)
                 {
                     o.positionHCS = float4(0.0, 0.0, -2.0, 1.0);
                     o.localUV     = 0.0h;
@@ -117,38 +115,14 @@ Shader "Custom/URP/BurstImplosionParticles"
                     return o;
                 }
 
-                float randD = frac(seed.z * 8.231 + seed.x * 1.733);
-                float u;
-                float fadeIn;
-
-                if (_Loop > 0.5)
-                {
-                    float speedMul = lerp(0.76, 1.30, randD);
-                    float age      = frac(_Time.y * _LoopSpeed * speedMul + seed.x);
-                    u              = pow(max(age, 0.0001), _SuctionPower);
-                    fadeIn         = smoothstep(0.0, 0.12, age);
-                }
-                else
-                {
-                    float t       = saturate(_Progress);
-                    float lifeEnd = lerp(0.42, 1.0, seed.x);
-                    float localT  = t * rcp(max(lifeEnd, 0.001));
-                    if (localT >= 1.0)
-                    {
-                        o.positionHCS = float4(0.0, 0.0, -2.0, 1.0);
-                        o.localUV     = 0.0h;
-                        o.shapeCfg    = half3(0.5h, 2.0h, 0.0h);
-                        o.glowColor   = 0.0h;
-                        o.coreColor   = 0.0h;
-                        return o;
-                    }
-                    float uStart = (1.0 - seed.x) * _InitialFill;
-                    u            = lerp(uStart, 1.0, pow(max(localT, 0.0001), _SuctionPower));
-                    fadeIn       = (_FadeInEnd > 0.001) ? smoothstep(0.0, _FadeInEnd, t) : 1.0;
-                }
+                float localT = t * rcp(lifeEnd);
+                float uStart = (1.0 - seed.x) * _InitialFill;
+                float u      = lerp(uStart, 1.0, pow(max(localT, 0.0001), _SuctionPower));
+                float fadeIn = (_FadeInEnd > 0.001) ? smoothstep(0.0, _FadeInEnd, t) : 1.0;
 
                 o.localUV = (half2)(i.positionOS.xy * 2.0);
 
+                float randD     = frac(seed.z * 8.231 + seed.x * 1.733);
                 float randA     = frac(seed.z * 5.173 + seed.w * 2.917);
                 float randB     = frac(seed.w * 7.319 + seed.y * 3.411);
                 float randC     = frac(seed.y * 4.713 + seed.x * 6.137);
@@ -178,10 +152,12 @@ Shader "Custom/URP/BurstImplosionParticles"
                 float3 vs1   = centerVS + pos1;
                 float  z0    = max(-vs0.z, 0.1);
                 float  z1    = max(-vs1.z, 0.1);
-                float2 vel2D = (vs1.xy * rcp(z1) - vs0.xy * rcp(z0)) * z0;
+                float2 vel2D = vs1.xy * (z0 * rcp(z1)) - vs0.xy;
 
-                float  velLen = length(vel2D);
-                float2 fwd2D  = (velLen > 1e-5) ? (vel2D * rcp(velLen)) : float2(-1.0, 0.0);
+                float  vel2   = dot(vel2D, vel2D);
+                float  invVel = rsqrt(max(vel2, 1e-10));
+                float  velLen = vel2 * invVel;
+                float2 fwd2D  = (vel2 > 1e-10) ? (vel2D * invVel) : float2(-1.0, 0.0);
                 float2 side2D = float2(-fwd2D.y, fwd2D.x);
 
                 // 4. 利落流光长条与尖片尺寸计算

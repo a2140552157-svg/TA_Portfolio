@@ -3,17 +3,11 @@ Shader "Custom/URP/BurstShockwaveRing"
     Properties
     {
         [Header(Expansion Animation)]
-        _Progress                  ("扩散进度(0爆发点->1扩出全屏)", Range(0.0, 1.0)) = 0.35
-        _EaseCurve                 ("非线性缓动(-1先快急刹 0线性 +1加速冲出)", Range(-1.0, 1.0)) = -0.35
-        _EasePower                 ("缓动曲率强度", Range(1.0, 5.0)) = 2.2
-        _FadeInEnd                 ("爆发初段淡入区间", Range(0.0, 0.3)) = 0.05
-        _EndFadeOut                ("扩散末段淡出区间(0直冲出屏)", Range(0.0, 0.5)) = 0.15
-
-        [Space(10)]
-        [Header(Preview And Particle Drive)]
-        [ToggleUI] _AutoPlay       ("开启自动循环预览", Float) = 0
-        _CycleSpeed                ("预览循环速度", Range(0.2, 4.0)) = 1.0
-        [ToggleUI] _UseParticleAge ("粒子年龄驱动(需CustomStream UV.z)", Float) = 0
+        _Progress   ("扩散进度(0爆发点->1扩出全屏)", Range(0.0, 1.0)) = 0.35
+        _EaseCurve  ("非线性缓动(-1先快急刹 0线性 +1加速冲出)", Range(-1.0, 1.0)) = -0.35
+        _EasePower  ("缓动曲率强度", Range(1.0, 5.0)) = 2.2
+        _FadeInEnd  ("爆发初段淡入区间", Range(0.0, 0.3)) = 0.05
+        _EndFadeOut ("扩散末段淡出区间(0直冲出屏)", Range(0.0, 0.5)) = 0.15
 
         [Space(10)]
         [Header(Asymmetric Ring Shape)]
@@ -67,7 +61,6 @@ Shader "Custom/URP/BurstShockwaveRing"
             struct Attributes
             {
                 float4 positionOS : POSITION;
-                float4 uv         : TEXCOORD0; // z: 可选粒子生命周期 AgePercent
                 half4  color      : COLOR;
             };
 
@@ -75,8 +68,9 @@ Shader "Custom/URP/BurstShockwaveRing"
             {
                 float4 positionHCS            : SV_POSITION;
                 float2 localP                 : TEXCOORD0; // 以圆环几何中心为原点的局部坐标
-                nointerpolation float4 ringA  : TEXCOORD1; // x: radius, y: baseHalfWidth, z: maxReach, w: invRimMul
-                nointerpolation float4 ringB  : TEXCOORD2; // xy: biasDir(左下单位向量), z: invGlowMul, w: invInnerTrail
+                nointerpolation float4 ringA  : TEXCOORD1; // x: radius, y: baseHalfWidth, z: maxReach, w: hwAsym(halfWidth*_ThicknessAsym)
+                nointerpolation float4 ringB  : TEXCOORD2; // xy: biasDir(左下单位向量), z: invRimMul, w: invGlowOut
+                nointerpolation half4 asymCfg : TEXCOORD3; // x: invGlowIn, y: brightBase, z: brightHalf, w: glowIntensity
                 half3  color                  : COLOR;     // 预乘顶点色、Alpha、淡入与淡出
             };
 
@@ -86,10 +80,6 @@ Shader "Custom/URP/BurstShockwaveRing"
                 float _EasePower;
                 float _FadeInEnd;
                 float _EndFadeOut;
-
-                float _AutoPlay;
-                float _CycleSpeed;
-                float _UseParticleAge;
 
                 float _StartRadius;
                 float _EndRadius;
@@ -114,29 +104,32 @@ Shader "Custom/URP/BurstShockwaveRing"
             {
                 Varyings o;
 
-                // 1. 进度解析与非线性缓动（零片元开销）
-                float t = _Progress;
-                if (_UseParticleAge > 0.5)
+                // 1. 进度由时间轴脚本直接驱动；淡入/淡出归零时在顶点直接坍缩面片跳过全部全屏片元
+                float t       = saturate(_Progress);
+                float fadeIn  = (_FadeInEnd  > 0.001) ? smoothstep(0.0, _FadeInEnd, t) : 1.0;
+                float fadeOut = (_EndFadeOut > 0.001) ? (1.0 - smoothstep(1.0 - _EndFadeOut, 1.0, t)) : 1.0;
+                float fade    = fadeIn * fadeOut;
+
+                if (fade <= 0.0001)
                 {
-                    t = i.uv.z;
+                    o.positionHCS = float4(0.0, 0.0, -2.0, 1.0);
+                    o.localP      = 0.0;
+                    o.ringA       = 0.0;
+                    o.ringB       = 0.0;
+                    o.asymCfg     = 0.0h;
+                    o.color       = 0.0h;
+                    return o;
                 }
-                else if (_AutoPlay > 0.5)
-                {
-                    t = frac(_Time.y * _CycleSpeed);
-                }
-                t = saturate(t);
 
                 float easeIn  = pow(max(t, 0.0001), _EasePower);
                 float easeOut = 1.0 - pow(max(1.0 - t, 0.0001), _EasePower);
                 float ease    = lerp(easeOut, easeIn, saturate(_EaseCurve * 0.5 + 0.5));
+                o.color       = i.color.rgb * (i.color.a * (half)fade);
 
-                float fadeIn  = (_FadeInEnd > 0.001) ? smoothstep(0.0, _FadeInEnd, t) : 1.0;
-                float fadeOut = (_EndFadeOut > 0.001) ? (1.0 - smoothstep(1.0 - _EndFadeOut, 1.0, t)) : 1.0;
-                o.color       = i.color.rgb * (i.color.a * (half)(fadeIn * fadeOut));
-
-                // 2. 圆环半径、偏心位移（左下环径大、右上环径小）与线宽
+                // 2. 圆环半径、偏心位移（左下环径大、右上环径小）与线宽、不对称项全在顶点预计算
                 float radius    = lerp(_StartRadius, _EndRadius, ease);
                 float halfWidth = max(lerp(_StartWidth, _EndWidth, ease) * 0.5, 0.001);
+                float hwAsym    = halfWidth * _ThicknessAsym;
 
                 float s, c;
                 sincos(radians(_AsymAngle), s, c);
@@ -144,14 +137,19 @@ Shader "Custom/URP/BurstShockwaveRing"
                 float2 centerOffset = biasDir * (radius * _AsymOffset);
 
                 // 最大覆盖半径（含粗端线宽与内侧拖尾辉光），确保面片始终包住圆环且不切边
-                float maxHalfW  = halfWidth * (1.0 + _ThicknessAsym);
+                float maxHalfW  = halfWidth + hwAsym;
                 float maxGlow   = maxHalfW * max(_GlowWidth * _InnerTrailScale, _RimWidth);
                 float maxReach  = maxHalfW + maxGlow + 0.06;
                 float quadRad   = radius + maxReach + 0.06;
 
-                o.localP = i.positionOS.xy * (2.0 * quadRad);
-                o.ringA  = float4(radius, halfWidth, maxReach, rcp(max(_RimWidth, 0.05)));
-                o.ringB  = float4(biasDir, rcp(max(_GlowWidth, 0.05)), rcp(max(_InnerTrailScale, 1.0)));
+                float invGlowOut = rcp(max(_GlowWidth, 0.05));
+                float invGlowIn  = invGlowOut * rcp(max(_InnerTrailScale, 1.0));
+                half  brightHalf = (half)(_BrightnessAsym * 0.5);
+
+                o.localP  = i.positionOS.xy * (2.0 * quadRad);
+                o.ringA   = float4(radius, halfWidth, maxReach, hwAsym);
+                o.ringB   = float4(biasDir, rcp(max(_RimWidth, 0.05)), invGlowOut);
+                o.asymCfg = half4((half)invGlowIn, 1.0h - brightHalf, brightHalf, (half)_GlowIntensity);
 
                 // 3. 顶点自适应扩边 + 偏心平移 + 相机广告牌（同 HollowStarImplosion 尺寸标准，且永不穿近裁剪面）
                 // Unity Quad positionOS.xy ∈ [-0.5, 0.5]，乘 quadRad 后半宽为 0.5 * quadRad，与 localP = 2 * quadRad * positionOS.xy 对齐
@@ -178,37 +176,37 @@ Shader "Custom/URP/BurstShockwaveRing"
                 // 在 clip 之前计算屏幕像素步长（广告牌平面内全局均匀，彻底无衍生警告且精准抗锯齿）
                 float aa = clamp(max(fwidth(p.x), fwidth(p.y)) * _EdgeSoftness, 0.0008, 0.08);
 
-                // 仅 1 次 rsqrt 同时拿到半径 r 与单位方向向量 dir（零 atan2、零 sin/cos）
+                // 仅 1 次 rsqrt 同时拿到半径 r 与方向点积 dirDot（零 atan2、零 sin/cos）
                 float r2   = dot(p, p);
                 float invR = rsqrt(max(r2, 1e-8));
                 float r    = r2 * invR;
 
-                float d = r - i.ringA.x; // >0 在环外侧，<0 在环内侧
+                float d    = r - i.ringA.x; // >0 在环外侧，<0 在环内侧
+                float absD = abs(d);
                 // 扩散到全屏时，直接剔除圆环内外空白区域，大幅节省片元着色开销
-                clip(i.ringA.z - abs(d));
+                clip(i.ringA.z - absD);
 
-                // 1. 方向性粗细与亮度调制：左下(+1)更粗更亮，右上(-1)更细更利落
-                float2 dir    = p * invR;
-                half   bias01 = (half)(dot(dir, i.ringB.xy) * 0.5 + 0.5);
-                float  localHW = i.ringA.y * lerp(1.0 - _ThicknessAsym, 1.0 + _ThicknessAsym, (float)bias01);
-                half   bright  = lerp(1.0h - (half)_BrightnessAsym, 1.0h, bias01);
+                // 1. 方向性粗细与亮度调制（代数化简为单次 MAD，省去 lerp 与向量缩放）
+                float dirDot  = dot(p, i.ringB.xy) * invR;
+                float localHW = i.ringA.y + dirDot * i.ringA.w;
+                half  bright  = i.asymCfg.y + (half)dirDot * i.asymCfg.z;
 
                 // 2. 锐利纯白圆环核心（矢量级抗锯齿）
-                float coreDist = abs(d) - localHW;
+                float coreDist = absD - localHW;
                 half  uCore    = (half)saturate(0.5 - coreDist * (0.5 * rcp(aa)));
                 half  coreMask = uCore * uCore * (3.0h - 2.0h * uCore);
 
-                // 3. 紧致蓝紫描边 + 外扩散/内拖尾洋红紫辉光（内侧拖尾稍宽，强化高速冲击波质感）
-                float invLocalHW = rcp(max(localHW, aa));
-                float trailMul   = (d < 0.0) ? i.ringB.w : 1.0;
+                // 3. 紧致蓝紫描边 + 外扩散/内拖尾洋红紫辉光（复用单次 coreNorm 归一化距离）
+                half coreNorm = (half)(coreDist * rcp(max(localHW, aa)));
+                half invGlow  = (d < 0.0) ? i.asymCfg.x : (half)i.ringB.w;
 
-                half uRim    = saturate(1.0h - (half)(coreDist * invLocalHW * i.ringA.w));
+                half uRim    = saturate(1.0h - coreNorm * (half)i.ringB.z);
                 half rimBand = uRim * uRim * (3.0h - 2.0h * uRim);
                 half rimMask = rimBand * (1.0h - coreMask);
 
-                half uGlow    = saturate(1.0h - (half)(coreDist * invLocalHW * i.ringB.z * trailMul));
+                half uGlow    = saturate(1.0h - coreNorm * invGlow);
                 half glowT    = uGlow * uGlow * (3.0h - 2.0h * uGlow);
-                half glowMask = (glowT * glowT) * (half)_GlowIntensity;
+                half glowMask = (glowT * glowT) * i.asymCfg.w;
 
                 half3 finalRGB = (_CoreColor.rgb * coreMask
                                 + _RimColor.rgb  * rimMask
