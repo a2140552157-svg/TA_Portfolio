@@ -1,0 +1,84 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: ChargeFlash
+  m_Shader: {fileID: 4800000, guid: 78d4ad25a0dbf16408bad93eaf05a488, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _ENABLEBILLBOARD_ON
+  - _KEEPGLOWCIRCULAR_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _GlowTex:
+        m_Texture: {fileID: 2800000, guid: 5a112c9c527f71c41806b1282bdc7ea1, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _RaysTex:
+        m_Texture: {fileID: 2800000, guid: 77d0df09c4e922d47940342c35ca8b2a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _StreakTex:
+        m_Texture: {fileID: 2800000, guid: e91c2362ba3534f4c967942e8f709cfb, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _BillboardRoll: 0
+    - _BlackCutoff: 0
+    - _Charge: 0.584
+    - _CoreRadialBlur: 1.8
+    - _CoreSize: 1.92
+    - _CoreSoftness: 1.23
+    - _CoreThin: 2.15
+    - _EdgeSoftness: 0.274
+    - _EnableBillboard: 1
+    - _FlickerAmp: 0.314
+    - _FlickerSpeed: 0.5
+    - _KeepGlowCircular: 1
+    - _LocalHalfHeight: 0.5
+    - _LocalHalfWidth: 0.5
+    - _OuterSize: 2
+    - _OuterSoftness: 3.78
+    - _RaysColor2AngleOffset: 0
+    - _RaysFlickerAmp: 1.076
+    - _RaysFlickerFreqRatio: 1
+    - _RaysInnerHollow: 0
+    - _RaysIntensity: 0.02
+    - _RaysInterference: 1
+    - _RaysRotSpeed: -1.01
+    - _RaysSize: 1.32
+    - _RaysSoftness: 0.5
+    - _StreakFadePower: 3.5
+    - _StreakFadeStart: 0.9
+    - _StreakLength: 2
+    - _StreakThin: 1.61
+    - _SubStreakIntensity: 1.4
+    - _SubStreakLength: 0.52
+    - _SubStreakOffsetY: -0.026
+    - _SubStreakThin: 2.66
+    - _VertStreakLength: 0.57
+    - _VertStreakThin: 6
+    m_Colors:
+    - _CoreColor: {r: 0, g: 2.6659586, b: 5.3319173, a: 1}
+    - _OuterGlowColor: {r: 0.3274716, g: 0, b: 2.0026178, a: 1}
+    - _RaysColor: {r: 1.1, g: 0.45, b: 2.2, a: 1}
+    - _RaysColor2: {r: 2.6, g: 0.85, b: 0.22, a: 1}
+    - _StreakColor: {r: 0, g: 0.46910992, b: 1.6256047, a: 1}
+    - _VertStreakColor: {r: 2.6, g: 0.55, b: 3, a: 1}
+  m_BuildTextureStacks: []

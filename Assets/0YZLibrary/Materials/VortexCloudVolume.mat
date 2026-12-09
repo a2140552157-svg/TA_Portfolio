@@ -1,0 +1,78 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: VortexCloudVolume
+  m_Shader: {fileID: 4800000, guid: a1b2c3d4e5f64789a01234567890ab01, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BaseNoise3D:
+        m_Texture: {fileID: 11700000, guid: 51b453fb41985b54888feaccbd2df6b1, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _BlueNoise:
+        m_Texture: {fileID: 2800000, guid: 3f714f8f28ab17e499e2e6c690af70cc, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _DetailNoise3D:
+        m_Texture: {fileID: 11700000, guid: 148dc26686a73e04991a98fc584949f1, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AmbientLift: 0.12
+    - _AxialDrift: 0.06
+    - _BaseErosion: 0.389
+    - _BaseNoiseScale: 1.85
+    - _CloudCoverage: 0.138
+    - _CoreFalloff: 8.5
+    - _CoreLightIntensity: 1.65
+    - _CoreLightZ: 0.34
+    - _DensityMultiplier: 34.4
+    - _DetailErosion: 0.529
+    - _DetailNoiseScale: 4.22
+    - _FunnelCurve: 1.78
+    - _HoleRadius: 0.087
+    - _LightAbsorption: 14.5
+    - _MeteorLightIntensity: 1.25
+    - _MeteorLightRadius: 38
+    - _MouthExpand: 0.175
+    - _OverallBrightness: 1
+    - _PowderStrength: 0.85
+    - _PurpleMistCoverage: 0.45
+    - _PurpleMistDensity: 1.31
+    - _PurpleMistOuterJitter: 0.48
+    - _PurpleMistSeed: 1.23
+    - _PurpleMistSpread: 0.72
+    - _PurpleMistStrength: 1.65
+    - _SilverLiningStrength: 0.95
+    - _SpinSpeed: 0.18
+    - _Steps: 20
+    - _SwirlTwist: 1.65
+    m_Colors:
+    - _CoreGoldColor: {r: 2.6, g: 0.92, b: 0.15, a: 1}
+    - _MeteorLightColor: {r: 2.4, g: 0.88, b: 0.18, a: 1}
+    - _MeteorLightPos: {r: 0, g: 10000, b: 0, a: 0}
+    - _MidCloudColor: {r: 0.55, g: 0.16, b: 0.032, a: 1}
+    - _PurpleMistColor: {r: 0.38, g: 0.15, b: 0.62, a: 1}
+    - _PurpleMistShadow: {r: 0.075, g: 0.024, b: 0.165, a: 1}
+    - _ShadowColor: {r: 0.025, g: 0.012, b: 0.028, a: 1}
+    - _SilverLiningColor: {r: 3.2, g: 1.38, b: 0.32, a: 1}
+  m_BuildTextureStacks: []

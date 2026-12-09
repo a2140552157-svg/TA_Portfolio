@@ -1,0 +1,802 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+/// <summary>
+/// URP 14 (Unity 2022.3 LTS) 星铁冲击帧屏幕后处理 Renderer Feature：
+/// - 挂载到 UniversalRendererData（如 URP-HighFidelity-Renderer）后即刻生效；
+/// - 未激活（强度 <= 0.001）时不向管线入队 Pass，零 Blit / 零 RT 开销；
+/// - 同时兼容 BurstSequenceController 时间轴直驱与 URP Volume 组件，并支持 Scene/Game 双视口自动追踪爆心。
+/// </summary>
+public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
+{
+    [Header("Setup")]
+    [Tooltip("默认在 Bloom/Tonemapping 之前执行，让锯齿白环与光束保留 HDR 辉光")]
+    [SerializeField] private RenderPassEvent injectionPoint = RenderPassEvent.BeforeRenderingPostProcessing;
+
+    [Tooltip("后处理 Shader（留空将自动查找 Hidden/Custom/URP/BurstImpactPostProcess）")]
+    [SerializeField] private Shader postProcessShader;
+
+    [Tooltip("默认 Directional Scratch 拉丝噪声贴图（Controller 或 Volume 未单独指定时自动复用）")]
+    [SerializeField] private Texture2D defaultScratchTexture;
+
+    [Tooltip("是否在 Scene 编辑视口中同步预览冲击帧效果")]
+    [SerializeField] private bool renderInSceneView = true;
+
+    private sealed class SharedTempTarget
+    {
+        private RTHandle handle;
+
+        public RTHandle Handle => handle;
+
+        public void EnsureAllocated(ref RenderingData renderingData)
+        {
+            RenderTextureDescriptor desc = renderingData.cameraData.cameraTargetDescriptor;
+            desc.depthBufferBits = 0;
+            desc.msaaSamples = 1;
+
+            RenderingUtils.ReAllocateIfNeeded(
+                ref handle,
+                desc,
+                FilterMode.Bilinear,
+                TextureWrapMode.Clamp,
+                name: "_BurstSharedTempColor"
+            );
+        }
+
+        public void Dispose()
+        {
+            handle?.Release();
+            handle = null;
+        }
+    }
+
+    private Material material;
+    private Material meteorPostMaterial;
+    private SharedTempTarget sharedTempTarget;
+    private BurstSpaceCollapseRenderPass collapsePass;
+    private BurstImpactRenderPass pass;
+    private bool collapseEnqueued;
+    private bool passEnqueued;
+
+    public override void Create()
+    {
+        EnsureMaterial();
+        sharedTempTarget = new SharedTempTarget();
+        // 两阶段 Pass 生命周期严格不重叠，共用同一张临时 RT（显存直降 50%）
+        collapsePass = new BurstSpaceCollapseRenderPass(RenderPassEvent.BeforeRenderingTransparents, sharedTempTarget);
+        pass = new BurstImpactRenderPass(injectionPoint, sharedTempTarget);
+    }
+
+    public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
+    {
+        collapseEnqueued = false;
+        passEnqueued = false;
+        if (pass == null || collapsePass == null) return;
+
+        CameraType camType = renderingData.cameraData.cameraType;
+        if (camType != CameraType.Game && (!renderInSceneView || camType != CameraType.SceneView))
+        {
+            return;
+        }
+
+        bool hasCollapse = TryResolveSpaceCollapseSettings(out BurstImpactOverrideState.SpaceCollapseSettings resolvedCollapse);
+        bool hasCollapseWarp = hasCollapse && (
+            Mathf.Abs(resolvedCollapse.pullStrength) > 0.0001f
+            || Mathf.Abs(resolvedCollapse.swirlStrength) > 0.0001f
+            || resolvedCollapse.rippleAmplitude > 0.0001f
+        );
+        bool hasCollapseOptics = hasCollapse && (
+            resolvedCollapse.stretchBlurStrength > 0.0001f
+            || resolvedCollapse.chromaticSplit > 0.0001f
+            || resolvedCollapse.shakeAmplitude > 0.0001f
+            || resolvedCollapse.vignetteStrength > 0.001f
+        );
+        bool hasImpact = TryResolveSettings(out BurstImpactOverrideState.Settings resolvedImpact);
+        bool hasBlackHole = TryResolveBlackHoleSettings(out BurstImpactOverrideState.BlackHoleSettings resolvedBlackHole);
+        bool hasMeteorPost = TryResolveMeteorPostSettings(out BurstImpactOverrideState.BlackHoleSettings resolvedMeteorPost);
+        if (!hasCollapseWarp && !hasCollapseOptics && !hasImpact && !hasBlackHole && !hasMeteorPost)
+        {
+            return;
+        }
+
+        EnsureMaterial();
+        if (material == null) return;
+
+        // 1. 纯背景空间几何扭曲：在透明层之前执行，绝不折弯任何透明特效
+        if (hasCollapseWarp)
+        {
+            collapsePass.SetupData(material, resolvedCollapse);
+            renderer.EnqueuePass(collapsePass);
+            collapseEnqueued = true;
+        }
+
+        // 2. 全屏光学与镜头后处理（含向心拖影/局部色散/蓄力微颤/冲击帧/黑洞爆发/陨石压境）：在透明层之后执行
+        if (hasCollapseOptics || hasImpact || hasBlackHole || hasMeteorPost)
+        {
+            pass.renderPassEvent = injectionPoint;
+            pass.SetupData(
+                material,
+                meteorPostMaterial != null ? meteorPostMaterial : material,
+                hasCollapseOptics, resolvedCollapse,
+                hasImpact, resolvedImpact,
+                hasBlackHole, resolvedBlackHole,
+                hasMeteorPost, resolvedMeteorPost);
+            renderer.EnqueuePass(pass);
+            passEnqueued = true;
+        }
+    }
+
+    public override void SetupRenderPasses(ScriptableRenderer renderer, in RenderingData renderingData)
+    {
+        if (collapseEnqueued && collapsePass != null)
+        {
+            collapsePass.SetSourceTarget(renderer.cameraColorTargetHandle);
+        }
+        if (passEnqueued && pass != null)
+        {
+            pass.SetSourceTarget(renderer.cameraColorTargetHandle);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        collapsePass?.Dispose();
+        collapsePass = null;
+
+        pass?.Dispose();
+        pass = null;
+
+        sharedTempTarget?.Dispose();
+        sharedTempTarget = null;
+
+        CoreUtils.Destroy(material);
+        material = null;
+
+        CoreUtils.Destroy(meteorPostMaterial);
+        meteorPostMaterial = null;
+    }
+
+    private void EnsureMaterial()
+    {
+        if (material != null && meteorPostMaterial != null) return;
+
+        Shader s = postProcessShader != null
+            ? postProcessShader
+            : Shader.Find("Hidden/Custom/URP/BurstImpactPostProcess");
+
+        if (s != null)
+        {
+            if (material == null) material = CoreUtils.CreateEngineMaterial(s);
+            if (meteorPostMaterial == null) meteorPostMaterial = CoreUtils.CreateEngineMaterial(s);
+        }
+    }
+
+    private bool TryResolveSettings(out BurstImpactOverrideState.Settings resolved)
+    {
+        // 快速路径：时间轴直驱且不读 Volume 样式时，直接跳过 VolumeManager.stack 查询
+        if (BurstImpactOverrideState.HasActiveOverride)
+        {
+            BurstImpactOverrideState.Settings tl = BurstImpactOverrideState.Current;
+            if (!tl.useVolumeStyle)
+            {
+                resolved = tl;
+                if (resolved.scratchTexture == null)
+                {
+                    if (defaultScratchTexture != null)
+                    {
+                        resolved.scratchTexture = defaultScratchTexture;
+                    }
+                    else if (VolumeManager.instance != null)
+                    {
+                        var fallbackVol = VolumeManager.instance.stack.GetComponent<BurstImpactVolumeComponent>();
+                        if (fallbackVol != null) resolved.scratchTexture = fallbackVol.scratchTexture.value;
+                    }
+                }
+                return resolved.masterIntensity > 0.001f;
+            }
+
+            var volStyle = VolumeManager.instance != null
+                ? VolumeManager.instance.stack.GetComponent<BurstImpactVolumeComponent>()
+                : null;
+            if (volStyle != null && volStyle.active)
+            {
+                resolved = BuildFromVolume(volStyle);
+                resolved.masterIntensity = Mathf.Clamp01(tl.masterIntensity * (volStyle.intensity.overrideState ? volStyle.intensity.value : 1f));
+                resolved.warpIntensity = Mathf.Clamp01(tl.warpIntensity * volStyle.warpIntensity.value);
+                resolved.useTimelineClock = tl.useTimelineClock;
+                resolved.timelineTime = tl.timelineTime;
+                resolved.useWorldOrigin = tl.useWorldOrigin;
+                resolved.worldOrigin = tl.worldOrigin;
+                if (tl.scratchTexture != null) resolved.scratchTexture = tl.scratchTexture;
+                return resolved.masterIntensity > 0.001f;
+            }
+
+            resolved = tl;
+            if (resolved.scratchTexture == null) resolved.scratchTexture = defaultScratchTexture;
+            return resolved.masterIntensity > 0.001f;
+        }
+
+        var vol = VolumeManager.instance != null
+            ? VolumeManager.instance.stack.GetComponent<BurstImpactVolumeComponent>()
+            : null;
+        if (vol != null && vol.active && vol.IsActive())
+        {
+            resolved = BuildFromVolume(vol);
+            return resolved.masterIntensity > 0.001f;
+        }
+
+        resolved = default;
+        return false;
+    }
+
+    private bool TryResolveBlackHoleSettings(out BurstImpactOverrideState.BlackHoleSettings resolved)
+    {
+        if (BurstImpactOverrideState.HasActiveBlackHole)
+        {
+            resolved = BurstImpactOverrideState.CurrentBlackHole;
+            if (resolved.tearScratchTexture == null && resolved.radialTearStrength > 0.0001f)
+            {
+                if (defaultScratchTexture != null)
+                {
+                    resolved.tearScratchTexture = defaultScratchTexture;
+                }
+                else if (VolumeManager.instance != null)
+                {
+                    var fallbackVol = VolumeManager.instance.stack.GetComponent<BurstImpactVolumeComponent>();
+                    if (fallbackVol != null) resolved.tearScratchTexture = fallbackVol.scratchTexture.value;
+                }
+            }
+            return true;
+        }
+
+        resolved = default;
+        return false;
+    }
+
+    private static bool TryResolveMeteorPostSettings(out BurstImpactOverrideState.BlackHoleSettings resolved)
+    {
+        if (BurstImpactOverrideState.HasActiveMeteorPost)
+        {
+            resolved = BurstImpactOverrideState.CurrentMeteorPost;
+            return true;
+        }
+
+        resolved = default;
+        return false;
+    }
+
+    private static bool TryResolveSpaceCollapseSettings(out BurstImpactOverrideState.SpaceCollapseSettings resolved)
+    {
+        if (BurstImpactOverrideState.HasActiveSpaceCollapse)
+        {
+            resolved = BurstImpactOverrideState.CurrentSpaceCollapse;
+            return true;
+        }
+
+        resolved = default;
+        return false;
+    }
+
+    private BurstImpactOverrideState.Settings BuildFromVolume(BurstImpactVolumeComponent vol)
+    {
+        return new BurstImpactOverrideState.Settings
+        {
+            active = true,
+            useVolumeStyle = true,
+            masterIntensity = vol.intensity.value,
+            warpIntensity = vol.warpIntensity.value,
+            useTimelineClock = false,
+            timelineTime = 0f,
+            useWorldOrigin = false,
+            fallbackCenterUV = vol.centerUV.value,
+            scratchTexture = vol.scratchTexture.value != null ? vol.scratchTexture.value : defaultScratchTexture,
+            radialWarpStrength = vol.radialWarpStrength.value,
+            beamEdgeJagged = vol.beamEdgeJagged.value,
+            angularTiling = vol.angularTiling.value,
+            radialTiling = vol.radialTiling.value,
+            spikeSharpness = vol.spikeSharpness.value,
+            planarDirectionalMix = vol.planarDirectionalMix.value,
+            innerProtectRadius = vol.innerProtectRadius.value,
+            innerProtectSoftness = vol.innerProtectSoftness.value,
+            radialBlurStrength = vol.radialBlurStrength.value,
+            flickerFPS = vol.flickerFPS.value,
+            chromaticSplit = vol.chromaticSplit.value,
+            desaturate = vol.desaturate.value,
+            contrast = vol.contrast.value,
+            contrastPivot = vol.contrastPivot.value,
+            exposure = vol.exposure.value,
+            invertFlash = vol.invertFlash.value,
+            coreFlashBoost = vol.coreFlashBoost.value,
+            tintColor = vol.tintColor.value
+        };
+    }
+
+    private static Vector2 ProjectCenterUV(Camera cam, bool useWorldOrigin, Vector3 worldOrigin, Vector2 fallbackUV)
+    {
+        if (useWorldOrigin && cam != null)
+        {
+            Vector3 vp = cam.WorldToViewportPoint(worldOrigin);
+            if (vp.z > 0.001f)
+            {
+                return new Vector2(
+                    Mathf.Clamp(vp.x, -0.5f, 1.5f),
+                    Mathf.Clamp(vp.y, -0.5f, 1.5f)
+                );
+            }
+        }
+        return fallbackUV;
+    }
+
+    /// <summary>
+    /// 在 BeforeRenderingTransparents 执行的纯背景空间几何扭曲 Pass（Pass 2）：
+    /// 仅对不透明场景与天空盒施加引力拉扯、局部微旋与向心波纹（单次采样），完全不扭弯任何透明特效层。
+    /// </summary>
+    private sealed class BurstSpaceCollapseRenderPass : ScriptableRenderPass
+    {
+        private const string ProfilerTag = "BurstSpaceCollapseWarp";
+        private static readonly ProfilingSampler Sampler = new ProfilingSampler(ProfilerTag);
+
+        private static readonly int IdSCMain = Shader.PropertyToID("_SCMain");
+        private static readonly int IdSCPull = Shader.PropertyToID("_SCPull");
+        private static readonly int IdSCRipple = Shader.PropertyToID("_SCRipple");
+
+        private readonly SharedTempTarget sharedTemp;
+        private Material material;
+        private BurstImpactOverrideState.SpaceCollapseSettings collapseData;
+        private RTHandle sourceTarget;
+
+        public BurstSpaceCollapseRenderPass(RenderPassEvent evt, SharedTempTarget tempTarget)
+        {
+            renderPassEvent = evt;
+            sharedTemp = tempTarget;
+        }
+
+        public void SetupData(Material mat, in BurstImpactOverrideState.SpaceCollapseSettings settings)
+        {
+            material = mat;
+            collapseData = settings;
+        }
+
+        public void SetSourceTarget(RTHandle source)
+        {
+            sourceTarget = source;
+        }
+
+        public override void OnCameraSetup(CommandBuffer cmd, ref RenderingData renderingData)
+        {
+            sharedTemp?.EnsureAllocated(ref renderingData);
+        }
+
+        public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
+        {
+            RTHandle tempColorTarget = sharedTemp != null ? sharedTemp.Handle : null;
+            if (material == null || sourceTarget == null || tempColorTarget == null) return;
+            if (collapseData.masterIntensity <= 0.001f) return;
+
+            Camera cam = renderingData.cameraData.camera;
+            RenderTextureDescriptor camDesc = renderingData.cameraData.cameraTargetDescriptor;
+            float aspect = camDesc.width / (float)Mathf.Max(camDesc.height, 1);
+            float invAspect = 1f / Mathf.Max(aspect, 0.001f);
+
+            Vector2 centerUV = ProjectCenterUV(cam, collapseData.useWorldOrigin, collapseData.worldOrigin, collapseData.fallbackCenterUV);
+
+            float masterInt = Mathf.Clamp01(collapseData.masterIntensity);
+            float radius = Mathf.Max(collapseData.collapseRadius, 0.06f);
+            float invRadius = 1f / radius;
+            float radiusSq = radius * radius;
+            float tNow = collapseData.timelineTime;
+            float rippleAmp = Mathf.Max(collapseData.rippleAmplitude, 0f) * masterInt;
+            float ripplePhase = 0f;
+
+            if (rippleAmp > 0.0001f)
+            {
+                ripplePhase = tNow * collapseData.rippleSpeed;
+                if (collapseData.instabilityFlicker > 0.001f)
+                {
+                    float flickerRaw = Mathf.Sin(tNow * 67f) * 0.55f + Mathf.Cos(tNow * 113f + 0.9f) * 0.45f;
+                    rippleAmp *= 1f + flickerRaw * Mathf.Clamp01(collapseData.instabilityFlicker) * 0.45f;
+                }
+            }
+
+            const float bellPeak = 9.4814815f; // 256 / 27，CPU 预乘省去片元标量乘法
+            material.SetVector(IdSCMain, new Vector4(masterInt, aspect, centerUV.x, centerUV.y));
+            material.SetVector(IdSCPull, new Vector4(
+                collapseData.pullStrength * masterInt * bellPeak,
+                invRadius,
+                collapseData.swirlStrength * masterInt,
+                invAspect
+            ));
+            material.SetVector(IdSCRipple, new Vector4(
+                rippleAmp * bellPeak,
+                Mathf.Max(collapseData.rippleFrequency, 1f),
+                ripplePhase,
+                radiusSq
+            ));
+
+            CommandBuffer cmd = CommandBufferPool.Get(ProfilerTag);
+            using (new ProfilingScope(cmd, Sampler))
+            {
+                Blitter.BlitCameraTexture(cmd, sourceTarget, tempColorTarget, material, 2);
+                Blitter.BlitCameraTexture(cmd, tempColorTarget, sourceTarget);
+            }
+
+            context.ExecuteCommandBuffer(cmd);
+            cmd.Clear();
+            CommandBufferPool.Release(cmd);
+        }
+
+        public void Dispose()
+        {
+            sourceTarget = null;
+        }
+    }
+
+    private sealed class BurstImpactRenderPass : ScriptableRenderPass
+    {
+        private const string ProfilerTag = "BurstImpactPostProcess";
+        private static readonly ProfilingSampler Sampler = new ProfilingSampler(ProfilerTag);
+
+        private static readonly int IdScratchTex = Shader.PropertyToID("_ScratchTex");
+        private static readonly int IdImpactMain = Shader.PropertyToID("_ImpactMain");
+        private static readonly int IdWarpParams = Shader.PropertyToID("_WarpParams");
+        private static readonly int IdWarpExtra = Shader.PropertyToID("_WarpExtra");
+        private static readonly int IdMotionParams = Shader.PropertyToID("_MotionParams");
+        private static readonly int IdColorParams = Shader.PropertyToID("_ColorParams");
+        private static readonly int IdFlashParams = Shader.PropertyToID("_FlashParams");
+        private static readonly int IdImpactTint = Shader.PropertyToID("_ImpactTint");
+
+        private static readonly int IdBHScratchTex = Shader.PropertyToID("_BHScratchTex");
+        private static readonly int IdBHMain = Shader.PropertyToID("_BHMain");
+        private static readonly int IdBHMotion = Shader.PropertyToID("_BHMotion");
+        private static readonly int IdBHProtect = Shader.PropertyToID("_BHProtect");
+        private static readonly int IdBHVignette = Shader.PropertyToID("_BHVignette");
+        private static readonly int IdBHFlash = Shader.PropertyToID("_BHFlash");
+        private static readonly int IdBHHeat = Shader.PropertyToID("_BHHeat");
+        private static readonly int IdBHTear = Shader.PropertyToID("_BHTear");
+        private static readonly int IdBHTearUV = Shader.PropertyToID("_BHTearUV");
+        private static readonly int IdBHGradeMul = Shader.PropertyToID("_BHGradeMul");
+        private static readonly int IdBHVignetteColor = Shader.PropertyToID("_BHVignetteColor");
+        private static readonly int IdBHWarmColor = Shader.PropertyToID("_BHWarmColor");
+
+        private static readonly int IdSCOptMain = Shader.PropertyToID("_SCOptMain");
+        private static readonly int IdSCOptParams = Shader.PropertyToID("_SCOptParams");
+        private static readonly int IdSCOptShake = Shader.PropertyToID("_SCOptShake");
+        private static readonly int IdSCOptColor = Shader.PropertyToID("_SCOptColor");
+
+        private readonly SharedTempTarget sharedTemp;
+        private Material material;
+        private Material meteorMaterial;
+        private bool runCollapseOptics;
+        private BurstImpactOverrideState.SpaceCollapseSettings collapseOpticsData;
+        private bool runImpact;
+        private BurstImpactOverrideState.Settings impactData;
+        private bool runBlackHole;
+        private BurstImpactOverrideState.BlackHoleSettings blackHoleData;
+        private bool runMeteorPost;
+        private BurstImpactOverrideState.BlackHoleSettings meteorPostData;
+        private RTHandle sourceTarget;
+
+        public BurstImpactRenderPass(RenderPassEvent evt, SharedTempTarget tempTarget)
+        {
+            renderPassEvent = evt;
+            sharedTemp = tempTarget;
+        }
+
+        public void SetupData(
+            Material mat,
+            Material meteorMat,
+            bool enableCollapseOptics,
+            in BurstImpactOverrideState.SpaceCollapseSettings collapseSettings,
+            bool enableImpact,
+            in BurstImpactOverrideState.Settings impactSettings,
+            bool enableBlackHole,
+            in BurstImpactOverrideState.BlackHoleSettings bhSettings,
+            bool enableMeteorPost,
+            in BurstImpactOverrideState.BlackHoleSettings mpSettings)
+        {
+            material = mat;
+            meteorMaterial = meteorMat;
+            runCollapseOptics = enableCollapseOptics;
+            collapseOpticsData = collapseSettings;
+            runImpact = enableImpact;
+            impactData = impactSettings;
+            runBlackHole = enableBlackHole;
+            blackHoleData = bhSettings;
+            runMeteorPost = enableMeteorPost;
+            meteorPostData = mpSettings;
+        }
+
+        public void SetSourceTarget(RTHandle source)
+        {
+            sourceTarget = source;
+        }
+
+        public override void OnCameraSetup(CommandBuffer cmd, ref RenderingData renderingData)
+        {
+            sharedTemp?.EnsureAllocated(ref renderingData);
+        }
+
+        public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
+        {
+            RTHandle tempColorTarget = sharedTemp != null ? sharedTemp.Handle : null;
+            if (material == null || sourceTarget == null || tempColorTarget == null) return;
+
+            bool doCollapseOptics = runCollapseOptics && collapseOpticsData.masterIntensity > 0.001f;
+            bool doImpact = runImpact && impactData.masterIntensity > 0.001f;
+            bool doBlackHole = runBlackHole && (blackHoleData.masterIntensity > 0.001f || blackHoleData.warmSurgeIntensity > 0.001f);
+            bool doMeteorPost = runMeteorPost && (meteorPostData.masterIntensity > 0.001f || meteorPostData.warmSurgeIntensity > 0.001f);
+            if (!doCollapseOptics && !doImpact && !doBlackHole && !doMeteorPost) return;
+
+            Camera cam = renderingData.cameraData.camera;
+            RenderTextureDescriptor camDesc = renderingData.cameraData.cameraTargetDescriptor;
+            float aspect = camDesc.width / (float)Mathf.Max(camDesc.height, 1);
+            float invAspect = 1f / Mathf.Max(aspect, 0.001f);
+
+            if (doCollapseOptics) UploadCollapseOpticsUniforms(cam, aspect, invAspect);
+            if (doImpact) UploadImpactUniforms(cam, aspect, invAspect);
+            if (doBlackHole) UploadBlackHoleUniforms(material, blackHoleData, cam, aspect, invAspect);
+            if (doMeteorPost) UploadBlackHoleUniforms(meteorMaterial != null ? meteorMaterial : material, meteorPostData, cam, aspect, invAspect);
+
+            CommandBuffer cmd = CommandBufferPool.Get(ProfilerTag);
+            using (new ProfilingScope(cmd, Sampler))
+            {
+                RTHandle currSrc = sourceTarget;
+                RTHandle currDst = tempColorTarget;
+
+                if (doCollapseOptics)
+                {
+                    Blitter.BlitCameraTexture(cmd, currSrc, currDst, material, 3);
+                    RTHandle tmp = currSrc; currSrc = currDst; currDst = tmp;
+                }
+                if (doImpact)
+                {
+                    Blitter.BlitCameraTexture(cmd, currSrc, currDst, material, 0);
+                    RTHandle tmp = currSrc; currSrc = currDst; currDst = tmp;
+                }
+                if (doBlackHole)
+                {
+                    Blitter.BlitCameraTexture(cmd, currSrc, currDst, material, 1);
+                    RTHandle tmp = currSrc; currSrc = currDst; currDst = tmp;
+                }
+                if (doMeteorPost)
+                {
+                    Blitter.BlitCameraTexture(cmd, currSrc, currDst, meteorMaterial != null ? meteorMaterial : material, 1);
+                    RTHandle tmp = currSrc; currSrc = currDst; currDst = tmp;
+                }
+
+                if (!ReferenceEquals(currSrc, sourceTarget))
+                {
+                    Blitter.BlitCameraTexture(cmd, currSrc, sourceTarget);
+                }
+            }
+
+            context.ExecuteCommandBuffer(cmd);
+            cmd.Clear();
+            CommandBufferPool.Release(cmd);
+        }
+
+        private void UploadCollapseOpticsUniforms(Camera cam, float aspect, float invAspect)
+        {
+            Vector2 centerUV = ProjectCenterUV(cam, collapseOpticsData.useWorldOrigin, collapseOpticsData.worldOrigin, collapseOpticsData.fallbackCenterUV);
+
+            float masterInt = Mathf.Clamp01(collapseOpticsData.masterIntensity);
+            float radius = Mathf.Max(collapseOpticsData.collapseRadius, 0.06f);
+            float invRadius = 1f / radius;
+            float invTrailRadius = invRadius * 0.72f;
+            float trailMaxR = radius / 0.72f;
+            float trailMaxR2 = trailMaxR * trailMaxR;
+            float tNow = collapseOpticsData.timelineTime;
+
+            float chromSplit = Mathf.Max(collapseOpticsData.chromaticSplit, 0f) * masterInt;
+            if (chromSplit > 0.0001f && collapseOpticsData.instabilityFlicker > 0.001f)
+            {
+                float flickerRaw = Mathf.Sin(tNow * 67f) * 0.55f + Mathf.Cos(tNow * 113f + 0.9f) * 0.45f;
+                chromSplit *= 1f + flickerRaw * Mathf.Clamp01(collapseOpticsData.instabilityFlicker) * 0.45f;
+            }
+
+            float shakeX = 0f;
+            float shakeY = 0f;
+            if (collapseOpticsData.shakeAmplitude > 0.0001f)
+            {
+                float tremorEnv = masterInt * masterInt;
+                float sFreq = Mathf.Max(collapseOpticsData.shakeFrequency, 1f);
+                shakeX = (Mathf.Sin(tNow * sFreq) * 0.60f + Mathf.Cos(tNow * sFreq * 1.67f + 1.3f) * 0.40f) * collapseOpticsData.shakeAmplitude * tremorEnv * invAspect;
+                shakeY = (Mathf.Cos(tNow * sFreq * 1.23f + 0.5f) * 0.60f + Mathf.Sin(tNow * sFreq * 2.09f + 2.1f) * 0.40f) * collapseOpticsData.shakeAmplitude * tremorEnv;
+            }
+
+            const float trailPeak = 6.75f;     // 27 / 4，CPU 预乘省去片元标量乘法
+            const float bellPeak = 9.4814815f; // 256 / 27
+            material.SetVector(IdSCOptMain, new Vector4(invRadius, aspect, centerUV.x, centerUV.y));
+            material.SetVector(IdSCOptParams, new Vector4(
+                Mathf.Max(collapseOpticsData.stretchBlurStrength, 0f) * masterInt * trailPeak,
+                chromSplit * bellPeak,
+                Mathf.Clamp01(collapseOpticsData.vignetteStrength) * masterInt,
+                0f
+            ));
+            material.SetVector(IdSCOptShake, new Vector4(shakeX, shakeY, trailMaxR2, invTrailRadius));
+            material.SetColor(IdSCOptColor, collapseOpticsData.vignetteTint);
+        }
+
+        private void UploadImpactUniforms(Camera cam, float aspect, float invAspect)
+        {
+            Vector2 centerUV = ProjectCenterUV(cam, impactData.useWorldOrigin, impactData.worldOrigin, impactData.fallbackCenterUV);
+
+            float jitterU = 0f;
+            float jitterV = 0f;
+            if (impactData.flickerFPS > 0.5f)
+            {
+                float tNow = impactData.useTimelineClock
+                    ? impactData.timelineTime
+                    : (Application.isPlaying ? Time.unscaledTime : Time.realtimeSinceStartup);
+                float stepId = Mathf.Floor(tNow * impactData.flickerFPS);
+                jitterU = Mathf.Repeat(stepId * 0.3713f, 1f);
+                jitterV = Mathf.Repeat(stepId * 0.6197f, 1f);
+            }
+
+            float masterInt = Mathf.Clamp01(impactData.masterIntensity);
+            float warpInt = Mathf.Clamp01(impactData.warpIntensity);
+            float angularTile = Mathf.Max(Mathf.Round(impactData.angularTiling), 1f);
+            float innerProtectR = Mathf.Max(impactData.innerProtectRadius, 0f);
+            float invInnerSoft = 1f / Mathf.Max(impactData.innerProtectSoftness, 0.01f);
+            bool hasTex = impactData.scratchTexture != null;
+
+            float contrast = Mathf.Max(impactData.contrast, 0.1f);
+            float pivot = Mathf.Clamp01(impactData.contrastPivot);
+            float exposure = Mathf.Max(impactData.exposure, 0.05f);
+            float gradeScale = contrast * exposure;
+            float gradeBias = pivot * (1f - contrast) * exposure;
+
+            material.SetTexture(IdScratchTex, hasTex ? impactData.scratchTexture : Texture2D.grayTexture);
+            material.SetVector(IdImpactMain, new Vector4(masterInt, warpInt, centerUV.x, centerUV.y));
+            material.SetVector(IdWarpParams, new Vector4(
+                impactData.radialWarpStrength * warpInt,
+                impactData.beamEdgeJagged * warpInt,
+                angularTile,
+                Mathf.Max(impactData.radialTiling, 0.1f)
+            ));
+            material.SetVector(IdWarpExtra, new Vector4(
+                Mathf.Max(impactData.spikeSharpness, 0.25f),
+                Mathf.Clamp01(impactData.planarDirectionalMix),
+                invInnerSoft,
+                -innerProtectR * invInnerSoft
+            ));
+            material.SetVector(IdMotionParams, new Vector4(
+                Mathf.Max(impactData.radialBlurStrength, 0f) * warpInt,
+                jitterU,
+                jitterV,
+                hasTex ? 1f : 0f
+            ));
+            material.SetVector(IdColorParams, new Vector4(
+                Mathf.Clamp01(impactData.desaturate),
+                gradeScale,
+                gradeBias,
+                aspect
+            ));
+            material.SetVector(IdFlashParams, new Vector4(
+                Mathf.Clamp01(impactData.invertFlash),
+                Mathf.Max(impactData.coreFlashBoost, 0f),
+                Mathf.Max(impactData.chromaticSplit, 0f) * warpInt,
+                invAspect
+            ));
+            material.SetColor(IdImpactTint, impactData.tintColor);
+        }
+
+        private static void UploadBlackHoleUniforms(Material targetMat, in BurstImpactOverrideState.BlackHoleSettings data, Camera cam, float aspect, float invAspect)
+        {
+            Vector2 centerUV = ProjectCenterUV(cam, data.useWorldOrigin, data.worldOrigin, data.fallbackCenterUV);
+
+            float masterInt = Mathf.Clamp01(data.masterIntensity);
+            float warmInt = Mathf.Clamp01(data.warmSurgeIntensity);
+            float u = Mathf.Clamp01(data.normalizedTime);
+            float tNow = data.timelineTime;
+
+            // #4 高频微震（前 0.18s 爆发震动后指数衰减，完全跟随时间轴可回放可慢放）
+            float shakeEnv = Mathf.Exp(-u * Mathf.Max(data.shakeDecay, 0.5f)) * masterInt;
+            float freq = Mathf.Max(data.shakeFrequency, 1f);
+            float shakeX = (Mathf.Sin(tNow * freq) * 0.62f + Mathf.Cos(tNow * freq * 1.73f + 1.1f) * 0.38f) * data.shakeAmplitude * shakeEnv * invAspect;
+            float shakeY = (Mathf.Cos(tNow * freq * 1.29f + 0.7f) * 0.62f + Mathf.Sin(tNow * freq * 2.11f + 2.3f) * 0.38f) * data.shakeAmplitude * shakeEnv;
+
+            // #4 二段式广角脉冲：初现 0~14% 微幅向内引力吸扯 -> 10~72% 爆发广角向外扑面推开 -> 柔顺复原
+            float pinchBeat = Mathf.Sin(Mathf.Clamp01(u / 0.14f) * Mathf.PI) * -0.40f;
+            float pushRaw = Mathf.Sin(Mathf.Clamp01((u - 0.10f) / 0.62f) * Mathf.PI);
+            float lensPunch = (pinchBeat + pushRaw * pushRaw) * data.lensPunchStrength * masterInt;
+
+            float protectR = Mathf.Max(data.innerProtectRadius, 0f);
+            float invProtectSoft = 1f / Mathf.Max(data.innerProtectSoftness, 0.01f);
+            float vigStart = Mathf.Max(data.vignetteStart, 0f);
+            float invVigSpan = 1f / Mathf.Max(data.vignetteSoftness, 0.02f);
+
+            float exposureMul = 1f + Mathf.Max(data.exposureBoost, 0f) * warmInt;
+            float warmWashAmt = Mathf.Max(data.warmWashIntensity, 0f) * warmInt;
+            float coreGlowAmt = Mathf.Max(data.coreGlowBoost, 0f) * warmInt;
+            float warmTintMix = warmWashAmt > 0.001f ? Mathf.Clamp01(warmWashAmt * 0.55f) : 0f;
+
+            // 将全屏统一的曝光增益与暖金染色在 CPU 合并成单个线性空间乘子（严格匹配 GPU 颜色空间）
+            Color warmLin = QualitySettings.activeColorSpace == ColorSpace.Linear
+                ? data.warmWashColor.linear
+                : data.warmWashColor;
+            Vector4 gradeMul = new Vector4(
+                exposureMul * Mathf.Lerp(1f, warmLin.r, warmTintMix),
+                exposureMul * Mathf.Lerp(1f, warmLin.g, warmTintMix),
+                exposureMul * Mathf.Lerp(1f, warmLin.b, warmTintMix),
+                1f
+            );
+
+            float tearStrength = Mathf.Max(data.radialTearStrength, 0f) * masterInt * 1.4f;
+            float tearAngularTile = Mathf.Max(Mathf.Round(data.tearAngularTiling), 1f);
+            float tearSharpness = Mathf.Clamp01(data.tearSharpness);
+            bool hasTearTex = data.tearScratchTexture != null;
+            float tearJitterU = 0f;
+            float tearJitterV = 0f;
+            if (tearStrength > 0.0001f && data.tearFlickerFPS > 0.5f)
+            {
+                float stepId = Mathf.Floor(tNow * data.tearFlickerFPS);
+                tearJitterU = Mathf.Repeat(stepId * 0.3713f, 1f);
+                tearJitterV = Mathf.Repeat(stepId * 0.6197f, 1f);
+            }
+
+            float heatHazeAmt = Mathf.Max(data.heatHazeStrength, 0f) * masterInt;
+            float heatWaveFreq = Mathf.Max(data.heatWaveFrequency, 2f);
+            float heatTimePhase = tNow * Mathf.Max(data.heatWaveSpeed, 0f);
+            float heatLocalFocus = Mathf.Clamp01(data.heatLocalFocus);
+            float contrastBoost = Mathf.Max(data.contrastBoost, 0f) * warmInt;
+            float flareAmt = Mathf.Max(data.anamorphicFlareStrength, 0f) * warmInt;
+            float grainAmt = Mathf.Max(data.filmGrainStrength, 0f) * masterInt;
+            float grainSeed = Mathf.Floor(tNow * 24f) * 19.37f;
+
+            targetMat.SetTexture(IdBHScratchTex, hasTearTex ? data.tearScratchTexture : Texture2D.grayTexture);
+            targetMat.SetVector(IdBHMain, new Vector4(masterInt, aspect, centerUV.x, centerUV.y));
+            targetMat.SetVector(IdBHMotion, new Vector4(
+                shakeX,
+                shakeY,
+                lensPunch,
+                Mathf.Max(data.radialBlurStrength, 0f) * masterInt
+            ));
+            targetMat.SetVector(IdBHProtect, new Vector4(
+                invProtectSoft,
+                -protectR * invProtectSoft,
+                Mathf.Max(data.chromaticSplit, 0f) * masterInt,
+                grainSeed
+            ));
+            targetMat.SetVector(IdBHVignette, new Vector4(
+                Mathf.Clamp01(data.vignetteStrength) * masterInt,
+                invVigSpan,
+                -vigStart * invVigSpan,
+                contrastBoost
+            ));
+            targetMat.SetVector(IdBHFlash, new Vector4(
+                warmWashAmt,
+                coreGlowAmt,
+                flareAmt,
+                grainAmt
+            ));
+            targetMat.SetVector(IdBHHeat, new Vector4(
+                heatHazeAmt,
+                heatWaveFreq,
+                heatTimePhase,
+                heatLocalFocus
+            ));
+            targetMat.SetVector(IdBHTear, new Vector4(
+                tearStrength,
+                tearAngularTile,
+                tearSharpness,
+                hasTearTex ? 1f : 0f
+            ));
+            targetMat.SetVector(IdBHTearUV, new Vector4(
+                1.85f,
+                tearJitterU,
+                tearJitterV,
+                0f
+            ));
+            targetMat.SetVector(IdBHGradeMul, gradeMul);
+            targetMat.SetColor(IdBHVignetteColor, data.vignetteColor);
+            targetMat.SetColor(IdBHWarmColor, data.warmWashColor);
+        }
+
+        public void Dispose()
+        {
+            sourceTarget = null;
+        }
+    }
+}

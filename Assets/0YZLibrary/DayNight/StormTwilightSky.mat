@@ -1,0 +1,95 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: StormTwilightSky
+  m_Shader: {fileID: 4800000, guid: ec09767ab135b334998c22c4aecb4072, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _ENABLEDITHERING_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _GalaxyTex:
+        m_Texture: {fileID: 8900000, guid: 5734983fc81450b4187c3cfa5985edef, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MoonGlowTex:
+        m_Texture: {fileID: 2800000, guid: 6838e0810da4e49488b5d9a6ee76eb07, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MoonTex:
+        m_Texture: {fileID: 2800000, guid: c6fd9f694390e0245b6dca5812065950, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _StarsTex:
+        m_Texture: {fileID: 8900000, guid: b5a7175da0f133b4d951c19c9c2cebfc, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _StarsTwinklingTex:
+        m_Texture: {fileID: 8900000, guid: a25af6a439465e247b1c97f4608d75ce, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SunTex:
+        m_Texture: {fileID: 2800000, guid: c95bed5306e94f24ba5802d841607ac7, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _EnableDithering: 1
+    - _EnableGalaxy: 0
+    - _EnableMoon: 0
+    - _EnableMoonGlow: 0
+    - _EnableStars: 0
+    - _EnableTwinkling: 0
+    - _GalaxyIntensity: -0.0006414278
+    - _Intensity: 1
+    - _MieScatteringIntensity: 0.25
+    - _MoonGlowIntensity: 0
+    - _MoonIntensity: 0
+    - _MoonPhase: -0.28
+    - _MoonScale: 12
+    - _SkyColorExponent: 1.05
+    - _StarIntensity: 0.00070653297
+    - _SunIntensity: 0
+    - _SunScale: 13
+    - _frontBackDistribution0: 0.015
+    - _frontBackDistribution1: 0.11
+    - _frontBackDistribution2: 0.32
+    - _frontBackDistribution3: 0.72
+    m_Colors:
+    - _BackColor0: {r: 0.038, g: 0.018, b: 0.036, a: 1}
+    - _BackColor1: {r: 0.374, g: 0.193, b: 0.328, a: 1}
+    - _BackColor2: {r: 0.202, g: 0.089, b: 0.128, a: 1}
+    - _BackColor3: {r: 0.135, g: 0.037, b: 0.032, a: 1}
+    - _BackColor4: {r: 0.126, g: 0.027, b: 0.019, a: 1}
+    - _BackColor5: {r: 0.135, g: 0.025, b: 0.016, a: 1}
+    - _FrontColor0: {r: 0.068, g: 0.026, b: 0.046, a: 1}
+    - _FrontColor1: {r: 0.50, g: 0.237, b: 0.311, a: 1}
+    - _FrontColor2: {r: 0.294, g: 0.12, b: 0.153, a: 1}
+    - _FrontColor3: {r: 0.181, g: 0.052, b: 0.043, a: 1}
+    - _FrontColor4: {r: 0.157, g: 0.032, b: 0.022, a: 1}
+    - _FrontColor5: {r: 0.158, g: 0.028, b: 0.018, a: 1}
+    - _MoonColor: {r: 0.19388889, g: 0.46513888, b: 0.8194444, a: 1}
+    - _MoonDir: {r: -0.3540352, g: -0.9063078, b: -0.23079261, a: 0}
+    - _MoonGlowColor: {r: 0.023472222, g: 0.07388889, b: 0.18125, a: 1}
+    - _SkyColorTint: {r: 1, g: 1, b: 1, a: 1}
+    - _SunColor: {r: 1.0501773, g: 1, b: 0.9130968, a: 1}
+    - _SunDir: {r: 0.3540352, g: 0.9063078, b: 0.23079273, a: 0}
+    - _SunDiscColor: {r: 1, g: 0.99007946, b: 0.96031785, a: 1}
+    - _SunScatteringColor: {r: 1, g: 0.30, b: 0.24, a: 1}
+  m_BuildTextureStacks: []

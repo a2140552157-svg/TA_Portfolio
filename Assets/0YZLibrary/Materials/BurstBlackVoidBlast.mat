@@ -1,0 +1,134 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: BurstBlackVoidBlast
+  m_Shader: {fileID: 4800000, guid: f4c8e2a17b934d56a0e319c85d2f7a41, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _USESECONDGASTEX_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _GasRingTexA:
+        m_Texture: {fileID: 2800000, guid: 1cf94a8275b4535459a3ced137b2167f, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _GasRingTexB:
+        m_Texture: {fileID: 2800000, guid: 5f638504515f92940a34d4aea07197b5, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _NoiseTex:
+        m_Texture: {fileID: 2800000, guid: 247ec1a1cf00d86469ac10df336b551f, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AngularNoiseTile: 1.6
+    - _ContinuousExpand: 3.5
+    - _CoreGasIntensity: 1.05
+    - _EndFadeOut: 0.28
+    - _EndHoleRatio: 0.569
+    - _EndRadius: 5.5
+    - _ExpandPower: 2.4
+    - _FadeInEnd: 0.02
+    - _GasColorShiftStart: 0.14
+    - _GasContrast: 1.15
+    - _GasCycleSpeed: 1
+    - _GasDetailMod: 1
+    - _GasDissolve: 0.38
+    - _GasDistortScale: 1.15
+    - _GasDistortSpeed: 1.35
+    - _GasEndFade: 0
+    - _GasEndScale: 0.854
+    - _GasExpandBoost: 0.55
+    - _GasGlowIntensity: 0.85
+    - _GasGlowSpread: 0.46
+    - _GasGoldPeakPos: 0.66
+    - _GasIntensity: 1
+    - _GasLayer2Weight: 0.85
+    - _GasLayer3Weight: 0.713
+    - _GasLongTrailCount: 18
+    - _GasLongTrailDensity: 0.48
+    - _GasLongTrailIntensity: 1.15
+    - _GasLongTrailLength: 0.82
+    - _GasOpacity: 0.087
+    - _GasOuterClip: 0.98
+    - _GasOutwardSpeed: 1.36
+    - _GasSpinSpeed: 0.31
+    - _GasStartScale: 0.743
+    - _GasTrailStretch: 0.24
+    - _GasTrailSway: 0.14
+    - _GasUVDistort: 0.065
+    - _GasWaveAmp: 0.037
+    - _GasWaveFreq: 6.19
+    - _GasWaveSpeed: 8
+    - _InnerHollowFade: 0.295
+    - _InnerNoiseAmp: 0.084
+    - _InnerSoftness: 0.45
+    - _NoiseSoftLod: 0.65
+    - _OuterNoiseAmp: 0.322
+    - _OuterSoftness: 0.5
+    - _PlumeArchAmp: 0.356
+    - _PlumeFlowSpeed: 0.53
+    - _PlumeFrontSoft: 0.11
+    - _PlumeInnerLimit: 0.292
+    - _PlumeIntensity: 2.97
+    - _PlumeOuterLimit: 0.673
+    - _PlumePatchCount: 2.03
+    - _PlumeRadialRepeat: 1
+    - _PlumeRandomSeed: 35.3
+    - _PlumeSpawnChance: 0.272
+    - _PlumeSpikeFreq: 3
+    - _PlumeSpikeSharp: 0.89
+    - _PlumeStreakStretch: 0.182
+    - _PlumeTailLength: 0.372
+    - _Progress: 0.792
+    - _PurpleAngTile: 5.44
+    - _PurpleFlowSpeed: 2.61
+    - _PurpleIntensity: 0.24
+    - _PurpleMistPower: 1.82
+    - _PurpleMistWidth: 0.137
+    - _PurpleNoiseLod: 1.57
+    - _PurpleRadScale: 1.53
+    - _PurpleRadius: 0.993
+    - _PurpleSwirlSpeed: 0.92
+    - _PurpleThreshold: 0.496
+    - _PurpleVeinBoost: 0.65
+    - _RadialNoiseScale: 0.88
+    - _RefViewDistance: 0.92
+    - _ScreenSpaceLock: 0.88
+    - _ShellOpacity: 1
+    - _ShockLipWidth: 0.209
+    - _StartHoleRatio: 0.416
+    - _StartRadius: 0.15
+    - _SwirlSpeed: 1
+    - _UseSecondGasTex: 1
+    m_Colors:
+    - _BlackShellColor: {r: 0.012, g: 0.006, b: 0.02, a: 1}
+    - _CoreGasColor: {r: 1.58, g: 1.32, b: 1.18, a: 1}
+    - _GasCoreColor: {r: 2.05, g: 1.82, b: 1.7, a: 1}
+    - _GasEdgeColor: {r: 1.3, g: 0.68, b: 0.58, a: 1}
+    - _GasMidColor: {r: 0.98, g: 0.6, b: 0.48, a: 1}
+    - _GasMidYellowColor: {r: 2.75, g: 2.02, b: 0.62, a: 1}
+    - _GasRadiantGoldColor: {r: 3.85, g: 2.38, b: 0.32, a: 1}
+    - _GasShadowColor: {r: 0.34, g: 0.16, b: 0.15, a: 1}
+    - _InnerLipColor: {r: 1.45, g: 1.02, b: 0.96, a: 1}
+    - _PlumeFrontColor: {r: 2.15, g: 1.92, b: 1.82, a: 1}
+    - _PlumeTailColor: {r: 1.35, g: 0.75, b: 0.62, a: 1}
+    - _PurpleMistColor: {r: 0.52, g: 0.1, b: 1.85, a: 1}
+  m_BuildTextureStacks: []

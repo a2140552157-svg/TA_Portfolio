@@ -1,0 +1,10 @@
+fileFormatVersion: 2
+guid: c1a2b3d4e5f64789a0123456789abc02
+ShaderImporter:
+  externalObjects: {}
+  defaultTextures:
+  - _SmokeNoiseTex: {fileID: 2800000, guid: 247ec1a1cf00d86469ac10df336b551f, type: 3}
+  nonModifiableTextures: []
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

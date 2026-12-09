@@ -53,7 +53,10 @@ MonoBehaviour:
     hdrDebugViewPS: {fileID: 4800000, guid: 573620ae32aec764abd4d728906d2587, type: 3}
   m_RendererFeatures:
   - {fileID: -1878332245247344467}
-  m_RendererFeatureMap: adc0de57c6d2eee5
+  - {fileID: 2358648378964525597}
+  - {fileID: 5522204976330279344}
+  - {fileID: 656171397363112460}
+  m_RendererFeatureMap: adc0de57c6d2eee51d423b3a349abb20b0890f072bd0a24c0c9a99cb68301b09
   m_UseNativeRenderPass: 0
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
   xrSystemData: {fileID: 11400000, guid: 60e1133243b97e347b653163a8c01b64, type: 2}
@@ -102,3 +105,251 @@ MonoBehaviour:
   m_CopyDepthMode: 0
   m_AccurateGbufferNormals: 0
   m_IntermediateTextureMode: 1
+--- !u!114 &656171397363112460
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 51ad9e3521b4d52478a554734a67499f, type: 3}
+  m_Name: GlobalFogRendererFeature
+  m_EditorClassIdentifier: 
+  m_Active: 1
+  settings:
+    renderPassEvent: 450
+    fogLayerMask:
+      serializedVersion: 2
+      m_Bits: 1
+    cameraLayerMask:
+      serializedVersion: 2
+      m_Bits: 1
+    ignoreReflectionCameras: 1
+--- !u!114 &2358648378964525597
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3473190a6cec61c4b99f82ac5b926500, type: 3}
+  m_Name: BurstImpactRendererFeature
+  m_EditorClassIdentifier: 
+  m_Active: 1
+  injectionPoint: 550
+  postProcessShader: {fileID: 4800000, guid: 4a1f1f26204e71848a6ab38e157a9736, type: 3}
+  defaultScratchTexture: {fileID: 2800000, guid: 11afa6fc5d7758f498ba0119a735267d,
+    type: 3}
+  renderInSceneView: 1
+--- !u!114 &5522204976330279344
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 31d05aa68a1b3d85d596070d7ee04a97, type: 3}
+  m_Name: CloudExerRendererFeatureV3
+  m_EditorClassIdentifier: 
+  m_Active: 1
+  settings:
+    raymarchShader: {fileID: 4800000, guid: 16ebfed656f25cb44b086609ab575c37, type: 3}
+    depthShader: {fileID: 4800000, guid: b604a293a6792024a847838449646956, type: 3}
+    blendShader: {fileID: 4800000, guid: 89864081bf24a65458fc355175f15265, type: 3}
+    reprojectShader: {fileID: 4800000, guid: 9a72bfc1354eac14fbd930e5cdab9f1b, type: 3}
+    weatherMapShader: {fileID: 4800000, guid: 934edb0dc23e1614da34f81363ce736c, type: 3}
+    cloudShadowEnabled: 0
+    cloudShadowShader: {fileID: 4800000, guid: 8c7d4a7f0070f8643af66aea0ea46fc3, type: 3}
+    cloudShadowSun: {fileID: 0}
+    cloudShadowFollowCamera: 1
+    cloudShadowCenter: {x: 0, y: 0}
+    cloudShadowHeight: 50
+    cloudShadowSize: 4000
+    cloudShadowResolution: 256
+    cloudShadowSteps: 24
+    cloudShadowSlices: 4
+    cloudShadowStrength: 1
+    cloudShadowEdgeFade: 0.1
+    cloudShadowDebug: 0
+    baseNoise: {fileID: 11700000, guid: 51b453fb41985b54888feaccbd2df6b1, type: 2}
+    detailNoise: {fileID: 11700000, guid: 148dc26686a73e04991a98fc584949f1, type: 2}
+    curlNoise: {fileID: 2800000, guid: 6d18e53bc8bccb4478e8916663cc53bf, type: 3}
+    bottomsOffsetNoise: {fileID: 2800000, guid: 6d1bd41afa691054c8a8f14b15ec608a,
+      type: 3}
+    blueNoise: {fileID: 2800000, guid: 3f714f8f28ab17e499e2e6c690af70cc, type: 3}
+    customWeatherMap: {fileID: 0}
+    bottomCloudHeight: 7000
+    topCloudHeight: 24000
+    cloudWorldScale: 5000000
+    maxRenderDistance: 150000
+    downsampling: 3
+    primarySteps: 32
+    lodDistance: 1
+    coverage: -0.003
+    worleyFreq1: 18.22
+    worleyFreq2: 14.5
+    dilateCoverage: 0.321
+    dilateType: 0.32
+    cloudTypeModifier: 1
+    cloudTypeShaping: 0
+    rampShape: 0.464
+    weatherLocationOffset: {x: 0.8, y: 0}
+    baseNoiseUV: 56.3
+    detailNoiseUV: 119.2
+    baseNoiseUVMultiplier: 0.26
+    detailNoiseUVMultiplier: 0.195
+    baseNoiseMultiplier: 1
+    detailNoiseMultiplier: 1
+    baseErosionIntensity: 0.505
+    detailErosionIntensity: 1
+    curlIntensity: 1
+    bottomShape: 1
+    midShape: 2
+    topShape: 1
+    topLayer: 0.319
+    cumulonimbusTowerStrength: 0
+    verticalNoiseStretch: 0.68
+    anvilSpread: 0.38
+    powderStrength: 0.65
+    density: 0.45
+    densitySmoothness: 2
+    directionalLight: {fileID: 0}
+    directLightColor: {r: 1, g: 1, b: 1, a: 1}
+    ambientColor: {r: 0.54901963, g: 0.6, b: 0.7019608, a: 1}
+    cloudTint: {r: 1, g: 1, b: 1, a: 1}
+    darkPurpleCloudStrength: 0.879
+    darkPurpleCoreColor: {r: 0.31446534, g: 0.07021079, b: 0.116101, a: 1}
+    darkPurpleMistColor: {r: 0.6745098, g: 0.23137257, b: 0.13725491, a: 1}
+    darkPurpleReliefBoost: 1.25
+    darkPurpleMistWidth: 0.58
+    darkPurpleMistIntensity: 0.95
+    darkPurpleNearSaturation: 0.773
+    darkPurpleFarSaturation: 0
+    darkPurpleNearDarkness: 1.428
+    darkPurpleFarSoftness: 1
+    darkPurpleNearStartRatio: 0.531
+    darkPurpleDepthFarDistance: 136000
+    ambientLightIntensity: 0.78
+    scatteringIntensity: 4
+    silverLiningIntensity: 1.6
+    edgeHighlightStrength: 0.35
+    silverLiningSpread: 0.36
+    lightStepModifier: 0.014
+    absorption: 0.052
+    extinction: 0.0191
+    multiScatterStrength: 0.88
+    multiScatterFalloff: 0.28
+    ambientFloor: 0.08
+    exposure: 0.72
+    atmosphereColorSaturateDistance: 25000
+    solarTime: 0.5
+    windDirection: {x: 1, y: -1}
+    windSpeed: 0.03
+    windShearStrength: 1600
+    cloudWindDirectionXModifier: 1
+    cloudWindDirectionYModifier: 1
+    windSpeedModifier: 0.0491
+    windUpwards: 0.0043
+    cloudTravelSpeed: 1
+    cloudScrollOffset: {x: 0, y: 0, z: 0}
+    depthBlending: 0
+    depthTest: 0
+    variableBottomNoise: 1
+    blueNoiseIntensity: 2
+    reprojectionBlendTime: 3
+    renderPassEvent: 450
+    compositeFromOpaqueTexture: 1
+    halfPrecisionCloudBuffers: 1
+    temporalSubpixel2x2: 1
+    renderSceneView: 1
+  superstorm:
+    enabled: 1
+    centerXZ: {x: 170.72827, y: 18.389442}
+    radius: 16127
+    blendFactor: 0.617
+    useBreachBlendFactor: 1
+    breachBlendFactor: 0.357
+    coverageOffset: 0.132
+    overrideBottomCloudHeight: 1
+    stormBottomCloudHeight: 7000
+    minPrimarySteps: 32
+    maxDownsampling: 3
+    eyeRadiusRatio: 0.42
+    funnelDroop: 2808
+    anvilStrength: 1.5
+    bottomRaggedness: 0.475
+    spiralArmContrast: 1
+    innerSpiralGapWidth: 0.992
+    outerSpiralGapWidth: 0.43
+    spiralIrregularity: 1
+    cloudBreakup: 0.667
+    outerCloudAmount: 2
+    outerSkirtAmount: 0.876
+    outerSkirtSpread: 1.5
+    surroundingCloudRotation: 0.18
+    surroundingCloudRadius: 2.35
+    rotationSpeed: 0.07
+    bandDifferential: 1
+    inwardFlowSpeed: 180
+    upwardConvection: 220
+    ringSkewStrength: 1.65
+    innerRingSpeeds: {x: 3.4, y: 2.35, z: 1.6, w: 1.05}
+    outerRingSpeeds: {x: 0.68, y: 0.38}
+    smoothRingBlending: 1
+    enableMotionVectors: 1
+    attenuationBoost: 5
+    ambientBoostHeight: 0.68
+    ambientBoostStrength: 2.5
+    undersideAmbientTint: {r: 0.12821217, g: 0.08540004, b: 0.21383637, a: 1}
+    outerPurpleTint: {r: 0.45641303, g: 0.42342064, b: 0.49685526, a: 1}
+    stormBodyDarkness: 0.8
+    stormRidgeContrast: 2.033
+    radialColorGradient: 0.724
+    glowColor: {r: 0.328787, g: 0, b: 3.9248872, a: 1}
+    glowCoreColor: {r: 5.9190283, g: 5.9190283, b: 5.9190283, a: 1}
+    glowIntensity: 1.78
+    glowRadiusRatio: 1.15
+    glowHeight01: 0.484
+    glowFalloffPower: 2.85
+    pseudoAttenuationScale: 4.79
+    breachLightEnabled: 1
+    breachLightIntensity: 2.08
+    breachLightRadiusRatio: 0.839
+    breachLightHeight01: 0.236
+    breachLightOffsetXZ: {x: 0, y: 0}
+    breachRimIntensity: 6
+    breachInnerScatter: 2.136
+    breachLightShadowDensity: 7.32
+    useBreachLightPalette: 1
+    breachWallColor: {r: 2.3566093, g: 0.5923717, b: 0, a: 1}
+    breachRimColor: {r: 4.6, g: 1.75, b: 0.18, a: 1}
+    breachDeepOuterColor: {r: 0.62, g: 0.165, b: 0.095, a: 1}
+    breachBodyWarmBlend: 0.86
+    breachTopRimIntensity: 1.57
+    breachTopRimColor: {r: 6.3798275, g: 5.245747, b: 2.6682918, a: 1}
+    lightningEnabled: 1
+    lightningFrequency: 3
+    lightningIntensity: 20
+    lightningRadiusRatio: 0.604
+    lightningSpawnMinRadiusRatio: 0.25
+    lightningSpawnMaxRadiusRatio: 0.885
+    overrideBaseLighting: 1
+    stormScatteringIntensity: 8.34
+    stormSilverLiningIntensity: 3.74
+    stormEdgeHighlightStrength: 3.77
+    stormSilverLiningSpread: 0.244
+    stormLightStepModifier: 0.0359
+    stormAbsorption: 0.052
+    stormExtinction: 0.0191
+    stormMultiScatterStrength: 1
+    stormMultiScatterFalloff: 0.231
+    stormAmbientFloor: 0
+    stormExposure: 0.76
+    stormAmbientLightIntensity: 0.673
+    stormPowderStrength: 1.073

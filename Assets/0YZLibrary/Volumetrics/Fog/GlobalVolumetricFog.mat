@@ -1,0 +1,91 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: GlobalVolumetricFog
+  m_Shader: {fileID: 4800000, guid: 0c17b438c01bf9744b558ab813e78638, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords:
+  - DEPTH_GRADIENT
+  - DETAIL_NOISE
+  - FOG_BORDER
+  - FOG_DISTANCE
+  - FOG_SHADOWS
+  - HEIGHT_GRADIENT
+  - SHAPE_SPHERE
+  m_InvalidKeywords:
+  - VF2_SHAPE_SPHERE
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _DetailTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MainTex:
+        m_Texture: {fileID: 2800000, guid: 9c79340e1a1054275ba04070a27de306, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _NoiseInputTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _NoiseTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _DeepObscurance: 0.199
+    - _Density: 0.1
+    - _DetailOffset: -0.691
+    - _DetailScale: 0.0052083335
+    - _DetailStrength: 0.686
+    - _LightDiffusionIntensity: 0.4
+    - _LightDiffusionPower: 32
+    - _NoiseFinalMultiplier: 1
+    - _NoiseScale: 0.0033333334
+    - _NoiseStrength: 1
+    - _ShadowCancellation: 0
+    - _ShadowIntensity: 1
+    - _ShadowMaxDistance: 200
+    - _SpecularIntensity: 0.15
+    - _SpecularThreshold: 0.5847427
+    - _TurbulenceAmount: 0
+    - _UseBaseNoise: 1
+    - _VerticalOffset: 10.3
+    m_Colors:
+    - _BoundsBorder: {r: 6250, g: 56250, b: 25.000101, a: 225}
+    - _BoundsCenter: {r: 3.396067, g: 2.7178793, b: -18.091526, a: 0}
+    - _BoundsData: {r: 0, g: 0, b: 1, a: 0}
+    - _BoundsExtents: {r: 62500, g: 50, b: 250, a: 0}
+    - _Color: {r: 0.75, g: 0.82, b: 0.9, a: 1}
+    - _DetailColor: {r: 0.43124998, g: 0.47149998, b: 0.5175, a: 0}
+    - _DetailWindDirection: {r: 0, g: 0, b: 0, a: 0}
+    - _DepthFarColor: {r: 0.59119487, g: 0.59119487, b: 0.59119487, a: 1}
+    - _DepthNearColor: {r: 1, g: 1, b: 1, a: 1}
+    - _DistanceData: {r: 0, g: -1, b: 0.001, a: 0}
+    - _DistantFogColor: {r: 0.35799998, g: 0.35799998, b: 0.35799998, a: 1}
+    - _DistantFogData: {r: 1000, g: 0.5, b: 4000, a: 0.5}
+    - _LightColor: {r: 1.542, g: 1.4996275, b: 1.3751569, a: 0.946}
+    - _MainColor: {r: 1, g: 1, b: 1, a: 1}
+    - _MaxDistanceData: {r: 2000, g: 1065, b: 0.532, a: 0}
+    - _NoiseBaseColor: {r: 0.86249995, g: 0.94299996, b: 1.035, a: 1.15}
+    - _RayMarchSettings: {r: 0.0625, g: 0, b: 0, a: 0.1}
+    - _SpecularColor: {r: 1, g: 1, b: 0.8, a: 1}
+    - _SunDir: {r: 0.3213938, g: 0.76604444, b: -0.5566705, a: 0}
+    - _WindDirection: {r: 0, g: 0, b: 0, a: 0}
+  m_BuildTextureStacks: []

@@ -1,0 +1,84 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8633a74628fa10a42a6d1cc1d83a0fbf, type: 3}
+  m_Name: Overview Scene Fog Profile
+  m_EditorClassIdentifier: 
+  renderQueue: 2895
+  sortingLayerId: 0
+  sortingOrder: 0
+  raymarchQuality: 16
+  raymarchMinStep: 0.1
+  shape: 1
+  maxDistance: 1000
+  maxDistanceFallOff: 0.1
+  density: 0.0035
+  fogColor: {r: 0.6914085, g: 0.7800393, b: 0.8113208, a: 1}
+  border: 1
+  distance: 200
+  distanceFallOff: 0.138
+  verticalOffset: 22.5
+  constantDensity: 0
+  noiseTexture: {fileID: 2800000, guid: 8b7dbda1881f6e5448ef12d43da4df68, type: 3}
+  noiseScale: 200
+  noiseStrength: 2.0282297
+  noiseFinalMultiplier: 1
+  turbulence: 0.15
+  windDirection: {x: 0.05, y: 0, z: 0}
+  noiseTextureOptimizedSize: 512
+  useDetailNoise: 1
+  detailTexture: {fileID: 11700000, guid: 5f35d93e2de904dadbc51cf5100fe09c, type: 2}
+  detailScale: 1
+  detailStrength: 0.72833616
+  detailOffset: -0.419
+  useCustomDetailNoiseWindDirection: 1
+  detailNoiseWindDirection: {x: 0, y: 0, z: 0}
+  specularColor: {r: 1, g: 1, b: 0.8, a: 1}
+  specularThreshold: 0.6
+  specularIntensity: 0.15
+  useDepthGradient: 1
+  depthNearColor: {r: 1, g: 1, b: 1, a: 1}
+  depthFarColor: {r: 0.38922507, g: 0.510037, b: 0.6037736, a: 1}
+  depthGradientMaxDistance: 1000
+  useHeightGradient: 1
+  heightFadePower: 0.5
+  lightFallbackMode: 1
+  sunDirection: {x: 0, y: 1, z: 0}
+  sunColor: {r: 1, g: 1, b: 1, a: 1}
+  sunIntensity: 1
+  brightness: 1
+  ambientLightMultiplier: 1
+  deepObscurance: 1.66
+  lightDiffusionIntensity: 2
+  lightDiffusionPower: 100
+  phaseMode: 1
+  anisotropy: 0.050297547
+  fadeAlpha: 1
+  enableMultipleScattering: 1
+  multipleScatteringIntensity: 0.35
+  receiveShadows: 0
+  shadowIntensity: 1
+  shadowCancellation: 0
+  shadowMaxDistance: 200
+  useMainLightCookie: 0
+  enableDistantFog: 0
+  distantFogStartDistance: 500
+  distantFogDistanceDensity: 0.04
+  distantFogMaxHeight: 1000
+  distantFogHeightDensity: 0.01
+  distantFogColor: {r: 0.6273287, g: 0.67001295, b: 0.6855345, a: 1}
+  distantFogDiffusionIntensity: 0.372
+  distantFogRenderQueue: 2890
+  onlyAffectSkyAndDistantClouds: 1
+  protectSuperstormClouds: 1
+  jittering: 1
+  dithering: 1
+  useBlueNoiseJitter: 1
