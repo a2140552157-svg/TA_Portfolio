@@ -2751,7 +2751,7 @@ internal sealed class BurstTimelineGUI
                     }
                 }
                 newS2Elev = EditorGUILayout.Slider("云洞圆心天空仰角 (°；40~50° 完整看清前后云)", gm.stage2ElevationDeg, 20f, 125f);
-                newS2Lift = EditorGUILayout.Slider("陨石在云洞上方抬升角 (°；正值从洞顶压下)", gm.stage2LiftDegrees, -25f, 35f);
+                newS2Lift = EditorGUILayout.Slider("陨石在云洞上方抬升角 (°；正值从洞顶压下)", gm.stage2LiftDegrees, -25f, 60f);
                 newS2Radius = EditorGUILayout.Slider("天体视觉半张角 (°；越大弧面越宏大)", gm.stage2AngularRadiusDeg, 12f, 64f);
                 newS2Yaw = EditorGUILayout.Slider("水平左右微调 (°)", gm.stage2YawOffsetDeg, -45f, 45f);
                 newS2Descent = EditorGUILayout.Slider("切场后继续缓慢下压 (°)", gm.stage2DescentDegrees, -15f, 25f);

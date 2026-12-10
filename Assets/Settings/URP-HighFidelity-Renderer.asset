@@ -191,7 +191,7 @@ MonoBehaviour:
     downsampling: 3
     primarySteps: 32
     lodDistance: 1
-    coverage: -0.003
+    coverage: -0.093
     worleyFreq1: 18.22
     worleyFreq2: 14.5
     dilateCoverage: 0.321

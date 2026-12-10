@@ -218,32 +218,32 @@ PrefabInstance:
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.x
-      value: 17613.139
+      value: 9229.779
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.y
-      value: 17613.139
+      value: 9229.779
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.z
-      value: 17613.139
+      value: 9229.779
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.x
-      value: 155.90033
+      value: 392.93234
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.y
-      value: 269.20312
+      value: 108.08272
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.z
-      value: 23.973932
+      value: -65.93078
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
@@ -768,7 +768,7 @@ Transform:
   m_GameObject: {fileID: 322285744}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 155.46071, y: 0, z: 24.139421}
+  m_LocalPosition: {x: 147.76854, y: 0, z: 27.046232}
   m_LocalScale: {x: 500, y: 100, z: 500}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1701,7 +1701,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   totalDuration: 5.0699997
-  currentTime: 3.3999999
+  currentTime: 4.41
   playbackSpeed: 1
   playOnEnable: 1
   loop: 1
@@ -3165,11 +3165,11 @@ MonoBehaviour:
     stage2OverrideEnabled: 1
     stage2SyncWithCameraCut: 1
     stage2SwitchTime: 3.05
-    stage2ElevationDeg: 90
-    stage2LiftDegrees: 5.5
-    stage2AngularRadiusDeg: 50.19
+    stage2ElevationDeg: 26.4
+    stage2LiftDegrees: 54.9
+    stage2AngularRadiusDeg: 33.6
     stage2YawOffsetDeg: 0
-    stage2DescentDegrees: 0
+    stage2DescentDegrees: 8
     stage2ScaleGrowth: 0
     stage2PureSolidEntity: 1
     stage2OverrideCloudComposite: 1
@@ -3189,9 +3189,9 @@ MonoBehaviour:
     stage2AlignStormToMeteor: 1
     stage2StormAlignOffsetForward: 0
     stage2UseStormFrontCloudOcclusion: 1
-    stage2FrontCloudStrength: 0.95
+    stage2FrontCloudStrength: 1
     stage2FrontCloudCutoff: 0.08
-    stage2FrontCloudGlowWrap: 0.28
+    stage2FrontCloudGlowWrap: 1.5
     stage1SkipNormalClouds: 1
     stage2SeamlessCloudMerge: 1
     stage2EdgeErosionStrength: 1
@@ -4387,7 +4387,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1797391186}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.37655535, y: 0.6205356, z: 0.5314888, w: 0.4366479}
+  m_LocalRotation: {x: -0.3765553, y: 0.6205356, z: 0.5314888, w: 0.43664786}
   m_LocalPosition: {x: 170.72827, y: 18.794495, z: 18.389477}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0

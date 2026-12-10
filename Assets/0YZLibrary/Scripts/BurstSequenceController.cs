@@ -647,7 +647,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         [Tooltip("巨型陨石球心的世界天空仰角（度；越低越往下压，>90° 往头顶略后方退从而把底弧再往上抬起且不缩小宏大弧面）")]
         [Range(20f, 125f)] public float stage2ElevationDeg = 90f;
         [Tooltip("切场后巨型陨石额外上移微调（度；正值把底弧再往画面上方抬一点点，默认 +5.5°）")]
-        [Range(-25f, 35f)] public float stage2LiftDegrees = 5.5f;
+        [Range(-25f, 60f)] public float stage2LiftDegrees = 5.5f;
         [Tooltip("巨型陨石视觉半张角（度；越大越遮天蔽日、底部圆弧越宽广平缓，推荐 44°~54°）")]
         [Range(12f, 64f)] public float stage2AngularRadiusDeg = 46f;
         [Tooltip("相对切场视野中心的水平左右偏角（度）")]
