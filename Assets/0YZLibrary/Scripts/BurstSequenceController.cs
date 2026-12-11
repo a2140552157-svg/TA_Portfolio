@@ -1219,6 +1219,8 @@ public sealed class BurstSequenceController : MonoBehaviour
         public ParticleSystem[] particles;
         public ParticleSystem rainSmoke;
         public ParticleSystem.Particle[] rainPreviewParticles;
+        public bool rainLanded, rainBowShockActive, rainFragmentsActive;
+        public float rainSmokeDistanceRate;
         public bool particlesRefreshedAfterEnable;
         public MeteorBowShock bowShock;
         public MeteorSecondaryFragments fragments;
@@ -3164,6 +3166,14 @@ public sealed class BurstSequenceController : MonoBehaviour
                 float landingPhase = (landingOrder + Mathf.Lerp(0.16f,0.84f,SwarmHash01(seed,index,7))) / (count * 3);
                 slot.rainImpactTime = start + duration * Mathf.Lerp(0.38f,0.95f,landingPhase);
                 slot.rainInitialSpeed = Mathf.Lerp(0.18f,0.54f,SwarmHash01(seed,index,8));
+                if (slot.rainSmoke != null)
+                {
+                    var em = slot.rainSmoke.emission;
+                    float flight = slot.rainImpactTime - slot.rainStartTime;
+                    float distance = Vector3.Distance(slot.rainFrom,slot.rainTo);
+                    float distanceBudget = Mathf.Max(slot.rainSmoke.main.maxParticles - em.rateOverTimeMultiplier * flight,1f);
+                    em.rateOverDistanceMultiplier = Mathf.Min(slot.rainSmokeDistanceRate,distanceBudget / Mathf.Max(distance,1f)); // 把有限粒子分到完整轨迹，给老粒子留出变灰的时间。
+                }
             }
         }
         stage2RainPrepared = true;
@@ -3176,58 +3186,20 @@ public sealed class BurstSequenceController : MonoBehaviour
         {
             slot.bowShock.enableLod = true;
             slot.bowShock.forceLodPreview = layer;
-            if (layer == 2)
-            {
-                slot.bowShock.respondToFallSpeed = false;
-                slot.bowShock.shellLength = Mathf.Max(slot.bowShock.shellLength,16f);
-                slot.bowShock.outerRadius *= 0.72f; // 远景以细长火线为主，缩小透明覆盖面积。
-            }
+            slot.rainBowShockActive = slot.bowShock.gameObject.activeSelf;
         }
-        if (slot.fragments != null)
-        {
-            slot.fragments.enabled = layer == 0 && slot.fragments.enabled;
-            slot.fragments.fireballCount = Mathf.Min(slot.fragments.fireballCount,8);
-            slot.fragments.debrisCount = Mathf.Min(slot.fragments.debrisCount,18);
-        }
+        if (slot.fragments != null) slot.rainFragmentsActive = slot.fragments.gameObject.activeSelf;
 
-        float lifetime = layer == 0 ? 1.10f : layer == 1 ? 0.85f : 0.64f;
-        int particleCap = layer == 0 ? 24 : layer == 1 ? 14 : 8;
         foreach (ParticleSystem ps in slot.particles)
         {
             if (ps == null) continue;
-            if (ps == slot.rainSmoke)
-            {
-                ConfigureRainSmoke(ps,layer);
-                continue;
-            }
             var main = ps.main;
             main.prewarm = false;
-            main.maxParticles = Mathf.Min(main.maxParticles,particleCap);
-            ParticleSystem.MinMaxCurve authoredLifetime = main.startLifetime;
-            if (authoredLifetime.mode == ParticleSystemCurveMode.TwoConstants)
-                main.startLifetime = new ParticleSystem.MinMaxCurve(Mathf.Min(authoredLifetime.constantMin,lifetime),Mathf.Min(authoredLifetime.constantMax,lifetime));
-            else main.startLifetimeMultiplier = Mathf.Min(main.startLifetimeMultiplier,lifetime);
-            var emission = ps.emission;
-            emission.rateOverTimeMultiplier = Mathf.Min(emission.rateOverTimeMultiplier,particleCap * 0.65f);
-            emission.rateOverDistanceMultiplier = Mathf.Min(emission.rateOverDistanceMultiplier,layer == 0 ? 0.48f : layer == 1 ? 0.25f : 0.13f);
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            int cap = ps == slot.rainSmoke ? (layer == 0 ? 192 : layer == 1 ? 100 : 52) : (layer == 0 ? 24 : layer == 1 ? 14 : 8);
+            main.maxParticles = Mathf.Min(main.maxParticles,cap);
+            if (ps == slot.rainSmoke) slot.rainSmokeDistanceRate = ps.emission.rateOverDistanceMultiplier;
         }
-    }
-
-    private static void ConfigureRainSmoke(ParticleSystem smoke,int layer)
-    {
-        var main = smoke.main;
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.emitterVelocityMode = ParticleSystemEmitterVelocityMode.Transform;
-        main.prewarm = false;
-        main.maxParticles = layer == 0 ? 48 : layer == 1 ? 32 : 22;
-        main.ringBufferMode = ParticleSystemRingBufferMode.PauseUntilReplaced; // 满额时用新烟替换旧烟，发射点附近持续补齐。
-        float lifetime = layer == 0 ? 1.55f : layer == 1 ? 1.28f : 1.06f;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(lifetime * 0.82f,lifetime);
-
-        var emission = smoke.emission;
-        emission.enabled = true;
-        emission.rateOverTime = layer == 0 ? 5f : 0f;
-        emission.rateOverDistance = layer == 0 ? 1.10f : layer == 1 ? 0.82f : 0.57f; // 只给指定烟尾设置独立的空间发射密度。
     }
 
     private static void PreviewStage2RainSmoke(SwarmSlot slot,float u,float progress)
@@ -3275,7 +3247,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         for (int i = firstSlot; i < firstSlot + count * 3; i++)
         {
             SwarmSlot slot = swarmSlots[i];
-            if (timeSec < slot.rainStartTime || timeSec > slot.rainImpactTime + 0.06f)
+            if (timeSec < slot.rainStartTime || timeSec > slot.rainImpactTime + 1f)
             {
                 if (slot.root.gameObject.activeSelf) slot.root.gameObject.SetActive(false);
                 slot.wasVisibleInPlay = false;
@@ -3287,6 +3259,14 @@ public sealed class BurstSequenceController : MonoBehaviour
             float u = Mathf.Clamp01(age / Mathf.Max(slot.rainImpactTime - slot.rainStartTime,0.05f));
             float progress = u * Mathf.Lerp(slot.rainInitialSpeed,1f,u); // 前段慢、后段加速，接地时才走完整条轨迹。
             slot.root.position = Vector3.LerpUnclamped(slot.rainFrom,slot.rainTo,progress);
+            bool landed = timeSec > slot.rainImpactTime + 0.06f;
+            bool landingChanged = landed != slot.rainLanded;
+            if (landingChanged)
+            {
+                if (slot.bowShock != null && slot.rainBowShockActive) slot.bowShock.gameObject.SetActive(!landed);
+                if (slot.fragments != null && slot.rainFragmentsActive) slot.fragments.gameObject.SetActive(!landed);
+                slot.rainLanded = landed;
+            }
             bool activated = !slot.root.gameObject.activeSelf;
             if (activated) slot.root.gameObject.SetActive(true);
             if (!slot.particlesRefreshedAfterEnable)
@@ -3294,8 +3274,19 @@ public sealed class BurstSequenceController : MonoBehaviour
                 slot.particles = slot.root.GetComponentsInChildren<ParticleSystem>(includeInactive:false);
                 slot.particlesRefreshedAfterEnable = true;
             }
-            bool restart = activated || !slot.wasVisibleInPlay || age + 0.05f < slot.lastAgeInPlay;
-            bool preview = !playing && meteorSwarm.simulateParticlesInEditMode && (activated || Mathf.Abs(age - slot.lastAgeInPlay) >= 0.05f);
+            bool restart = activated || !slot.wasVisibleInPlay || age + 0.05f < slot.lastAgeInPlay || landingChanged;
+            if (landed && playing)
+            {
+                if (landingChanged || activated)
+                {
+                    foreach (ParticleSystem ps in slot.particles)
+                        if (ps != null && ps.gameObject.activeInHierarchy) ps.Stop(false,ParticleSystemStopBehavior.StopEmitting);
+                }
+                slot.wasVisibleInPlay = true;
+                slot.lastAgeInPlay = age;
+                continue;
+            }
+            bool preview = !playing && meteorSwarm.simulateParticlesInEditMode && (restart || Mathf.Abs(age - slot.lastAgeInPlay) >= 0.05f);
             if ((playing && restart) || preview)
             {
                 foreach (ParticleSystem ps in slot.particles)
@@ -3308,12 +3299,12 @@ public sealed class BurstSequenceController : MonoBehaviour
                     }
                     else if (ps != slot.rainSmoke) ps.Simulate(Mathf.Min(age,0.45f),withChildren:false,restart:true,fixedTimeStep:false);
                 }
-                if (preview) PreviewStage2RainSmoke(slot,u,progress);
+                if (preview) PreviewStage2RainSmoke(slot,age / Mathf.Max(slot.rainImpactTime - slot.rainStartTime,0.05f),progress);
                 slot.lastAgeInPlay = age;
             }
             else if (playing) slot.lastAgeInPlay = age;
             slot.wasVisibleInPlay = true;
-            AccumulateLodStat(ref stats,slot.bowShock);
+            if (!landed) AccumulateLodStat(ref stats,slot.bowShock);
         }
     }
 
