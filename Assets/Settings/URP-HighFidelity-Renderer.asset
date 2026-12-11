@@ -283,14 +283,14 @@ MonoBehaviour:
     eyeRadiusRatio: 0.42
     funnelDroop: 2808
     anvilStrength: 1.5
-    bottomRaggedness: 0.09
+    bottomRaggedness: 1
     spiralArmContrast: 1
-    innerSpiralGapWidth: 0.707
-    outerSpiralGapWidth: 1
-    spiralIrregularity: 0.824
-    cloudBreakup: 0.747
+    innerSpiralGapWidth: 1
+    outerSpiralGapWidth: 0.77
+    spiralIrregularity: 1
+    cloudBreakup: 1
     outerCloudAmount: 2
-    outerSkirtAmount: 0.876
+    outerSkirtAmount: 1.001
     outerSkirtSpread: 1.5
     surroundingCloudRotation: 0.18
     surroundingCloudRadius: 2.35

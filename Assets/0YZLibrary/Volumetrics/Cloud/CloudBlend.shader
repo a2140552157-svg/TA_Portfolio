@@ -269,7 +269,7 @@ HLSLPROGRAM
             return saturate((distanceToCenter-innerRadius)*invCloudThickness);
         }
 
-            float4 CalculateCloudColor(float4 cloudData,float3 cloudPositionWS,Varyings i,out float normalizedHeight,out float stormUnderside,out float stormRadialOuter,out float farVioletWeight,out float4 normalDepthInfo)
+            float4 CalculateCloudColor(float4 cloudData,float3 cloudPositionWS,Varyings i,out float normalizedHeight,out float stormUnderside,out float stormRadialOuter,out float farVioletWeight,out float stage1OuterPurpleBand,out float4 normalDepthInfo)
         {
             float3 sunColor=i.frameColorA.rgb;
             float twilightFactor=i.frameColorA.a;
@@ -289,6 +289,7 @@ HLSLPROGRAM
             stormRadialOuter=0.0;
             float outerNormalMask=1.0;
             farVioletWeight=0.0;
+            stage1OuterPurpleBand=0.0;
             normalDepthInfo=float4(0.0,0.0,0.0,1.0);
             #if defined(SUPERSTORM_ENABLED)
             // Slide 80~81：复用顶点预计算的倒数与主色带，严格满足 vs_4_0 寄存器预算
@@ -377,11 +378,15 @@ HLSLPROGRAM
                 float3 violetRidge = lerp(outerRidgeTint * 0.95 + glowDirHue * (0.24 * breachCalm), outerRidgeTint * 0.68 + glowDirHue * (0.14 * breachCalm), outerDeepen);
                 float3 bounceCrest = glowDirHue * (ridgeShape * ridgeShape) * lerp(0.32, 0.18, outerDeepen) * (0.55 + 0.35 * stormRidgeCtrl) * breachCalm;
                 float3 darkStormStyled = deepNightViolet + violetRidge * ridgeRelief * lerp(1.05, 0.78, outerDeepen) + bounceCrest;
+                stage1OuterPurpleBand = smoothstep(0.70,0.95,stormRNorm) * breachFactorBody * stormColorMask * saturate((2.4 - cloudData.b) * 0.7);
+                float3 coolStormStyled = float3(0.0232,0.0130,0.0648) + float3(0.104,0.054,0.264) * ridgeRelief + bounceCrest * 0.25;
+                darkStormStyled = lerp(darkStormStyled,coolStormStyled,stage1OuterPurpleBand);
 
-                // 最外薄雾云丝柔和透紫，外缘裙带收敛提亮避免薄云丝泛白（破云期关闭强制提亮）
+                // 破云期只在冷紫外环恢复薄云丝染色，亮洞壁沿用原来的暖色。
                 float stormThinEdge = 1.0 - smoothstep(0.10, 0.76, cloudAlpha);
                 float stormSkirtFade = 1.0 - smoothstep(stormOuterR * 0.62, stormOuterR * 0.98, stormRNorm) * 0.65;
                 darkStormStyled = lerp(darkStormStyled, _SuperstormOuterTint.rgb * 0.62 + glowDirHue * 0.10, stormThinEdge * i.stormAmbAndThin.a * stormSkirtFade);
+                darkStormStyled = lerp(darkStormStyled,float3(0.164,0.055,0.225),stormThinEdge * stormSkirtFade * stage1OuterPurpleBand * 0.55);
                 stormStyledColor = darkStormStyled;
                 appliedStormWeight = stormBodyWeight;
                 cloudColor = lerp(baseCloudColor, darkStormStyled, stormBodyWeight);
@@ -575,9 +580,9 @@ HLSLPROGRAM
             float normalizedHeight;
             float stormUnderside;
             float stormRadialOuter;
-            float farVioletWeight;
+            float farVioletWeight, stage1OuterPurpleBand;
             float4 normalDepthInfo; // x: normalDist01, y: normalAtmoCoverage, z: farSoftness, w: 风暴叠光保留比例
-            float4 cloudColor=CalculateCloudColor(cloudData,cloudPositionWS,i,normalizedHeight,stormUnderside,stormRadialOuter,farVioletWeight,normalDepthInfo);
+            float4 cloudColor=CalculateCloudColor(cloudData,cloudPositionWS,i,normalizedHeight,stormUnderside,stormRadialOuter,farVioletWeight,stage1OuterPurpleBand,normalDepthInfo);
 
             // 用主方向光三维锥角平滑覆盖整个太阳盘 + 抗锯齿边界 + 日晕（复用顶点预计算的归一化太阳方向与 cleanSky）
             float3 sceneDiffuse = sceneColor.rgb;
@@ -689,11 +694,13 @@ HLSLPROGRAM
                    + smoothstep(1.55, 3.60, glowVal) * breachFactor * smoothstep(0.08, 0.42, cloudAlpha) * 0.45)
                    * saturate(topRimCtrl));
                 glowHue = lerp(glowHue, _SuperstormBreachTopRimColor.rgb, topYellowCrest);
-                float violetGlow = max(1.0 - normalDepthInfo.w, farVioletWeight * 0.55);
+                float protectedGlow = max(coreFactor,topYellowCrest);
+                float stage1GlowCut = stage1OuterPurpleBand * (1.0 - protectedGlow) * lerp(0.50,0.62,smoothstep(0.22,0.80,cloudAlpha));
+                float violetGlow = max(max(1.0 - normalDepthInfo.w,farVioletWeight * 0.55),stage1GlowCut);
                 [branch]
                 if (violetGlow > 0.001)
                 {
-                    float magentaWeight = 0.44 * violetGlow * (1.0 - max(coreFactor, topYellowCrest));
+                    float magentaWeight = 0.44 * violetGlow * (1.0 - protectedGlow);
                     float glowLuma = dot(glowHue, float3(0.299, 0.587, 0.114));
                     glowHue = lerp(glowHue, glowLuma * float3(1.70, 0.49, 1.80), magentaWeight); // 中弱火光偏洋红，核心与金色卷边保留原色。
                 }
@@ -705,7 +712,7 @@ HLSLPROGRAM
                 float breachHoleEnergy = (glowVal / (1.0 + glowVal * 0.95)) * 0.44;
                 float breachEnergy = lerp(breachWallEnergy, breachHoleEnergy, openHoleMask);
                 float finalGlowEnergy = lerp(normalEnergy, breachEnergy, breachFactor);
-                stormGlow = glowHue * (finalGlowEnergy * normalDepthInfo.w) * glowAtmoFade;
+                stormGlow = glowHue * (finalGlowEnergy * normalDepthInfo.w) * glowAtmoFade * (1.0 - stage1GlowCut);
             }
             #endif
             if (isSkyMeteor)
