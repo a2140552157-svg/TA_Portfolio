@@ -2511,7 +2511,7 @@ internal sealed class BurstTimelineGUI
 
             EditorGUILayout.HelpBox(
                 $"实时统一距离 LOD（含顶中 YHSmoke）：当前活跃 {lodStats.totalActive} 颗  |  LOD0(近景满血): {lodStats.lod0Count}  |  LOD1(中景): {lodStats.lod1Count}  |  LOD2(远景): {lodStats.lod2Count}  |  超远剔除: {lodStats.culledCount}\n"
-                + "所有实例一视同仁，严格按到相机的真实 3D 距离同步切换激波罩网格池、浓烟发射率与次生碎片 LOD，对象池带 HideAndDontSave 绝不污染场景。",
+                + "第一镜按相机距离切换 LOD。第二镜按近、中、远分配 LOD0、LOD1、LOD2，只有近景生成次生碎片。",
                 MessageType.Info);
 
             EditorGUI.BeginChangeCheck();
@@ -2542,6 +2542,15 @@ internal sealed class BurstTimelineGUI
             EditorGUILayout.Space(2);
             EditorGUILayout.LabelField("群落规模与错峰节奏", EditorStyles.miniBoldLabel);
             int newCount = EditorGUILayout.IntSlider("伴随流星数量 (颗)", ms.meteorCount, 1, 24);
+            bool newRainAfterCut = EditorGUILayout.Toggle("第二镜分层陨石雨", ms.rainAfterCut);
+            int newRainCount = ms.rainCountPerLayer;
+            Transform newRainGround = ms.rainGround, newRainSmokeSource = ms.rainSmokeSource;
+            if (newRainAfterCut)
+            {
+                newRainCount = EditorGUILayout.IntSlider("近中远每层数量", ms.rainCountPerLayer, 1, 12);
+                newRainGround = (Transform)EditorGUILayout.ObjectField("第二镜落地平面", ms.rainGround, typeof(Transform), true);
+                newRainSmokeSource = (Transform)EditorGUILayout.ObjectField("第二镜粒子子物体", ms.rainSmokeSource, typeof(Transform), true);
+            }
             int newSeed = EditorGUILayout.IntField("分布随机种子", ms.randomSeed);
             float newStagger = EditorGUILayout.Slider("错峰入场分散度", ms.staggerSpread, 0f, 0.75f);
             float newOverallScale = EditorGUILayout.Slider("群落整体大小倍率", ms.overallScale, 0.1f, 6f);
@@ -2568,6 +2577,11 @@ internal sealed class BurstTimelineGUI
                 ms.previewInEditMode = newEditPreview;
                 ms.simulateParticlesInEditMode = newSimParticles;
                 ms.meteorCount = newCount;
+                ms.rainAfterCut = newRainAfterCut;
+                if (ms.rainGround != newRainGround || ms.rainSmokeSource != newRainSmokeSource) ctrl.RebuildMeteorSwarmPool();
+                ms.rainCountPerLayer = newRainCount;
+                ms.rainGround = newRainGround;
+                ms.rainSmokeSource = newRainSmokeSource;
                 ms.randomSeed = newSeed;
                 ms.staggerSpread = newStagger;
                 ms.overallScale = newOverallScale;
