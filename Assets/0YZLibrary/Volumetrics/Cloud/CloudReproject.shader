@@ -33,6 +33,8 @@ Shader "Hidden/CloudReproject"
             float _FirstFrame;//1:首帧无历史可混合，直接输出空间降噪结果
             float4 _SubpixelParams;//xy:当前帧2×2子像素偏移(0/1) zw:历史缓冲完整宽高
             float4 _SuperstormParams0;//xy:风暴中心XZ(已扣WorldOffset) z:风暴半径 w:风暴混合系数
+            float4 _SuperstormParams2;//x:旋涡累计相位 y:上升对流速度
+            float4 _SuperstormOuterSkirt;//w:涡眼动态破洞强度(0..1)
             float4 _SuperstormRingSpeedsA;//xyzw:0~3环角速度倍率
             float4 _SuperstormRingSpeedsB;//x:4环角速度 y:5环角速度 z:启用旋涡运动矢量(1/0) w:帧步进deltaSwirlTime
             float4 _SuperstormFlow; // x 累计向心距离，y 本帧向心距离，z 云带差速强度
@@ -123,6 +125,12 @@ Shader "Hidden/CloudReproject"
                             float2 prevWorldXZ = _SuperstormParams0.xy + prevRelXZ + _WorldOffset.xz;
                             float stormMask = max(GetSuperstormBodyFlowWeight(rNorm,stormBlend),pow(saturate(1.0 - rNorm),0.1) * stormBlend);
                             prevPositionWS.xz = lerp(positionWS.xz, prevWorldXZ, stormMask);
+
+                            // 同步补偿破云洞壁的竖向上涌位移，避免高速上涌时被 TAA 糊平
+                            float ringCoord = GetSuperstormRingCoord(rNorm);
+                            float breachUpBoost = lerp(1.0, lerp(3.5, 1.0, saturate(ringCoord * 0.35)), saturate(_SuperstormOuterSkirt.w));
+                            float deltaUp = _SuperstormRingSpeedsB.w * _SuperstormParams2.y * lerp(1.0, 0.25, saturate(ringCoord * 0.2)) * breachUpBoost;
+                            prevPositionWS.y -= deltaUp * stormMask;
                         }
                     }
                     if (_SuperstormRingSpeedsB.z > 0.5 && _SuperstormOuterFlow.w > 0.5 && abs(_SuperstormOuterFlow.y) > 0.0000001 && rNorm > 1.25 && rNorm < _SuperstormOuterFlow.z)
