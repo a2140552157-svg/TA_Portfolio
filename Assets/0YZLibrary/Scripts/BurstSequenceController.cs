@@ -3186,6 +3186,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         {
             slot.bowShock.enableLod = true;
             slot.bowShock.forceLodPreview = layer;
+            slot.bowShock.outerRadius = 4f;
             slot.rainBowShockActive = slot.bowShock.gameObject.activeSelf;
         }
         if (slot.fragments != null) slot.rainFragmentsActive = slot.fragments.gameObject.activeSelf;
