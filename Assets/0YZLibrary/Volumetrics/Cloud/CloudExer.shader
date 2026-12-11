@@ -552,7 +552,7 @@ float LightMarchOpticalDepth(
                 float nearestDistance = clamp(dot(stormOffsetXZ,rayXZ) / max(dot(rayXZ,rayXZ),0.000001),startDistance,endDistance);
                 float nearestRadius = length(stormOffsetXZ - rayXZ * nearestDistance) / max(_SuperstormParams0.z,1.0);
                 float stormRayWeight = 1.0 - smoothstep(0.80, stormMaxRNorm, nearestRadius);
-                float adaptiveSteps = clamp(segmentLength * invTargetStepLen,(float)primarySteps,max((float)primarySteps,72.0));
+                float adaptiveSteps = clamp(segmentLength * invTargetStepLen,(float)primarySteps,max((float)primarySteps,48.0));
                 primarySteps = (int)ceil(lerp((float)primarySteps,adaptiveSteps,stormRayWeight)); // 斜穿风暴的长射线适度加密并限制上限，减少 GPU 线程束尾延迟
                 #endif
                 float stepLength = segmentLength / primarySteps;

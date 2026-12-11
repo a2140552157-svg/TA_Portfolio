@@ -1702,7 +1702,7 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             superstormFlow.z = Mathf.Clamp01(superstorm.bandDifferential);
             float surroundingRotation = Mathf.Clamp01(superstorm.surroundingCloudRotation);
             superstormOuterFlow.y = superstormDeltaSwirlTime * superstorm.outerRingSpeeds.y * surroundingRotation;
-            superstormOuterFlow.x = Mathf.Repeat(superstormOuterFlow.x + superstormOuterFlow.y,2f * Mathf.PI);
+            superstormOuterFlow.x += superstormOuterFlow.y; // 加权前保留连续转角，避免转满一周时混合带跳变。
             superstormOuterFlow.z = Mathf.Clamp(superstorm.surroundingCloudRadius,1.6f,3.2f);
             superstormOuterFlow.w = surroundingRotation > 0f ? 1f : 0f;
 

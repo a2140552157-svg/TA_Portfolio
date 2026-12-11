@@ -1075,9 +1075,7 @@ float SampleCloudDensityPrecomp(
     float stormDensity = 0.0;
     float stencilWeight = 0.0;
     float edgeMerge = 0.0;
-    float2 normalOffsetA = 0.0;
-    float2 normalOffsetB = 0.0;
-    float normalBlendWeight = 0.0;
+    float2 normalOffsetXZ = 0.0;
     bool needNormal = true;
     float eyeBreach = saturate(_SuperstormOuterSkirt.w);
     float seamlessMain = saturate(_SuperstormSeamlessParams.x);
@@ -1192,46 +1190,26 @@ float SampleCloudDensityPrecomp(
             }
             else
             {
-                // 风暴内普通云按外环平滑公转（合并两次同角旋转为单次旋转，100% 线性等价）
                 float normalAngle = _SuperstormParams2.x * _SuperstormRingSpeedsB.y;
                 float bodyWeight = GetSuperstormBodyFlowWeight(rNorm,stormBlend);
-                bool hasNormalFlow = (abs(normalAngle) > 0.00001);
-                normalOffsetA = edgeCloudOffsetXZ;
-                normalOffsetB = edgeCloudOffsetXZ;
-                if (hasNormalFlow && bodyWeight > 0.001)
+                normalOffsetXZ = edgeCloudOffsetXZ;
+                if (abs(normalAngle) > 0.00001 && bodyWeight > 0.001)
                 {
-                    float2 flowOffsetXZ = SuperstormRotate2D(relXZ + edgeCloudOffsetXZ, normalAngle) - relXZ;
-                    if (bodyWeight >= 0.999)
-                    {
-                        normalOffsetA = flowOffsetXZ;
-                    }
-                    else
-                    {
-                        normalOffsetB = flowOffsetXZ;
-                        normalBlendWeight = bodyWeight;
-                    }
+                    float weightedAngle = normalAngle * (bodyWeight >= 0.999 ? 1.0 : bodyWeight);
+                    normalOffsetXZ = SuperstormRotate2D(relXZ + edgeCloudOffsetXZ,weightedAngle) - relXZ; // 以加权坐标近似原来的双密度混合。
                 }
             }
         }
     }
     else
     {
-        // 风暴外围联动普通云复用下方唯一一次 SampleNormalCloudDensity 调用，将内联副本从 3 份压成 1 份
         if (_SuperstormOuterFlow.w > 0.5 && rNorm < _SuperstormOuterFlow.z && abs(_SuperstormOuterFlow.x) > 0.00001)
         {
             float flowWeight = GetSuperstormSurroundingFlowWeight(rNorm,_SuperstormOuterFlow.z,stormBlend);
             if (flowWeight > 0.001)
             {
-                float2 rotOffsetXZ = SuperstormRotate2D(relXZ,_SuperstormOuterFlow.x) - relXZ;
-                if (flowWeight >= 0.999)
-                {
-                    normalOffsetA = rotOffsetXZ;
-                }
-                else
-                {
-                    normalOffsetB = rotOffsetXZ;
-                    normalBlendWeight = flowWeight;
-                }
+                float weightedAngle = _SuperstormOuterFlow.x * (flowWeight >= 0.999 ? 1.0 : flowWeight);
+                normalOffsetXZ = SuperstormRotate2D(relXZ,weightedAngle) - relXZ;
             }
         }
     }
@@ -1258,17 +1236,11 @@ float SampleCloudDensityPrecomp(
     float normalDensity = 0.0;
     [branch] if (needNormal)
     {
-        int normalCount = normalBlendWeight > 0.001 ? 2 : 1;
-        [loop] for (int normalPass = 0; normalPass < normalCount; normalPass++)
-        {
-            float2 normalOffsetXZ = normalPass == 0 ? normalOffsetA : normalOffsetB;
-            bool hasOffset = (normalOffsetXZ.x != 0.0 || normalOffsetXZ.y != 0.0);
-            float3 normalPositionWS = positionWS + float3(normalOffsetXZ.x,0.0,normalOffsetXZ.y);
-            float normalDist = hasOffset ? length(normalPositionWS - sphereCenter) : centerDist;
-            float normalCamDist = hasOffset ? -1.0 : cameraDistance;
-            float sampleDensity = SampleNormalCloudDensityPrecomp(normalPositionWS,normalDist,innerRadius,outerRadius,invCloudThickness,normalWindDir2D,normalCamDist,mipOffset,lodMip,useDetailNoise,detailMipBias);
-            normalDensity = normalPass == 0 ? sampleDensity : lerp(normalDensity,sampleDensity,normalBlendWeight);
-        }
+        bool hasOffset = (normalOffsetXZ.x != 0.0 || normalOffsetXZ.y != 0.0);
+        float3 normalPositionWS = positionWS + float3(normalOffsetXZ.x,0.0,normalOffsetXZ.y);
+        float normalDist = hasOffset ? length(normalPositionWS - sphereCenter) : centerDist;
+        float normalCamDist = hasOffset ? -1.0 : cameraDistance;
+        normalDensity = SampleNormalCloudDensityPrecomp(normalPositionWS,normalDist,innerRadius,outerRadius,invCloudThickness,normalWindDir2D,normalCamDist,mipOffset,lodMip,useDetailNoise,detailMipBias);
     }
 
     if (!inStorm) return normalDensity;
