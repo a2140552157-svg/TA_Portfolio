@@ -1228,6 +1228,13 @@ public sealed class BurstSequenceController : MonoBehaviour
         public Vector3 rainFrom, rainTo;
     }
 
+    private const int RainTrailSegments = 8, MaxRainTrails = 36;
+    private readonly List<Vector3> rainTrailVertices = new List<Vector3>(MaxRainTrails * (RainTrailSegments + 1) * 2);
+    private readonly List<Vector2> rainTrailUVs = new List<Vector2>(MaxRainTrails * (RainTrailSegments + 1) * 2);
+    private readonly List<Color32> rainTrailColors = new List<Color32>(MaxRainTrails * (RainTrailSegments + 1) * 2);
+    private readonly List<int> rainTrailIndices = new List<int>(MaxRainTrails * RainTrailSegments * 6);
+    private Mesh rainTrailMesh;
+    private MeshRenderer rainTrailRenderer;
     private GameObject swarmPoolRoot;
     private bool stage2RainPrepared;
     private int rainPoolFirstSlot, rainPoolCount, preparedRainSeed;
@@ -2927,6 +2934,14 @@ public sealed class BurstSequenceController : MonoBehaviour
             }
         }
         swarmSlots.Clear();
+        if (rainTrailRenderer != null) rainTrailRenderer.enabled = false;
+        rainTrailRenderer = null;
+        if (rainTrailMesh != null)
+        {
+            if (Application.isPlaying) Destroy(rainTrailMesh);
+            else DestroyImmediate(rainTrailMesh);
+            rainTrailMesh = null;
+        }
 
         if (swarmPoolRoot != null)
         {
@@ -2943,6 +2958,7 @@ public sealed class BurstSequenceController : MonoBehaviour
     private void HideAllSwarmSlots()
     {
         stage2RainPrepared = false;
+        if (rainTrailRenderer != null) rainTrailRenderer.enabled = false;
         for (int i = 0; i < swarmSlots.Count; i++)
         {
             SwarmSlot slot = swarmSlots[i];
@@ -3176,6 +3192,11 @@ public sealed class BurstSequenceController : MonoBehaviour
         {
             slot.bowShock.enableLod = true;
             slot.bowShock.forceLodPreview = layer;
+            if (layer < 2)
+            {
+                slot.bowShock.outerRadius *= layer == 0 ? 0.72f : 0.82f;
+                slot.bowShock.shellLength *= layer == 0 ? 0.76f : 0.86f;
+            }
             if (layer == 2)
             {
                 slot.bowShock.respondToFallSpeed = false;
@@ -3221,8 +3242,17 @@ public sealed class BurstSequenceController : MonoBehaviour
         main.prewarm = false;
         main.maxParticles = layer == 0 ? 48 : layer == 1 ? 32 : 22;
         main.ringBufferMode = ParticleSystemRingBufferMode.PauseUntilReplaced; // 满额时用新烟替换旧烟，发射点附近持续补齐。
-        float lifetime = layer == 0 ? 1.55f : layer == 1 ? 1.28f : 1.06f;
+        float lifetime = layer == 0 ? 1.80f : layer == 1 ? 1.48f : 1.22f;
         main.startLifetime = new ParticleSystem.MinMaxCurve(lifetime * 0.82f,lifetime);
+        main.startSizeMultiplier *= layer == 0 ? 1.60f : 1.45f;
+        ParticleSystemRenderer renderer = smoke.GetComponent<ParticleSystemRenderer>();
+        if (renderer != null && renderer.sharedMaterial != null && renderer.sharedMaterial.HasProperty("_Emission_Color"))
+        {
+            MaterialPropertyBlock props = new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(props);
+            props.SetVector("_Emission_Color",renderer.sharedMaterial.GetVector("_Emission_Color") * 0.22f); // 明火集中在头部，原烟粒负责拖尾纹理。
+            renderer.SetPropertyBlock(props);
+        }
 
         var emission = smoke.emission;
         emission.enabled = true;
@@ -3317,6 +3347,100 @@ public sealed class BurstSequenceController : MonoBehaviour
         }
     }
 
+    //--------------------第二镜落地余烟--------------------
+    private void RenderStage2RainTrails(float timeSec,int firstSlot,int count)
+    {
+        Camera camera = cameraCutPullback.targetCamera != null && cameraCutPullback.targetCamera.cameraType == CameraType.Game
+            ? cameraCutPullback.targetCamera : ResolveRecoilCamera();
+        if (camera == null) return;
+
+        if (rainTrailRenderer == null)
+        {
+            Material trailMaterial = swarmSlots[firstSlot].fragments?.trailMaterial;
+            if (trailMaterial == null) return;
+            GameObject trailObject = new GameObject("YHSmoke Rain Trails",typeof(MeshFilter),typeof(MeshRenderer));
+            trailObject.transform.SetParent(swarmPoolRoot.transform,false);
+            trailObject.layer = swarmPoolTemplateRef.gameObject.layer;
+            SetHideFlagsRecursive(trailObject,HideFlags.HideAndDontSave);
+            rainTrailMesh = new Mesh { name = "YHSmoke Rain Trails", hideFlags = HideFlags.HideAndDontSave };
+            rainTrailMesh.MarkDynamic();
+            trailObject.GetComponent<MeshFilter>().sharedMesh = rainTrailMesh;
+            rainTrailRenderer = trailObject.GetComponent<MeshRenderer>();
+            rainTrailRenderer.sharedMaterial = trailMaterial;
+            rainTrailRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rainTrailRenderer.receiveShadows = false;
+            MaterialPropertyBlock props = new MaterialPropertyBlock();
+            props.SetVector("_MidEmberColor",new Vector4(0.65f,0.37f,0.25f,1f));
+            props.SetVector("_TailSmokeColor",new Vector4(0.29f,0.28f,0.31f,1f));
+            props.SetVector("_SmokeShadowColor",new Vector4(0.10f,0.095f,0.12f,1f));
+            props.SetFloat("_EdgeSoftness",0.40f);
+            props.SetFloat("_FireLength",0.17f);
+            props.SetFloat("_Opacity",1.08f);
+            rainTrailRenderer.SetPropertyBlock(props);
+        }
+
+        rainTrailVertices.Clear();
+        rainTrailUVs.Clear();
+        rainTrailColors.Clear();
+        rainTrailIndices.Clear();
+        Transform cameraTransform = camera.transform;
+        Vector3 cameraPosition = cameraTransform.position;
+        for (int i = firstSlot + count * 3 - 1; i >= firstSlot; i--)
+        {
+            SwarmSlot slot = swarmSlots[i];
+            if (slot.rainSmoke == null || timeSec <= slot.rainStartTime) continue;
+            int layer = (i - firstSlot) / count;
+            float elapsedAfterImpact = Mathf.Max(0f,timeSec - slot.rainImpactTime);
+            float linger = layer == 0 ? 1.25f : layer == 1 ? 1.10f : 0.95f;
+            if (elapsedAfterImpact >= linger) continue;
+            Vector3 path = slot.rainTo - slot.rainFrom;
+            float pathLength = path.magnitude;
+            if (pathLength < 0.01f) continue;
+            Vector3 fallDirection = path / pathLength;
+            float u = Mathf.InverseLerp(slot.rainStartTime,slot.rainImpactTime,timeSec);
+            float distance = pathLength * u * Mathf.Lerp(slot.rainInitialSpeed,1f,u);
+            float maxLength = layer == 0 ? 86f : layer == 1 ? 112f : 138f;
+            float nearDistance = distance - Mathf.Min(distance,8f) * Mathf.SmoothStep(0f,1f,elapsedAfterImpact / linger);
+            float length = nearDistance - Mathf.Max(0f,distance - maxLength);
+            if (length < 1f) continue;
+            Vector3 emitterOffset = slot.rainSmoke.transform.position - slot.root.position;
+            Vector3 origin = slot.rainFrom + fallDirection * nearDistance + emitterOffset;
+            Vector3 across = Vector3.Cross(fallDirection,cameraPosition - origin).normalized;
+            if (across.sqrMagnitude < 0.5f) across = cameraTransform.right;
+            float width = (layer == 0 ? 2.45f : layer == 1 ? 2.15f : 1.78f) * Mathf.SmoothStep(1f,1.30f,elapsedAfterImpact / linger);
+            float opacity = 1f - Mathf.SmoothStep(0f,1f,elapsedAfterImpact / linger);
+            float warm = 1f - Mathf.SmoothStep(0f,1f,elapsedAfterImpact / 0.17f);
+            int firstVertex = rainTrailVertices.Count;
+            for (int segment = 0; segment <= RainTrailSegments; segment++)
+            {
+                float along = (float)segment / RainTrailSegments;
+                float shaderU = Mathf.Lerp(0.48f * (1f - warm),1f,along); // 落地后余烟从灰色段取样，头部余焰快速熄灭。
+                float halfWidth = width * Mathf.Lerp(0.38f,1.32f,Mathf.SmoothStep(0f,1f,along * 2.2f)) * (1f - 0.50f * along * along);
+                Vector3 center = origin - fallDirection * (along * length);
+                Vector3 side = across * halfWidth;
+                byte alpha = (byte)Mathf.RoundToInt(255f * opacity * Mathf.SmoothStep(0f,1f,along * 6f));
+                rainTrailVertices.Add(center - side);
+                rainTrailVertices.Add(center + side);
+                rainTrailUVs.Add(new Vector2(shaderU,0f));
+                rainTrailUVs.Add(new Vector2(shaderU,1f));
+                rainTrailColors.Add(new Color32(255,255,255,alpha));
+                rainTrailColors.Add(new Color32(255,255,255,alpha));
+                if (segment == RainTrailSegments) continue;
+                int v = firstVertex + segment * 2;
+                rainTrailIndices.Add(v); rainTrailIndices.Add(v + 1); rainTrailIndices.Add(v + 2);
+                rainTrailIndices.Add(v + 2); rainTrailIndices.Add(v + 1); rainTrailIndices.Add(v + 3);
+            }
+        }
+
+        rainTrailRenderer.enabled = rainTrailVertices.Count > 0;
+        if (!rainTrailRenderer.enabled) return;
+        rainTrailMesh.Clear();
+        rainTrailMesh.SetVertices(rainTrailVertices);
+        rainTrailMesh.SetUVs(0,rainTrailUVs);
+        rainTrailMesh.SetColors(rainTrailColors);
+        rainTrailMesh.SetTriangles(rainTrailIndices,0);
+    }
+
     private void EvaluateMeteorSwarm(float timeSec)
     {
         SwarmLodStats stats = default;
@@ -3348,10 +3472,11 @@ public sealed class BurstSequenceController : MonoBehaviour
         }
 
         int count = Mathf.Clamp(meteorSwarm.meteorCount,1,24), rainCount = GetStage2RainCount();
-        if (rainCount > 0 && timeSec >= cameraCutPullback.startTime && timeSec < totalDuration)
+        if (rainCount > 0 && timeSec >= cameraCutPullback.startTime && timeSec <= totalDuration)
         {
             EnsureLayeredSwarmPool(template,count,rainCount);
             EvaluateStage2Rain(timeSec,cameraCutPullback.startTime,totalDuration,count,rainCount,ref stats);
+            if (stage2RainPrepared) RenderStage2RainTrails(timeSec,count,rainCount);
             lastSwarmLodStats = stats;
             return;
         }
