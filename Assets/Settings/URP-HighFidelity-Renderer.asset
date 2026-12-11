@@ -278,17 +278,17 @@ MonoBehaviour:
     coverageOffset: 0.132
     overrideBottomCloudHeight: 1
     stormBottomCloudHeight: 7000
-    minPrimarySteps: 32
+    minPrimarySteps: 64
     maxDownsampling: 3
     eyeRadiusRatio: 0.42
     funnelDroop: 2808
     anvilStrength: 1.5
-    bottomRaggedness: 0.475
+    bottomRaggedness: 0.09
     spiralArmContrast: 1
-    innerSpiralGapWidth: 0.992
-    outerSpiralGapWidth: 0.43
-    spiralIrregularity: 1
-    cloudBreakup: 0.667
+    innerSpiralGapWidth: 0.707
+    outerSpiralGapWidth: 1
+    spiralIrregularity: 0.824
+    cloudBreakup: 0.747
     outerCloudAmount: 2
     outerSkirtAmount: 0.876
     outerSkirtSpread: 1.5

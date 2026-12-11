@@ -475,7 +475,7 @@ float LightMarchOpticalDepth(
         float stepMip = isNearStep ? 0.0 : mipOffset;
         float lightDensity = SampleCloudDensityFastPrecomp(
             lightPositionWS,sphereCenter,innerRadius,outerRadius,invCloudThickness,normalWindDir2D,
-            stormWindDir2D,stormRadius,invStormRadius,stormBlend,stormMaxR,inflowShift,noiseWorldScale,
+            stormWindDir2D,stormRadius,invStormRadius,stormBlend,stormMaxR,inflowShift,noiseWorldScale,isNearStep,
             stepMip,lodMip);
         if (isNearStep)
         {
@@ -774,7 +774,7 @@ float LightMarchOpticalDepth(
                                 if (probeRNorm < stormMaxRNorm)
                                 {
                                     float probeStencil = 0.0;
-                                    probeDensity = SampleSuperstormDensityFastPrecomp(probePositionWS,sphereCenter,innerRadius,outerRadius,invCloudThickness,stormWindDir2D,inflowShift,noiseWorldScale,(nearProbe ? 0.0 : 0.40) + lodMip,probeRelXZ,probeRNorm,stormRadius,stormBlend,probeStencil) * probeStencil;
+                                    probeDensity = SampleSuperstormDensityFastPrecomp(probePositionWS,sphereCenter,innerRadius,outerRadius,invCloudThickness,stormWindDir2D,inflowShift,noiseWorldScale,(nearProbe ? 0.0 : 0.40) + lodMip,probeRelXZ,probeRNorm,stormRadius,stormBlend,true,probeStencil) * probeStencil;
                                 }
                                 if (nearProbe) sideDensity = probeDensity;
                                 farSideDensity = probeDensity; // 单次探测时，用近侧密度估算远侧遮挡。
@@ -814,7 +814,7 @@ float LightMarchOpticalDepth(
                             // 1 步朝向洞心虚拟灯的自遮挡探测：面向洞心的云卷边爆亮金边，背向洞心的云肚自然压出深暗阴影
                             float3 toLightDir = toBreachLight * rsqrt(max(dot(toBreachLight, toBreachLight), 1.0));
                             float coreOccDensity = density * 0.70;
-                            if (frontVisible)
+                            [branch] if (FinalColor.a >= 0.35 && density >= 0.03)
                             {
                                 float3 coreProbePosWS = positionWS + toLightDir * breachProbeDist;
                                 float2 coreProbeRelXZ = coreProbePosWS.xz - stormCenterXZ;
@@ -822,7 +822,7 @@ float LightMarchOpticalDepth(
                                 if (coreProbeRNorm < stormMaxRNorm)
                                 {
                                     float coreProbeStencil = 0.0;
-                                    coreOccDensity = SampleSuperstormDensityFastPrecomp(coreProbePosWS, sphereCenter, innerRadius, outerRadius, invCloudThickness, stormWindDir2D, inflowShift, noiseWorldScale, lodMip + 0.35, coreProbeRelXZ, coreProbeRNorm, stormRadius, stormBlend, coreProbeStencil) * coreProbeStencil;
+                                    coreOccDensity = SampleSuperstormDensityFastPrecomp(coreProbePosWS, sphereCenter, innerRadius, outerRadius, invCloudThickness, stormWindDir2D, inflowShift, noiseWorldScale, lodMip + 0.35, coreProbeRelXZ, coreProbeRNorm, stormRadius, stormBlend, true, coreProbeStencil) * coreProbeStencil;
                                 }
                                 else
                                 {

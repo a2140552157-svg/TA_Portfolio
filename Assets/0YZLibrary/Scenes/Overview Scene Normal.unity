@@ -716,7 +716,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 322285744}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 0
   m_ReceiveShadows: 0
   m_DynamicOccludee: 1
@@ -4352,7 +4352,6 @@ GameObject:
   - component: {fileID: 1797391188}
   - component: {fileID: 1797391187}
   - component: {fileID: 1797391192}
-  - component: {fileID: 1797391193}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -4360,21 +4359,6 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &1797391193
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1797391186}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: c532407e35c44a78a9f3c5e8ab6f4341, type: 3}
-  m_Name:
-  m_EditorClassIdentifier:
-  ssao: {fileID: -1878332245247344467, guid: c40be3174f62c4acf8c1216858c64956, type: 2}
-  flatBackdrop: {fileID: 523333028}
-  falloff: 100
 --- !u!114 &1797391187
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4416,10 +4400,10 @@ MonoBehaviour:
   m_VolumeTrigger: {fileID: 0}
   m_VolumeFrameworkUpdateModeOption: 2
   m_RenderPostProcessing: 1
-  m_Antialiasing: 2
+  m_Antialiasing: 1
   m_AntialiasingQuality: 2
   m_StopNaN: 1
-  m_Dithering: 0
+  m_Dithering: 1
   m_ClearDepth: 1
   m_AllowXRRendering: 1
   m_AllowHDROutput: 1

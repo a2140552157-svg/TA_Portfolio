@@ -764,7 +764,7 @@ float SampleSuperstormDensity(
     return SampleSuperstormRingNoise(positionWS,stormCenterXZ,relXZ,ringAngle,rNorm,stormH,stormVerticalProfile,stormCoverage,undersideMask,ringUpwardScale,sampleMip,detailMip,useDetailNoise,detailMipBias,pre);
 }
 //--------------------风暴云单环基础密度（复用预计算风向/倒数并合并刚体旋转）--------------------
-float SampleSuperstormDensityFastPrecomp(float3 positionWS,float3 sphereCenter,float innerRadius,float outerRadius,float invCloudThickness,float2 stormWindDir2D,float inflowShift,float noiseWorldScale,float sampleMip,float2 relXZ,float rNorm,float stormRadius,float stormBlend,out float stencilWeight)
+float SampleSuperstormDensityFastPrecomp(float3 positionWS,float3 sphereCenter,float innerRadius,float outerRadius,float invCloudThickness,float2 stormWindDir2D,float inflowShift,float noiseWorldScale,float sampleMip,float2 relXZ,float rNorm,float stormRadius,float stormBlend,bool useSeamlessTearNoise,out float stencilWeight)
 {
     stencilWeight = 0.0;
     float seamless = saturate(_SuperstormSeamlessParams.x);
@@ -835,15 +835,19 @@ float SampleSuperstormDensityFastPrecomp(float3 positionWS,float3 sphereCenter,f
     float multiEdgeNoise = outerEdgeNoise;
     if (seamless > 0.001 && rNorm > 0.35)
     {
-        float2 worldXZ = stormCenterXZ + relXZ;
-        float worldWeatherCov = SampleWeatherMap(worldXZ * 0.0000025).r;
-        float tearN1 = SampleWeatherMap((stormCenterXZ + macroRelXZ) * (0.000042 * noiseWorldScale)).a;
-        float tearN2 = SampleWeatherMap(worldXZ * (0.000095 * noiseWorldScale)).a;
-        multiEdgeNoise = (macroShape - 0.5) * 0.42
-                       + (tearN1 - 0.5) * 0.48
-                       + (tearN2 - 0.5) * 0.30
-                       + (armWave - 0.5) * 0.24
-                       + (worldWeatherCov - 0.45) * 0.46;
+        [branch] if (useSeamlessTearNoise)
+        {
+            float2 worldXZ = stormCenterXZ + relXZ;
+            float worldWeatherCov = SampleWeatherMap(worldXZ * 0.0000025).r;
+            float tearN1 = SampleWeatherMap((stormCenterXZ + macroRelXZ) * (0.000042 * noiseWorldScale)).a;
+            float tearN2 = SampleWeatherMap(worldXZ * (0.000095 * noiseWorldScale)).a;
+            multiEdgeNoise = (macroShape - 0.5) * 0.42
+                           + (tearN1 - 0.5) * 0.48
+                           + (tearN2 - 0.5) * 0.30
+                           + (armWave - 0.5) * 0.24
+                           + (worldWeatherCov - 0.45) * 0.46;
+        }
+        else multiEdgeNoise = (macroShape - 0.5) * 0.42 + (armWave - 0.5) * 0.24; // 远段光照只用已采样的宏观形状和旋臂。
         warpedRNorm = max(rNorm + outerBreakup + ridgeWarp * spiralSkirt - multiEdgeNoise * (0.34 * erosionCtrl) * smoothstep(0.45, 0.95, rNorm), 0.0);
     }
     float softOuterLimit = 1.0;
@@ -984,7 +988,7 @@ float SampleSuperstormDensityFast(float3 positionWS,float3 sphereCenter,float in
     float invCloudThickness = rcp(max(outerRadius - innerRadius,1.0));
     float inflowShift = _SuperstormFlow.x / stormRadius;
     float noiseWorldScale = max(1.0,22000.0 / stormRadius);
-    return SampleSuperstormDensityFastPrecomp(positionWS,sphereCenter,innerRadius,outerRadius,invCloudThickness,ComputeStormWindDir2D(),inflowShift,noiseWorldScale,sampleMip,relXZ,rNorm,stormRadius,stormBlend,stencilWeight);
+    return SampleSuperstormDensityFastPrecomp(positionWS,sphereCenter,innerRadius,outerRadius,invCloudThickness,ComputeStormWindDir2D(),inflowShift,noiseWorldScale,sampleMip,relXZ,rNorm,stormRadius,stormBlend,true,stencilWeight);
 }
 
 #endif
@@ -994,7 +998,7 @@ float SampleCloudDensityFastPrecomp(
     float3 positionWS,float3 sphereCenter,float innerRadius,float outerRadius,float invCloudThickness,
     float2 normalWindDir2D,
     #if defined(SUPERSTORM_ENABLED)
-    float2 stormWindDir2D,float stormRadius,float invStormRadius,float stormBlend,float stormMaxR,float inflowShift,float noiseWorldScale,
+    float2 stormWindDir2D,float stormRadius,float invStormRadius,float stormBlend,float stormMaxR,float inflowShift,float noiseWorldScale,bool useSeamlessTearNoise,
     #endif
     float mipOffset,float lodMip)
 {
@@ -1005,7 +1009,7 @@ float SampleCloudDensityFastPrecomp(
     float stormDensity = 0.0, stencilWeight = 0.0;
     if (rNorm < stormMaxR && stormBlend > 0.001)
     {
-        stormDensity = SampleSuperstormDensityFastPrecomp(positionWS,sphereCenter,innerRadius,outerRadius,invCloudThickness,stormWindDir2D,inflowShift,noiseWorldScale,sampleMip,relXZ,rNorm,stormRadius,stormBlend,stencilWeight);
+        stormDensity = SampleSuperstormDensityFastPrecomp(positionWS,sphereCenter,innerRadius,outerRadius,invCloudThickness,stormWindDir2D,inflowShift,noiseWorldScale,sampleMip,relXZ,rNorm,stormRadius,stormBlend,useSeamlessTearNoise,stencilWeight);
     }
     if (_SuperstormSkipNormal > 0.5) return stormDensity * stencilWeight;
     float density = stormDensity;
@@ -1049,7 +1053,7 @@ float SampleCloudDensityFast(float3 positionWS,float3 sphereCenter,float innerRa
     float stormMaxR = max(_SuperstormOuterSkirt.z,1.25);
     return SampleCloudDensityFastPrecomp(
         positionWS,sphereCenter,innerRadius,outerRadius,invCloudThickness,normalWindDir2D,
-        ComputeStormWindDir2D(),stormRadius,invStormRadius,stormBlend,stormMaxR,_SuperstormFlow.x * invStormRadius,max(1.0,22000.0 * invStormRadius),
+        ComputeStormWindDir2D(),stormRadius,invStormRadius,stormBlend,stormMaxR,_SuperstormFlow.x * invStormRadius,max(1.0,22000.0 * invStormRadius),true,
         mipOffset,lodMip);
 #else
     return SampleCloudDensityFastPrecomp(
