@@ -285,16 +285,20 @@ void ApplySuperstormBreachTerraces(
     // 正确穹顶漏斗趋势：拉大低层到高层的收窄跨度(1.26 -> 0.58)，给 4 圈递进螺旋云台留出充足径向展开空间
     float funnelTaper = lerp(1.26, 0.58, smoothstep(0.03, 0.95, stormH));
 
+    // 让 4 圈螺旋云台与大云卷沿洞壁整体向上攀升（外框漏斗轮廓保持稳定）
+    float surgeH = _SuperstormParams2.x * 0.28;
+    float hFlow = stormH - surgeH;
+
     // 1) 4 圈无缝螺旋云台（4*2PI = 25.132741，每圈约 4.8km 仍远厚于 ~367m 步长，不产生欠采样噪点；bandAngle 系数整数 -1，360° 零接缝）
-    float tierPhase = stormH * 25.132741 - bandAngle + (macroShape - 0.5) * 0.75;
+    float tierPhase = hFlow * 25.132741 - bandAngle + (macroShape - 0.5) * 0.75;
     float tierWave = 0.5 + 0.5 * sin(tierPhase - 0.55);
     float shelfMask = smoothstep(0.14, 0.86, tierWave);
     float undercutPush = (1.0 - shelfMask) * 0.26 * baseHoleR;
 
     // 2) 低频平滑大尺度 3D 螺旋云卷（大幅压低高频 lobeBody 边界拉扯，杜绝抠出孤立碎云渣触发亮点噪点）
-    float heightTwist = stormH * 3.45 + (macroShape - 0.5) * 0.60;
-    float primaryBillow = sin(2.0 * bandAngle + 2.0 * heightTwist + 0.55 * sin(bandAngle + heightTwist - stormH * 2.2));
-    float secondaryBillow = cos(3.0 * bandAngle + 3.0 * heightTwist - stormH * 2.5 + (armWave - 0.5) * 1.00);
+    float heightTwist = hFlow * 3.45 + (macroShape - 0.5) * 0.60;
+    float primaryBillow = sin(2.0 * bandAngle + 2.0 * heightTwist + 0.55 * sin(bandAngle + heightTwist - hFlow * 2.2));
+    float secondaryBillow = cos(3.0 * bandAngle + 3.0 * heightTwist - hFlow * 2.5 + (armWave - 0.5) * 1.00);
     float billowField = primaryBillow * 0.58 + secondaryBillow * 0.26 + (lobeBody - 0.5) * 0.20 + (macroShape - 0.5) * 0.25;
     float overhangAmp = lerp(0.13, 0.26, shelfMask) * baseHoleR * lerp(1.05, 0.68, stormH);
 
@@ -474,18 +478,19 @@ float SampleSuperstormRingNoise(
     float2 windOffsetXZ = pre.stormWindDir2D * (stormH * _WindShearStrength * (0.25 + 1.05 * anvilMask));
 
     // 严格按 Horizon Slide 17 公式：remap(base_cloud * vert_profile_gradient, 1.0 - cloud_coverage, 1.0)
-    float verticalStretch = lerp(1.05, 1.35, anvilMask) * lerp(1.0, 0.68, breachWallFlow);
+    // 破洞壁压低纵向频率以拉出向上抽升的云柱与气丝
+    float verticalStretch = lerp(1.05, 1.35, anvilMask) * lerp(1.0, 0.38, breachWallFlow);
     float2 stormLocalXZ = rotatedRelXZ + windOffsetXZ;
-    // 3D 环面海浪式向内翻卷（Toroidal Roll）：让洞壁云团呈现向洞心卷曲的真实 3D 浪涌弧面
+    // 3D 环面海浪式向上翻卷（Toroidal Roll）：随时间持续驱动内壁上冲与顶缘外翻
     if (breachWallFlow > 0.001)
     {
         float localLen = max(length(stormLocalXZ), 1.0);
         float2 radDir = stormLocalXZ / localLen;
-        float rollAngle = (stormH * 1.45 - 0.35) * 3.14159265;
+        float rollAngle = (stormH * 1.45 - 0.35) * 3.14159265 - swirlTime * 2.4;
         float sRoll, cRoll;
         sincos(rollAngle, sRoll, cRoll);
-        stormLocalXZ += radDir * (cRoll * 1450.0 * breachWallFlow);
-        stormPosY += sRoll * 950.0 * breachWallFlow;
+        stormLocalXZ += radDir * (cRoll * 1800.0 * breachWallFlow);
+        stormPosY += sRoll * 1300.0 * breachWallFlow;
     }
     float2 baseXZ = stormLocalXZ * pre.radialFreqBoost + stormCenterXZ * 2.15;
     float3 baseUV = float3(baseXZ.x, stormPosY * verticalStretch * 2.15, baseXZ.y) * baseNoiseScale;
@@ -506,7 +511,7 @@ float SampleSuperstormRingNoise(
         float detailUnwind = (pre.flowAngle + pre.outerStreamTwist) * lerp(0.72, 0.50, outerStreamMask) + breachSwirl * 0.25;
         float2 detailLocalXZ = SuperstormRotate2D(rotatedRelXZ, -detailUnwind) + windOffsetXZ; // 破洞壁细节保留 75% 切向螺旋流形，顺着大云卷甩出流畅丝带弧线
         float2 detailXZ = detailLocalXZ * pre.detailFreqBoost + stormCenterXZ * 1.55;
-        float3 detailUV = float3(detailXZ.x, stormPosY * lerp(1.55, 1.12, breachWallFlow), detailXZ.y) * detailNoiseScale;
+        float3 detailUV = float3(detailXZ.x, stormPosY * lerp(1.55, 0.58, breachWallFlow), detailXZ.y) * detailNoiseScale;
 
         // 破洞内壁用更宽舒的大尺度 Curl 湍流拉出丝带状卷曲云丝（直接复用主循环已知相机距离）
         float distanceToCamera = pre.cameraDistance >= 0.0 ? pre.cameraDistance : distance(positionWS, _CameraPosition);
@@ -965,7 +970,8 @@ float SampleSuperstormDensityFastPrecomp(float3 positionWS,float3 sphereCenter,f
     float outerStreamTwist = -outerStreamMask * 1.45 * max(rNorm - 0.62,0.0) * spiralArmContrast;
     float breachSwirl = (-1.15 * (1.0 - stormH) - 0.85 * saturate((rNorm - breachHoleR * 0.60) / max(breachHoleR, 0.10))) * breachWallFlow;
     float2 localXZ = SuperstormRotate2D(relXZ, ringAngle + staticSkew + flowAngle + outerStreamTwist + breachSwirl);
-    float upwardRoll = _SuperstormParams2.x * _SuperstormParams2.y * lerp(1.0,0.25,ringIdx * 0.2);
+    float breachUpBoost = lerp(1.0, lerp(3.5, 1.0, saturate(ringIdx * 0.35)), eyeBreach);
+    float upwardRoll = _SuperstormParams2.x * _SuperstormParams2.y * lerp(1.0,0.25,ringIdx * 0.2) * breachUpBoost;
     float anvilMask = smoothstep(0.58,0.88,stormH) * saturate(_SuperstormParams1.z);
     localXZ += stormWindDir2D * (stormH * _WindShearStrength * (0.25 + 1.05 * anvilMask));
     float baseYPos = positionWS.y - upwardRoll;
@@ -973,7 +979,7 @@ float SampleSuperstormDensityFastPrecomp(float3 positionWS,float3 sphereCenter,f
     float radialFreqBoost = (1.62 + 0.50 / (1.0 + 4.0 * rNorm) + 0.78 * outerSpread * outerSpread) * lerp(1.0,0.72,outerStreamMask);
     radialFreqBoost *= lerp(1.0, 0.56, breachWallFlow);
     float2 baseXZ = localXZ * radialFreqBoost + stormCenterXZ * 2.15;
-    float baseY = baseYPos * lerp(1.05,1.35,anvilMask) * lerp(1.0, 0.68, breachWallFlow) * 2.15;
+    float baseY = baseYPos * lerp(1.05,1.35,anvilMask) * lerp(1.0, 0.38, breachWallFlow) * 2.15;
     float3 baseUV = float3(baseXZ.x,baseY,baseXZ.y) * (_CloudsNoiseSettings.x * 0.00001);
     float4 baseNoise = _Noise.SampleLevel(sampler_Noise,baseUV,sampleMip) * _CloudsNoiseSettings.z;
     float lowFreqFBM = baseNoise.g * 0.625 + baseNoise.b * 0.25 + baseNoise.a * 0.125;
@@ -1164,7 +1170,8 @@ float SampleCloudDensityPrecomp(
                 float ringSpeed = GetSuperstormRingSpeedByIndex(ringIndex,_SuperstormRingSpeedsA,_SuperstormRingSpeedsB);
                 float bandSpeed = GetSuperstormBandSpeed(ringSpeed,_SuperstormRingSpeedsB.y,_SuperstormFlow.z);
                 float ringAngle = _SuperstormParams2.x * bandSpeed;
-                float ringUpwardScale = lerp(1.0,0.25,ringIndex * 0.2); // 按环离散上升速率，消除时间×半径垂直剪切
+                float breachUpBoost = lerp(1.0, lerp(3.5, 1.0, saturate(ringIndex * 0.35)), eyeBreach);
+                float ringUpwardScale = lerp(1.0,0.25,ringIndex * 0.2) * breachUpBoost; // 按环离散上升速率并强化破云内环上涌，消除时间×半径垂直剪切
                 float ringStencil = 0.0, ringEdgeMerge = 0.0;
                 float2 ringEdgeOffsetXZ = 0.0;
                 float ringStormDensity = SampleSuperstormDensity(positionWS,relXZ,ringAngle,rNorm,inflowShift,ringUpwardScale,stormBlend,
