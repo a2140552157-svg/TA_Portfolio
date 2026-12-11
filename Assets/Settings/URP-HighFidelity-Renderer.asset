@@ -319,9 +319,9 @@ MonoBehaviour:
     glowFalloffPower: 2.85
     pseudoAttenuationScale: 4.79
     breachLightEnabled: 1
-    breachLightIntensity: 2.08
-    breachLightRadiusRatio: 0.839
-    breachLightHeight01: 0.236
+    breachLightIntensity: 0.99
+    breachLightRadiusRatio: 1.064
+    breachLightHeight01: 0.348
     breachLightOffsetXZ: {x: 0, y: 0}
     breachRimIntensity: 6
     breachInnerScatter: 2.136

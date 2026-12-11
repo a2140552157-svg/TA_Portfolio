@@ -1,6 +1,11 @@
 #ifndef CLOUD_DENSITY_INCLUDED
 #define CLOUD_DENSITY_INCLUDED
 #include "SuperstormCommon.hlsl"
+float4 _WeatherMapWindUV;
+float4 SampleWeatherMap(float2 uv)
+{
+    return _WeatherMap.SampleLevel(sampler_WeatherMap,uv + _WeatherMapWindUV.xy,0); // 天气图全通道共用风动偏移。
+}
 float GetVariableCloudHeight01(float3 positionWS,float distanceToCenter,float innerRadius,float outerRadius)
             {
                 float bottomOffset=0.0;//初始化底部偏移
@@ -15,7 +20,7 @@ float GetVariableCloudHeight01(float3 positionWS,float distanceToCenter,float in
 float4 GetWeather(float3 positionWS)
             {
                 float2 weatherUV=positionWS.xz * 0.0000025;
-                float4 weather=_WeatherMap.SampleLevel(sampler_WeatherMap,weatherUV,0);//WeatherMap始终固定采样Mip0
+                float4 weather=SampleWeatherMap(weatherUV);//WeatherMap始终固定采样Mip0
                 return weather;
             }
 float Remap0To1(float value,float oldMin,float oldMax)//原范围 oldMin ~ oldMax映射为0到1
@@ -575,7 +580,7 @@ float SampleSuperstormDensity(
     // 合并 ringAngle 与 macroAngleOffset 为单次 2D 旋转（省去独立 advectedRelXZ 旋转）
     float2 macroRelXZ = SuperstormRotate2D(relXZ, ringAngle + pre.macroAngleOffset);
     float2 macroNoiseUV = (stormCenterXZ + macroRelXZ) * (0.000018 * pre.noiseWorldScale);
-    float macroShape = _WeatherMap.SampleLevel(sampler_WeatherMap, macroNoiseUV, 0).a; // 采 A 通道纯 Worley 噪声，不受普通云覆盖率影响
+    float macroShape = SampleWeatherMap(macroNoiseUV).a; // 采 A 通道纯 Worley 噪声，不受普通云覆盖率影响
     float spiralSkirt = pre.spiralSkirt;
     float skirtRidge = 0.0, skirtLip = 0.0, skirtRecess = 0.0, streamFilament = 1.0;
     if (spiralSkirt > 0.0001)
@@ -612,12 +617,12 @@ float SampleSuperstormDensity(
         if (!pre.hasSeamlessEdgeSamples)
         {
             float2 worldXZ = stormCenterXZ + relXZ;
-            pre.worldWeatherCov = _WeatherMap.SampleLevel(sampler_WeatherMap, worldXZ * 0.0000025, 0).r;
-            pre.tearN2 = _WeatherMap.SampleLevel(sampler_WeatherMap, worldXZ * (0.000095 * pre.noiseWorldScale), 0).a;
+            pre.worldWeatherCov = SampleWeatherMap(worldXZ * 0.0000025).r;
+            pre.tearN2 = SampleWeatherMap(worldXZ * (0.000095 * pre.noiseWorldScale)).a;
             pre.hasSeamlessEdgeSamples = true;
         }
         // 复用已旋转的 macroRelXZ 省去独立 SuperstormRotate2D(sincos)
-        float tearN1 = _WeatherMap.SampleLevel(sampler_WeatherMap, (stormCenterXZ + macroRelXZ) * (0.000042 * pre.noiseWorldScale), 0).a;
+        float tearN1 = SampleWeatherMap((stormCenterXZ + macroRelXZ) * (0.000042 * pre.noiseWorldScale)).a;
         multiEdgeNoise = (macroShape - 0.5) * 0.42
                        + (tearN1 - 0.5) * 0.48
                        + (pre.tearN2 - 0.5) * 0.30
@@ -803,7 +808,7 @@ float SampleSuperstormDensityFastPrecomp(float3 positionWS,float3 sphereCenter,f
     float armWave = saturate(0.5 + 0.28 * armWave1 + 0.16 * armWave2 + 0.14 * armWave3);
     float2 macroRelXZ = SuperstormRotate2D(relXZ, ringAngle + 0.65 * (1.0 - rSafe));
     float2 macroNoiseUV = (stormCenterXZ + macroRelXZ) * (0.000018 * noiseWorldScale);
-    float macroShape = _WeatherMap.SampleLevel(sampler_WeatherMap,macroNoiseUV,0).a; // 采 A 通道纯 Worley 噪声，不受普通云覆盖率影响
+    float macroShape = SampleWeatherMap(macroNoiseUV).a; // 采 A 通道纯 Worley 噪声，不受普通云覆盖率影响
     float spiralSkirt = smoothstep(0.30,0.54,rNorm) * spiralArmContrast;
     float skirtRidge = 0.0, skirtLip = 0.0, skirtRecess = 0.0, streamFilament = 1.0;
     if (spiralSkirt > 0.0001)
@@ -831,9 +836,9 @@ float SampleSuperstormDensityFastPrecomp(float3 positionWS,float3 sphereCenter,f
     if (seamless > 0.001 && rNorm > 0.35)
     {
         float2 worldXZ = stormCenterXZ + relXZ;
-        float worldWeatherCov = _WeatherMap.SampleLevel(sampler_WeatherMap, worldXZ * 0.0000025, 0).r;
-        float tearN1 = _WeatherMap.SampleLevel(sampler_WeatherMap, (stormCenterXZ + macroRelXZ) * (0.000042 * noiseWorldScale), 0).a;
-        float tearN2 = _WeatherMap.SampleLevel(sampler_WeatherMap, worldXZ * (0.000095 * noiseWorldScale), 0).a;
+        float worldWeatherCov = SampleWeatherMap(worldXZ * 0.0000025).r;
+        float tearN1 = SampleWeatherMap((stormCenterXZ + macroRelXZ) * (0.000042 * noiseWorldScale)).a;
+        float tearN2 = SampleWeatherMap(worldXZ * (0.000095 * noiseWorldScale)).a;
         multiEdgeNoise = (macroShape - 0.5) * 0.42
                        + (tearN1 - 0.5) * 0.48
                        + (tearN2 - 0.5) * 0.30

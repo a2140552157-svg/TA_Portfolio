@@ -115,6 +115,14 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
         ApplyScreenSpacePlacement(forceRefreshBounds: false);
     }
 
+    public bool TryGetTimelineWorldCenter(out Vector3 worldCenter)
+    {
+        worldCenter = Vector3.zero;
+        if (!isActiveAndEnabled || !timelineControl.active || !timelineControl.visible) return false;
+        worldCenter = transform.TransformPoint(cachedLocalBounds.center);
+        return true;
+    }
+
     public void ClearTimelineControl(UnityEngine.Object owner)
     {
         if (owner != null && timelineOwner != null && !ReferenceEquals(timelineOwner, owner))

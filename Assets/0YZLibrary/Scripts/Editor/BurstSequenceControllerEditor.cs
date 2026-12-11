@@ -20,6 +20,7 @@ internal sealed class BurstTimelineGUI
     private const int MeteorDescentPostTrackIndex = -10;
     private const int MeteorSwarmTrackIndex = -11;
     private const int CameraCutPullbackTrackIndex = -12;
+    private const int GiantMeteorDescentPostTrackIndex = -13;
 
     private DragMode dragMode = DragMode.None;
     private int draggingTrack = -1;
@@ -75,6 +76,7 @@ internal sealed class BurstTimelineGUI
             && selectedTrack != GiantMeteorTrackIndex
             && selectedTrack != CameraBumpySwayTrackIndex
             && selectedTrack != MeteorDescentPostTrackIndex
+            && selectedTrack != GiantMeteorDescentPostTrackIndex
             && selectedTrack != MeteorSwarmTrackIndex
             && selectedTrack != CameraCutPullbackTrackIndex)
         {
@@ -245,7 +247,7 @@ internal sealed class BurstTimelineGUI
     private void DrawVisualTimeline(BurstSequenceController ctrl, bool isStandaloneWindow, System.Action repaint)
     {
         int count = ctrl.tracks.Count;
-        float totalH = RulerHeight + (count + 11) * RowHeight + PostDividerGap + 4f;
+        float totalH = RulerHeight + (count + 12) * RowHeight + PostDividerGap + 4f;
         Rect outerRect = GUILayoutUtility.GetRect(100f, totalH, GUILayout.ExpandWidth(true));
 
         float labelColW = isStandaloneWindow ? 190f : Mathf.Clamp(outerRect.width * 0.34f, 112f, 165f);
@@ -1261,13 +1263,17 @@ internal sealed class BurstTimelineGUI
         }
 
         // 2i. 陨石压境综合镜头后处理轨道（★ 陨石压境后处理：复用 Pass 1，默认 1.55 - 2.80s 径向速度模糊+色散 / 热浪畸变 / 暗角过曝 / 横向炫光+颗粒）
+        for (int postRow = 0; postRow < 2; postRow++)
         {
-            var mp = ctrl.meteorDescentPost;
-            float mpY = outerRect.y + RulerHeight + (count + 9) * RowHeight + PostDividerGap;
+            bool isGiant = postRow == 1;
+            int postTrackIndex = isGiant ? GiantMeteorDescentPostTrackIndex : MeteorDescentPostTrackIndex;
+            var mp = isGiant ? ctrl.giantMeteorDescentPost : ctrl.meteorDescentPost;
+            if (mp == null) continue;
+            float mpY = outerRect.y + RulerHeight + (count + 9 + postRow) * RowHeight + PostDividerGap;
             Rect rowRect = new Rect(outerRect.x, mpY, outerRect.width, RowHeight);
             Rect headerRect = new Rect(outerRect.x, mpY, labelColW, RowHeight);
             Rect laneRect = new Rect(timelineArea.x, mpY, timelineArea.width, RowHeight);
-            bool isSelected = (selectedTrack == MeteorDescentPostTrackIndex);
+            bool isSelected = (selectedTrack == postTrackIndex);
 
             if (e.type == EventType.Repaint)
             {
@@ -1294,9 +1300,9 @@ internal sealed class BurstTimelineGUI
             }
 
             Rect nameRect = new Rect(headerRect.x + 36f, mpY + 2f, labelColW - 40f, RowHeight - 4f);
-            if (GUI.Button(nameRect, "★ 陨石压境后处理", isSelected ? EditorStyles.boldLabel : EditorStyles.miniLabel))
+            if (GUI.Button(nameRect, isGiant ? "★ 巨型陨石坠落后处理" : "★ 陨石压境后处理", isSelected ? EditorStyles.boldLabel : EditorStyles.miniLabel))
             {
-                selectedTrack = MeteorDescentPostTrackIndex;
+                selectedTrack = postTrackIndex;
                 repaint?.Invoke();
             }
 
@@ -1340,10 +1346,10 @@ internal sealed class BurstTimelineGUI
 
             if (e.type == EventType.MouseDown && e.button == 0 && laneRect.Contains(e.mousePosition))
             {
-                selectedTrack = MeteorDescentPostTrackIndex;
-                if (leftHandle.Contains(e.mousePosition)) BeginClipDrag(ctrl, MeteorDescentPostTrackIndex, DragMode.ResizeLeft, e.mousePosition.x);
-                else if (rightHandle.Contains(e.mousePosition)) BeginClipDrag(ctrl, MeteorDescentPostTrackIndex, DragMode.ResizeRight, e.mousePosition.x);
-                else if (clipRect.Contains(e.mousePosition)) BeginClipDrag(ctrl, MeteorDescentPostTrackIndex, DragMode.MoveClip, e.mousePosition.x);
+                selectedTrack = postTrackIndex;
+                if (leftHandle.Contains(e.mousePosition)) BeginClipDrag(ctrl, postTrackIndex, DragMode.ResizeLeft, e.mousePosition.x);
+                else if (rightHandle.Contains(e.mousePosition)) BeginClipDrag(ctrl, postTrackIndex, DragMode.ResizeRight, e.mousePosition.x);
+                else if (clipRect.Contains(e.mousePosition)) BeginClipDrag(ctrl, postTrackIndex, DragMode.MoveClip, e.mousePosition.x);
                 else
                 {
                     dragMode = DragMode.Playhead;
@@ -1357,7 +1363,7 @@ internal sealed class BurstTimelineGUI
         // 2l. 切场弧线拉镜相机轨（3.05s 硬切稍仰视 + 往后往下弧线退场 + 90° 广角）
         {
             var cp = ctrl.cameraCutPullback;
-            float y = outerRect.y + RulerHeight + (count + 10) * RowHeight + PostDividerGap;
+            float y = outerRect.y + RulerHeight + (count + 11) * RowHeight + PostDividerGap;
             Rect rowRect = new Rect(outerRect.x, y, outerRect.width, RowHeight);
             Rect headerRect = new Rect(outerRect.x, y, labelColW, RowHeight);
             Rect laneRect = new Rect(timelineArea.x, y, timelineArea.width, RowHeight);
@@ -1463,7 +1469,7 @@ internal sealed class BurstTimelineGUI
                 {
                     ScrubPlayhead(ctrl, e.mousePosition.x, timelineArea, totalDur);
                 }
-                else if (draggingTrack == SpaceCollapseTrackIndex || draggingTrack == ImpactTrackIndex || draggingTrack == BlackHoleTrackIndex || draggingTrack == CameraRecoilTrackIndex || draggingTrack == MeteorEmergenceTrackIndex || draggingTrack == YHSmokeTrackIndex || draggingTrack == MeteorSwarmTrackIndex || draggingTrack == GiantMeteorTrackIndex || draggingTrack == CameraBumpySwayTrackIndex || draggingTrack == MeteorDescentPostTrackIndex || draggingTrack == CameraCutPullbackTrackIndex || (draggingTrack >= 0 && draggingTrack < ctrl.tracks.Count))
+                else if (draggingTrack == SpaceCollapseTrackIndex || draggingTrack == ImpactTrackIndex || draggingTrack == BlackHoleTrackIndex || draggingTrack == CameraRecoilTrackIndex || draggingTrack == MeteorEmergenceTrackIndex || draggingTrack == YHSmokeTrackIndex || draggingTrack == MeteorSwarmTrackIndex || draggingTrack == GiantMeteorTrackIndex || draggingTrack == CameraBumpySwayTrackIndex || draggingTrack == MeteorDescentPostTrackIndex || draggingTrack == GiantMeteorDescentPostTrackIndex || draggingTrack == CameraCutPullbackTrackIndex || (draggingTrack >= 0 && draggingTrack < ctrl.tracks.Count))
                 {
                     float deltaSec = (e.mousePosition.x - dragStartMouseX) / pxPerSec;
                     float snap = e.shift ? 0.05f : 0.01f;
@@ -1531,10 +1537,11 @@ internal sealed class BurstTimelineGUI
                         ctrl.cameraBumpySway.startTime = newStart;
                         ctrl.cameraBumpySway.endTime = newEnd;
                     }
-                    else if (draggingTrack == MeteorDescentPostTrackIndex)
+                    else if (draggingTrack == MeteorDescentPostTrackIndex || draggingTrack == GiantMeteorDescentPostTrackIndex)
                     {
-                        ctrl.meteorDescentPost.startTime = newStart;
-                        ctrl.meteorDescentPost.endTime = newEnd;
+                        var post = draggingTrack == GiantMeteorDescentPostTrackIndex ? ctrl.giantMeteorDescentPost : ctrl.meteorDescentPost;
+                        post.startTime = newStart;
+                        post.endTime = newEnd;
                     }
                     else if (draggingTrack == CameraCutPullbackTrackIndex)
                     {
@@ -1628,9 +1635,9 @@ internal sealed class BurstTimelineGUI
             DrawCameraBumpySwayDetail(ctrl, repaint);
             return;
         }
-        if (selectedTrack == MeteorDescentPostTrackIndex)
+        if (selectedTrack == MeteorDescentPostTrackIndex || selectedTrack == GiantMeteorDescentPostTrackIndex)
         {
-            DrawMeteorDescentPostDetail(ctrl, repaint);
+            DrawMeteorDescentPostDetail(ctrl, repaint, selectedTrack == GiantMeteorDescentPostTrackIndex);
             return;
         }
         if (selectedTrack == CameraCutPullbackTrackIndex)
@@ -2975,9 +2982,9 @@ internal sealed class BurstTimelineGUI
         }
     }
 
-    private void DrawMeteorDescentPostDetail(BurstSequenceController ctrl, System.Action repaint)
+    private void DrawMeteorDescentPostDetail(BurstSequenceController ctrl, System.Action repaint, bool isGiant)
     {
-        var mp = ctrl.meteorDescentPost;
+        var mp = isGiant ? ctrl.giantMeteorDescentPost : ctrl.meteorDescentPost;
         if (mp == null) return;
         if (mp.intensityCurve == null || mp.intensityCurve.length == 0)
         {
@@ -2994,10 +3001,10 @@ internal sealed class BurstTimelineGUI
             {
                 Rect badge = GUILayoutUtility.GetRect(8f, 18f, GUILayout.Width(8f));
                 if (Event.current.type == EventType.Repaint) EditorGUI.DrawRect(badge, new Color(1.00f, 0.52f, 0.18f));
-                EditorGUILayout.LabelField("当前选中：★ 陨石压境后处理（复用 Pass 1 单通道四合一）", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField(isGiant ? "当前选中：★ 巨型陨石坠落后处理" : "当前选中：★ 陨石压境后处理（复用 Pass 1 单通道四合一）", EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
 
-                if (GUILayout.Button("重置 1.55-2.80s 预设", EditorStyles.miniButton, GUILayout.Width(124)))
+                if (!isGiant && GUILayout.Button("重置 1.55-2.80s 预设", EditorStyles.miniButton, GUILayout.Width(124)))
                 {
                     Undo.RecordObject(ctrl, "Reset Meteor Descent Post Preset");
                     mp.ResetToDefault(1.55f, 2.80f);
@@ -3010,7 +3017,7 @@ internal sealed class BurstTimelineGUI
                 }
             }
 
-            EditorGUILayout.HelpBox("完全复用现有 BurstImpactPostProcess Pass 1 与共享临时 RT（区间外零开销、不污染 Volume 资产），同步追踪 YHSmoke 实时屏幕位置叠加：径向速度模糊+色散、高温热浪畸变、末日暗角+灼热过曝、横向电影炫光+胶片颗粒。", MessageType.None);
+            EditorGUILayout.HelpBox(isGiant ? "切镜后跟随巨型陨石，共用陨石压境的渲染 Pass 和临时 RT。用总体强度包络控制色散、径向模糊和暗角的淡入淡出。" : "完全复用现有 BurstImpactPostProcess Pass 1 与共享临时 RT（区间外零开销、不污染 Volume 资产），同步追踪 YHSmoke 实时屏幕位置叠加：径向速度模糊+色散、高温热浪畸变、末日暗角+灼热过曝、横向电影炫光+胶片颗粒。", MessageType.None);
 
             EditorGUI.BeginChangeCheck();
 
@@ -3032,7 +3039,7 @@ internal sealed class BurstTimelineGUI
             using (new EditorGUILayout.HorizontalScope())
             {
                 newEditPreview = EditorGUILayout.ToggleLeft("编辑模式实时预览", mp.previewInEditMode, GUILayout.Width(134));
-                newFollowMeteor = EditorGUILayout.ToggleLeft("中心实时追踪 YHSmoke 陨石位置", mp.followMeteorCenter);
+                newFollowMeteor = EditorGUILayout.ToggleLeft(isGiant ? "中心实时追踪巨型陨石位置" : "中心实时追踪 YHSmoke 陨石位置", mp.followMeteorCenter);
             }
 
             AnimationCurve newIntCurve = EditorGUILayout.CurveField("总体强度包络（模糊 / 热浪 / 暗角 / 颗粒）", mp.intensityCurve, new Color(1.00f, 0.86f, 0.45f), new Rect(0f, 0f, 1f, 1.1f), GUILayout.Height(32));
@@ -3419,10 +3426,11 @@ internal sealed class BurstTimelineGUI
             dragOrigStart = ctrl.cameraBumpySway.startTime;
             dragOrigEnd = ctrl.cameraBumpySway.endTime;
         }
-        else if (trackIndex == MeteorDescentPostTrackIndex)
+        else if (trackIndex == MeteorDescentPostTrackIndex || trackIndex == GiantMeteorDescentPostTrackIndex)
         {
-            dragOrigStart = ctrl.meteorDescentPost.startTime;
-            dragOrigEnd = ctrl.meteorDescentPost.endTime;
+            var post = trackIndex == GiantMeteorDescentPostTrackIndex ? ctrl.giantMeteorDescentPost : ctrl.meteorDescentPost;
+            dragOrigStart = post.startTime;
+            dragOrigEnd = post.endTime;
         }
         else if (trackIndex == CameraCutPullbackTrackIndex)
         {

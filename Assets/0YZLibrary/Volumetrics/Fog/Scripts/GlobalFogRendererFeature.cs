@@ -192,6 +192,11 @@ public class GlobalFogRendererFeature : ScriptableRendererFeature
             CommandBufferPool.Release(cmd);
         }
 
+        public override void OnCameraCleanup(CommandBuffer cmd)
+        {
+            cmd.SetGlobalInt(UseTransparentDepthId,0);
+        }
+
         public void Dispose()
         {
             transparentDepth?.Release();
@@ -495,16 +500,19 @@ public class GlobalFogRendererFeature : ScriptableRendererFeature
     {
         GlobalFogManager manager = GlobalFogManager.Instance;
 
-        if(!CanRender(manager,ref renderingData))
+        Camera camera = renderingData.cameraData.camera;
+        bool canRender = CanRender(manager,ref renderingData);
+        bool hasNearFog = canRender && GlobalVolumetricFog.HasVisibleFog(camera,settings.fogLayerMask.value);
+        if(!hasNearFog)
         {
             // 降采样切回1或遇到被过滤的编辑器相机时，清除上一帧留下的隐藏状态
             Shader.SetGlobalInt(ForcedInvisibleId,0);
             Shader.SetGlobalInt(UseTransparentDepthId,0);
-            if(ActiveFogCam == renderingData.cameraData.camera) { ActiveFogTex = null; ActiveFogCam = null; }
-            return;
+            if(ActiveFogCam == camera) { ActiveFogTex = null; ActiveFogCam = null; }
         }
+        if(!canRender || (!hasNearFog && !GlobalVolumetricFog.HasSubmittedDistantFog(camera))) return;
 
-        int transparentMask = manager.IncludeTransparent.value & renderingData.cameraData.camera.cullingMask;
+        int transparentMask = manager.IncludeTransparent.value & camera.cullingMask;
         if (transparentMask != 0)
         {
             if (transparentDepthPass == null) transparentDepthPass = new GlobalFogTransparentDepthPass();
@@ -512,7 +520,6 @@ public class GlobalFogRendererFeature : ScriptableRendererFeature
             renderer.EnqueuePass(transparentDepthPass);
         }
 
-        Camera camera = renderingData.cameraData.camera;
         if (Application.isPlaying && camera.cameraType == CameraType.Game && camera.CompareTag("MainCamera") && !camera.stereoEnabled)
         {
             GlobalVolumetricFog fog = GlobalVolumetricFog.GetCacheableDistantFog(camera);
@@ -524,8 +531,11 @@ public class GlobalFogRendererFeature : ScriptableRendererFeature
             }
         }
 
-        renderPass.Setup(settings,manager);
-        renderer.EnqueuePass(renderPass);
+        if (hasNearFog)
+        {
+            renderPass.Setup(settings,manager);
+            renderer.EnqueuePass(renderPass);
+        }
     }
 
     private bool CanRender(GlobalFogManager manager,ref RenderingData renderingData)
@@ -547,7 +557,6 @@ public class GlobalFogRendererFeature : ScriptableRendererFeature
         if((settings.cameraLayerMask.value & 1 << camera.gameObject.layer) == 0) return false;
         if((settings.fogLayerMask.value & camera.cullingMask) == 0) return false;
         if(camera.targetTexture != null && camera.targetTexture.format == RenderTextureFormat.Depth) return false;
-        if(!GlobalVolumetricFog.HasVisibleFog(camera,settings.fogLayerMask.value)) return false;
 
         return true;
     }

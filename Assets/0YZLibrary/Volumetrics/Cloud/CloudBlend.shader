@@ -74,7 +74,11 @@ HLSLPROGRAM
         struct Varyings
         {
             float4 positionCS:SV_POSITION;
+            #if defined(SUPERSTORM_ENABLED)
+            float4 uv:TEXCOORD0; // xy: 屏幕 UV，zw: 从涡心指向相机的水平单位方向。
+            #else
             float2 uv:TEXCOORD0;
+            #endif
             float3 viewRayWS:TEXCOORD1; // 顶点预计算世界空间射线，省去全屏逐像素 2 次 3x3 矩阵乘法
             nointerpolation float4 sunDirAndValid:TEXCOORD2; // xyz: sunDir, w: 是否有效
             nointerpolation float4 sunRightAndInvThick:TEXCOORD3; // xyz: sunRight, w: invCloudThickness
@@ -99,7 +103,7 @@ HLSLPROGRAM
             #if UNITY_UV_STARTS_AT_TOP
             o.positionCS.y*=-1.0;
             #endif
-            o.uv=v.uv;
+            o.uv.xy=v.uv;
 
             // 全屏 4 顶点完成射线矩阵变换与整帧常量预计算（严格控制在 vs_4_0 的 16 个输出寄存器上限内）
             float2 viewRayXY=(v.uv*2.0-1.0)*_ProjectionExtents.xy+_ProjectionExtents.zw;
@@ -147,6 +151,8 @@ HLSLPROGRAM
             float meteorMaxRSq=_SkyMeteorBounds.w>0.001 ? (meteorMaxR*meteorMaxR) : -1.0;
 
             #if defined(SUPERSTORM_ENABLED)
+            float2 toCameraXZ = _CameraPosition.xz - _SuperstormParams0.xy;
+            o.uv.zw = toCameraXZ * rsqrt(max(dot(toCameraXZ, toCameraXZ), 1.0)); // 每个顶点预算，镜头拉近拉远时方向权重保持稳定。
             float invStormRadius=rcp(max(_SuperstormParams0.z,1.0));
             float invAmbBoostH=rcp(max(_SuperstormLighting0.y,0.05));
             float stormColorBlend=smoothstep(0.0,0.35,saturate(_SuperstormParams0.w));
@@ -263,7 +269,7 @@ HLSLPROGRAM
             return saturate((distanceToCenter-innerRadius)*invCloudThickness);
         }
 
-            float4 CalculateCloudColor(float4 cloudData,float3 cloudPositionWS,Varyings i,out float normalizedHeight,out float stormUnderside,out float stormRadialOuter,out float outerNormalMask,out float3 normalDepthInfo)
+            float4 CalculateCloudColor(float4 cloudData,float3 cloudPositionWS,Varyings i,out float normalizedHeight,out float stormUnderside,out float stormRadialOuter,out float farVioletWeight,out float4 normalDepthInfo)
         {
             float3 sunColor=i.frameColorA.rgb;
             float twilightFactor=i.frameColorA.a;
@@ -281,11 +287,13 @@ HLSLPROGRAM
             float flatAmbientScale=1.0;
             stormUnderside=0.0;
             stormRadialOuter=0.0;
-            outerNormalMask=1.0;
-            normalDepthInfo=0.0;
+            float outerNormalMask=1.0;
+            farVioletWeight=0.0;
+            normalDepthInfo=float4(0.0,0.0,0.0,1.0);
             #if defined(SUPERSTORM_ENABLED)
             // Slide 80~81：复用顶点预计算的倒数与主色带，严格满足 vs_4_0 寄存器预算
-            float stormRNorm=length(cloudPositionWS.xz-_SuperstormParams0.xy)*i.stormScalars.x;
+            float2 fromStormCenterXZ = cloudPositionWS.xz - _SuperstormParams0.xy;
+            float stormRNorm=length(fromStormCenterXZ)*i.stormScalars.x;
             float breachFactorBody=saturate(_SuperstormDarkStyle.z);
             float stormOuterR=max(_NormalCloudPurpleParams.z, 1.25);
             float stormColorBlend=i.stormScalars.z;
@@ -408,7 +416,7 @@ HLSLPROGRAM
                 float nearDarkness = _NormalCloudDepthA.z > 0.01 ? _NormalCloudDepthA.z : 0.76;
                 float farSoftness = saturate(_NormalCloudDepthA.w);
                 // 缓存进 normalDepthInfo，供外层 Frag 的大气透视与近实远虚 Alpha 直接复用（零重复计算）
-                normalDepthInfo = float3(normalDist01, smoothstep(0.0, 0.80, normalPurpleStrength), farSoftness);
+                normalDepthInfo.xyz = float3(normalDist01, smoothstep(0.0, 0.80, normalPurpleStrength), farSoftness);
                 float reliefBoost = max(_NormalCloudPurpleParams.x, 0.0);
                 float mistWidth = clamp(_NormalCloudPurpleParams.y, 0.05, 1.0);
                 float mistIntensity = max(_NormalCloudPurpleMist.a, 0.0);
@@ -427,13 +435,36 @@ HLSLPROGRAM
                 #else
                 float nearShadowMin = 0.42;
                 #endif
-                float3 blackCore = _NormalCloudPurpleCore.rgb * lerp(1.05, nearShadowMin, innerShadow) * lerp(nearDarkness, farLift, normalDist01);
-                float3 darkRidge = (_NormalCloudPurpleCore.rgb * 1.85 + _NormalCloudPurpleMist.rgb * 0.55) * max(reliefBoost, 0.01) * lerp(1.22, lerp(1.0, 0.72, farSoftness), normalDist01);
+                float3 normalCoreColor = _NormalCloudPurpleCore.rgb, normalMistColor = _NormalCloudPurpleMist.rgb;
+                #if defined(SUPERSTORM_ENABLED)
+                [branch]
+                if (seamlessMode > 0.001)
+                {
+                    float2 radialDirXZ = fromStormCenterXZ * (i.stormScalars.x / max(stormRNorm, 0.001));
+                    float cosThree = radialDirXZ.x * (4.0 * radialDirXZ.x * radialDirXZ.x - 3.0), sinThree = radialDirXZ.y * (3.0 - 4.0 * radialDirXZ.y * radialDirXZ.y);
+                    float spiralPhase = saturate((stormRNorm - 0.30) * 0.65);
+                    float violetRadius = stormRNorm + 0.08 * lerp(cosThree, sinThree, spiralPhase); // 三倍角随半径错相，轻微打散紫云边界。
+                    float rimViolet = saturate((violetRadius - 0.27) * 4.2) * saturate((1.56 - violetRadius) * 2.30);
+                    float frontViolet = saturate(0.60 + 0.85 * dot(radialDirXZ, i.uv.zw));
+                    float nearViolet = saturate(1.0 - normalDist01 * 4.0);
+                    float softGlow = saturate((2.9 - cloudData.b) * 0.80);
+                    float violetZone = seamlessMode * rimViolet * frontViolet * nearViolet * softGlow;
+                    float violetWeight = violetZone * lerp(0.94, 0.66, thickBody);
+                    float farRimViolet = smoothstep(radialFadeStart, radialFadeEnd, violetRadius) * saturate((stormOuterR + 0.18 - violetRadius) * 2.80);
+                    float farCloudFold = saturate((cloudAlpha - 0.12) * 3.2) * lerp(1.0, 0.22, thickBody);
+                    farVioletWeight = 0.48 * seamlessMode * (1.0 - nearViolet) * farRimViolet * softGlow * farCloudFold;
+                    normalDepthInfo.w = 1.0 - violetZone * lerp(0.47, 0.79, thickBody); // 云体混色和火光透过分开，厚云挡光更多。
+                    normalCoreColor = lerp(normalCoreColor, float3(0.0232, 0.0130, 0.0648), violetWeight); // 深云与薄云保留原有明暗分层，紫色输入为线性 RGB。
+                    normalMistColor = lerp(normalMistColor, float3(0.1878, 0.0976, 0.4793), violetWeight);
+                }
+                #endif
+                float3 blackCore = normalCoreColor * lerp(1.05, nearShadowMin, innerShadow) * lerp(nearDarkness, farLift, normalDist01);
+                float3 darkRidge = (normalCoreColor * 1.85 + normalMistColor * 0.55) * max(reliefBoost, 0.01) * lerp(1.22, lerp(1.0, 0.72, farSoftness), normalDist01);
                 float reliefMask = smoothstep(0.06, 0.78, litRel) * lerp(1.0, 0.72, thickBody);
                 float3 styledNormal = lerp(blackCore, darkRidge, saturate(reliefMask));
 
                 // 2. 薄云与受光云边：近处暖红/紫边更浓烈，远处柔和淡出
-                float3 purpleMist = _NormalCloudPurpleMist.rgb * lerp(0.45, 1.22, litRel) * mistIntensity * lerp(1.15, lerp(1.0, 0.65, farSoftness), normalDist01);
+                float3 purpleMist = normalMistColor * lerp(0.45, 1.22, litRel) * mistIntensity * lerp(1.15, lerp(1.0, 0.65, farSoftness), normalDist01);
                 float mistBlend = saturate(thinEdge * 0.85 + (1.0 - thickBody) * litRel * 0.38) * lerp(1.0, lerp(1.0, 0.70, farSoftness), normalDist01);
                 styledNormal = lerp(styledNormal, purpleMist, mistBlend);
 
@@ -481,9 +512,9 @@ HLSLPROGRAM
             #if defined(CLOUD_BLEND_OPAQUE_TEXTURE)
             float4 sceneColor=LOAD_TEXTURE2D_X(_CameraOpaqueTexture,uint2(i.positionCS.xy)); // 同分辨率、全视口，直接读取对应像素。
             #else
-            float4 sceneColor=SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,i.uv);
+            float4 sceneColor=SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,i.uv.xy);
             #endif
-            float rawSceneDepth=SampleSceneDepth(i.uv);
+            float rawSceneDepth=SampleSceneDepth(i.uv.xy);
             #if UNITY_REVERSED_Z
             bool isSky = rawSceneDepth <= 0.000001;
             #else
@@ -508,7 +539,7 @@ HLSLPROGRAM
             }
 
             // 巨型天空陨石位于云层后方，直接双线性采样平滑云场，避免边缘深度跳变触发点采样块状锯齿
-            float4 cloudData = isSkyMeteor ? SAMPLE_TEXTURE2D(_CloudTex,sampler_CloudTex,i.uv) : UpsampleCloud(i.uv,rawSceneDepth);
+            float4 cloudData = isSkyMeteor ? SAMPLE_TEXTURE2D(_CloudTex,sampler_CloudTex,i.uv.xy) : UpsampleCloud(i.uv.xy,rawSceneDepth);
 
             // 仅在天空且视线落入太阳圆盘 UV 范围内时采样 _SunTex，98% 像素零纹理开销
             float3 sunDisk=0.0;
@@ -544,9 +575,9 @@ HLSLPROGRAM
             float normalizedHeight;
             float stormUnderside;
             float stormRadialOuter;
-            float outerNormalMask;
-            float3 normalDepthInfo; // x: normalDist01, y: normalAtmoCoverage, z: farSoftness
-            float4 cloudColor=CalculateCloudColor(cloudData,cloudPositionWS,i,normalizedHeight,stormUnderside,stormRadialOuter,outerNormalMask,normalDepthInfo);
+            float farVioletWeight;
+            float4 normalDepthInfo; // x: normalDist01, y: normalAtmoCoverage, z: farSoftness, w: 风暴叠光保留比例
+            float4 cloudColor=CalculateCloudColor(cloudData,cloudPositionWS,i,normalizedHeight,stormUnderside,stormRadialOuter,farVioletWeight,normalDepthInfo);
 
             // 用主方向光三维锥角平滑覆盖整个太阳盘 + 抗锯齿边界 + 日晕（复用顶点预计算的归一化太阳方向与 cleanSky）
             float3 sceneDiffuse = sceneColor.rgb;
@@ -619,6 +650,15 @@ HLSLPROGRAM
             }
             #endif
             cloudColor.rgb=ApplyCloudAtmosphere(cloudColor.rgb,cloudData.g * lerp(1.0,0.46,stormUnderside) * normalAtmoDistScale,atmosphereColor,i.frameColorB.a,i.frameScalars.w)*_WeatherCloudTint;
+            #if defined(SUPERSTORM_ENABLED)
+            [branch]
+            if (farVioletWeight > 0.001)
+            {
+                float cloudLuma = dot(cloudColor.rgb, float3(0.299, 0.587, 0.114));
+                float3 farViolet = cloudLuma * float3(1.55, 0.52, 2.03); // 与原云近似等亮的暖红紫。
+                cloudColor.rgb = lerp(cloudColor.rgb, farViolet, farVioletWeight);
+            }
+            #endif
             float baseBlendAlpha = pow(cloudAlpha, i.frameScalars.y);
             // 厚云段加速收敛到完全不透明；周边染色云直接复用 normalAtmoCoverage 与 farSoftnessAtmo 实现“近实远虚”
             float cloudBlendAlpha = lerp(baseBlendAlpha, 1.0, smoothstep(0.62, 0.92, cloudAlpha));
@@ -649,6 +689,14 @@ HLSLPROGRAM
                    + smoothstep(1.55, 3.60, glowVal) * breachFactor * smoothstep(0.08, 0.42, cloudAlpha) * 0.45)
                    * saturate(topRimCtrl));
                 glowHue = lerp(glowHue, _SuperstormBreachTopRimColor.rgb, topYellowCrest);
+                float violetGlow = max(1.0 - normalDepthInfo.w, farVioletWeight * 0.55);
+                [branch]
+                if (violetGlow > 0.001)
+                {
+                    float magentaWeight = 0.44 * violetGlow * (1.0 - max(coreFactor, topYellowCrest));
+                    float glowLuma = dot(glowHue, float3(0.299, 0.587, 0.114));
+                    glowHue = lerp(glowHue, glowLuma * float3(1.70, 0.49, 1.80), magentaWeight); // 中弱火光偏洋红，核心与金色卷边保留原色。
+                }
                 float glowAtmoFade = lerp(1.0, saturate(exp(-cloudData.g * i.cleanSkyAndInvGlowAtmo.a)), i.stormOuterGlowAndFade.a);
                 float normalEnergy = pow(glowVal, 0.88) * 1.45;
                 // 破云期分别压缩洞壁高光与透明洞心大气光晕：迎光顶环卷边允许冲出亮黄强高光，云壁内层保持浓郁熔橙，洞心柔和不洗白陨石
@@ -657,12 +705,12 @@ HLSLPROGRAM
                 float breachHoleEnergy = (glowVal / (1.0 + glowVal * 0.95)) * 0.44;
                 float breachEnergy = lerp(breachWallEnergy, breachHoleEnergy, openHoleMask);
                 float finalGlowEnergy = lerp(normalEnergy, breachEnergy, breachFactor);
-                stormGlow = glowHue * finalGlowEnergy * glowAtmoFade;
+                stormGlow = glowHue * (finalGlowEnergy * normalDepthInfo.w) * glowAtmoFade;
             }
             #endif
             if (isSkyMeteor)
             {
-                float frontCloudMask = 1.0;
+                float frontCloudMask = 1.0, cloudCoverage = cloudBlendAlpha;
                 #if defined(SUPERSTORM_ENABLED)
                 if (_SkyMeteorParams.w > 0.5)
                 {
@@ -670,9 +718,12 @@ HLSLPROGRAM
                     float2 toCloudXZ = cloudPositionWS.xz - _SuperstormParams0.xy;
                     float signedForward = dot(toCloudXZ, _SkyMeteorFrontPlane.xy);
                     frontCloudMask = 1.0 - smoothstep(_SkyMeteorFrontPlane.z - _SkyMeteorFrontPlane.w, _SkyMeteorFrontPlane.z + _SkyMeteorFrontPlane.w, signedForward);
+                    float frontCloudCoverage = cloudBlendAlpha * frontCloudMask;
+                    float denseFrontCloud = smoothstep(0.54, 0.84, cloudAlpha) * smoothstep(0.08, 0.45, frontCloudMask);
+                    cloudCoverage = lerp(frontCloudCoverage, 1.0, denseFrontCloud); // 前侧厚云连续过渡到完全遮挡，薄云保留原透光。
                 }
                 #endif
-                float meteorCloudMask = cloudBlendAlpha * saturate(_SkyMeteorParams.x) * frontCloudMask;
+                float meteorCloudMask = cloudCoverage * saturate(_SkyMeteorParams.x);
                 // 暗岩面融入高空暖金空气透视，高动态熔岩裂纹穿透雾气保持炽热耀眼；厚云遮挡处完全与周边云层无缝一致
                 float rockLuma = dot(max(sceneColor.rgb, 0.0), float3(0.299, 0.587, 0.114));
                 float crackKeep = smoothstep(0.55, 2.2, rockLuma);

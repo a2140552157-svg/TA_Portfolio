@@ -64,9 +64,21 @@ public class GlobalVolumetricFog : MonoBehaviour
         for(int i = 0;i < activeFogVolumes.Count;i++)
         {
             GlobalVolumetricFog fog = activeFogVolumes[i];
-            if(fog != null && fog.isActiveAndEnabled && fog.visible && (cameraMask & (1 << fog.gameObject.layer)) != 0 && fog.fogMaterial != null && fog.meshRenderer != null && fog.meshRenderer.enabled) return true;
+            if(fog != null && fog.isActiveAndEnabled && fog.visible && (cameraMask & (1 << fog.gameObject.layer)) != 0 && fog.fogMaterial != null && fog.meshRenderer != null && fog.meshRenderer.enabled && fog.GetCurrentDensity() > 0f) return true;
         }
         return false; // 没有参与当前相机的雾体时，不执行空的深度、模糊与合成
+    }
+
+    internal static bool HasSubmittedDistantFog(Camera camera)
+    {
+        foreach (GlobalVolumetricFog fog in activeFogVolumes)
+            if (fog != null && fog.IsDistantFogSubmitted(camera)) return true;
+        return false;
+    }
+
+    private bool IsDistantFogSubmitted(Camera camera)
+    {
+        return isActiveAndEnabled && visible && enableDistantFog && distantFogMaterial != null && lastDistantFogSubmissionFrame == Time.frameCount && (camera.cullingMask & (1 << gameObject.layer)) != 0;
     }
 
     internal static GlobalVolumetricFog GetCacheableDistantFog(Camera camera)
@@ -74,8 +86,7 @@ public class GlobalVolumetricFog : MonoBehaviour
         GlobalVolumetricFog result = null;
         foreach (GlobalVolumetricFog fog in activeFogVolumes)
         {
-            if (fog == null || !fog.isActiveAndEnabled || !fog.visible || !fog.enableDistantFog || fog.distantFogMaterial == null ||
-                fog.lastDistantFogSubmissionFrame != Time.frameCount || (camera.cullingMask & (1 << fog.gameObject.layer)) == 0) continue;
+            if (fog == null || !fog.IsDistantFogSubmitted(camera)) continue;
 
             if (result != null || fog.distantFogRenderQueue != 2999) return null; // 保留多雾体和其他队列的合成顺序
             result = fog;
@@ -463,7 +474,7 @@ public class GlobalVolumetricFog : MonoBehaviour
         RefreshSubscriptions();
         ApplyProfileSettings();
         ValidateSettings();
-        if (meshRenderer != null) meshRenderer.enabled = visible;
+        if (meshRenderer != null) meshRenderer.enabled = visible && GetCurrentDensity() > 0f;
         distantFogCamera = followTarget != null ? followTarget.GetComponent<Camera>() : null;
         if (distantFogCamera == null)
         {
@@ -504,7 +515,8 @@ public class GlobalVolumetricFog : MonoBehaviour
         if (profileDirty) ApplyProfileSettings();
         if (meshRenderer == null) meshRenderer = GetComponent<MeshRenderer>();
         if (meshRenderer == null) return;
-        if (meshRenderer.enabled != visible) meshRenderer.enabled = visible;
+        bool renderNearFog = visible && GetCurrentDensity() > 0f;
+        if (meshRenderer.enabled != renderNearFog) meshRenderer.enabled = renderNearFog;
         if (!visible)
         {
             ReleaseDistantFogMaterial();
@@ -570,7 +582,7 @@ public class GlobalVolumetricFog : MonoBehaviour
         if (!isActiveAndEnabled || profile == null || meshRenderer == null) return;
         RefreshSubscriptions();
         ApplyProfileSettings();
-        meshRenderer.enabled = visible;
+        meshRenderer.enabled = visible && GetCurrentDensity() > 0f;
         if (!visible)
         {
             ReleaseDistantFogMaterial();
@@ -877,7 +889,7 @@ public class GlobalVolumetricFog : MonoBehaviour
         return Mathf.Max(0f,density * densityMultiplier / FogDensityReferenceDistance);
     }
 
-    private void UpdateNoiseTextures(int frame,bool applyMaterialSettings)
+    private void UpdateNoiseTextures(int frame,bool applyMaterialSettings,float nearDensity)
     {
         Light activeSunLight = subscribedManager != null ? subscribedManager.Sun : sunLight;
         bool hasSunLight = activeSunLight != null && activeSunLight.type == LightType.Directional;
@@ -902,6 +914,7 @@ public class GlobalVolumetricFog : MonoBehaviour
         
         currentLightColor = currentSunColor * (dayLight * currentSunIntensity * brightness * brightnessMultiplier * colorSpaceMultiplier);
         currentLightColor.a = currentFogColor.a * fadeAlpha;
+        if (nearDensity <= 0f) return; // 远景雾仍使用上面的光照，近景噪声无需生成。
 
         float fogIntensity = 1.15f * (dayLight + moonLight);
         Color ambientFogTint = new Color(
@@ -913,7 +926,7 @@ public class GlobalVolumetricFog : MonoBehaviour
         Color detailColor = new Color(textureBaseColor.r * 0.5f, textureBaseColor.g * 0.5f, textureBaseColor.b * 0.5f,
             0f);
 
-        fogMaterial.SetFloat(DensityId,GetCurrentDensity());
+        fogMaterial.SetFloat(DensityId,nearDensity);
         fogMaterial.SetColor(ColorId,currentFogColor);
         fogMaterial.SetVector(SunDirId,currentSunDirection);
         fogMaterial.SetColor(LightColorId,currentLightColor);
@@ -1033,6 +1046,13 @@ public class GlobalVolumetricFog : MonoBehaviour
         if (meshRenderer == null) meshRenderer = GetComponent<MeshRenderer>();
         if (fogMaterial == null) EnsureRuntimeMaterial();
         if (fogMaterial == null || meshRenderer == null) return;
+        int frame = Time.frameCount;
+        float nearDensity = GetCurrentDensity();
+        if (nearDensity <= 0f)
+        {
+            UpdateNoiseTextures(frame,false,nearDensity);
+            return;
+        }
 
         Texture2D blueNoiseTexture = subscribedManager != null ? subscribedManager.BlueNoiseTexture : null;
         bool applyMaterialSettings = materialSettingsDirty || lastBlueNoiseTexture != blueNoiseTexture;
@@ -1063,8 +1083,7 @@ public class GlobalVolumetricFog : MonoBehaviour
             lastBoundsExtents = extents;
         }
 
-        int frame = Time.frameCount;
-        UpdateNoiseTextures(frame,applyMaterialSettings);
+        UpdateNoiseTextures(frame,applyMaterialSettings,nearDensity);
         if (!Application.isPlaying || lastNoiseAnimationFrame < 0 || frame - lastNoiseAnimationFrame >= 2)
         {
             fogMaterial.SetVector(WindDirectionId,windOffset);

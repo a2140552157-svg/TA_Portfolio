@@ -1150,6 +1150,7 @@ public sealed class BurstSequenceController : MonoBehaviour
 
     [Header("Meteor Descent Post-Process (URP Reuse Pass 1)")]
     public MeteorDescentPostTrack meteorDescentPost = new MeteorDescentPostTrack();
+    public MeteorDescentPostTrack giantMeteorDescentPost = new MeteorDescentPostTrack { enabled = false, startTime = 3.06f, endTime = 4.79f };
 
     // Shader Property IDs（零字符串 GC；各 Shader 已移除多余自播/循环开关，单轨每帧仅写入 1 个浮点进度）
     private static readonly int IdProgress = Shader.PropertyToID("_Progress");
@@ -1545,10 +1546,16 @@ public sealed class BurstSequenceController : MonoBehaviour
         EvaluateMeteorEmergence(timeSec);
         EvaluateYHSmoke(timeSec);
         EvaluateMeteorSwarm(timeSec);
-        EvaluateMeteorDescentPost(timeSec);
+        bool useGiantMeteorPost = IsMeteorPostInWindow(giantMeteorDescentPost, timeSec);
+        if (!useGiantMeteorPost)
+        {
+            if (IsMeteorPostInWindow(meteorDescentPost, timeSec)) EvaluateMeteorDescentPost(timeSec, meteorDescentPost, false);
+            else ClearOnlyMeteorDescentPost();
+        }
         EvaluateCameraRecoil(timeSec);
         // 屏幕空间巨型陨石在相机震退之后刷新，确保震退/FOV变化时依旧 0 延迟死锁云洞正中
         EvaluateGiantMeteor(timeSec);
+        if (useGiantMeteorPost) EvaluateMeteorDescentPost(timeSec, giantMeteorDescentPost, true); // 先更新巨型陨石位置，再取后处理中心。
     }
 
     private void ClearImpactPostIfActive()
@@ -1662,28 +1669,21 @@ public sealed class BurstSequenceController : MonoBehaviour
         }
     }
 
-    private void EvaluateMeteorDescentPost(float timeSec)
+    private bool IsMeteorPostInWindow(MeteorDescentPostTrack post, float timeSec)
     {
-        if (meteorDescentPost == null || !meteorDescentPost.enabled
-            || timeSec < meteorDescentPost.startTime || timeSec > meteorDescentPost.endTime)
-        {
-            ClearOnlyMeteorDescentPost();
-            return;
-        }
+        return post != null && post.enabled && timeSec >= post.startTime && timeSec <= post.endTime
+            && (Application.isPlaying || (previewInEditMode && post.previewInEditMode));
+    }
 
-        if (!Application.isPlaying && (!previewInEditMode || !meteorDescentPost.previewInEditMode))
-        {
-            ClearOnlyMeteorDescentPost();
-            return;
-        }
-
-        float span = Mathf.Max(meteorDescentPost.endTime - meteorDescentPost.startTime, 0.0001f);
-        float u = Mathf.Clamp01((timeSec - meteorDescentPost.startTime) / span);
-        float masterInt = (meteorDescentPost.intensityCurve != null && meteorDescentPost.intensityCurve.length > 0)
-            ? Mathf.Clamp01(meteorDescentPost.intensityCurve.Evaluate(u))
+    private void EvaluateMeteorDescentPost(float timeSec, MeteorDescentPostTrack post, bool followGiantMeteor)
+    {
+        float span = Mathf.Max(post.endTime - post.startTime, 0.0001f);
+        float u = Mathf.Clamp01((timeSec - post.startTime) / span);
+        float masterInt = (post.intensityCurve != null && post.intensityCurve.length > 0)
+            ? Mathf.Clamp01(post.intensityCurve.Evaluate(u))
             : 1f;
-        float scorchInt = (meteorDescentPost.scorchCurve != null && meteorDescentPost.scorchCurve.length > 0)
-            ? Mathf.Clamp01(meteorDescentPost.scorchCurve.Evaluate(u))
+        float scorchInt = (post.scorchCurve != null && post.scorchCurve.length > 0)
+            ? Mathf.Clamp01(post.scorchCurve.Evaluate(u))
             : masterInt;
 
         if (masterInt <= 0.001f && scorchInt <= 0.001f)
@@ -1692,8 +1692,21 @@ public sealed class BurstSequenceController : MonoBehaviour
             return;
         }
 
-        Transform smokeRoot = meteorDescentPost.followMeteorCenter ? ResolveYHSmokeRoot() : null;
-        bool trackWorld = smokeRoot != null && smokeRoot.gameObject.activeInHierarchy;
+        Vector3 worldOrigin = Vector3.zero;
+        bool trackWorld = false;
+        if (post.followMeteorCenter)
+        {
+            if (followGiantMeteor)
+            {
+                trackWorld = appliedGiantMeteor != null && appliedGiantMeteor.TryGetTimelineWorldCenter(out worldOrigin);
+            }
+            else
+            {
+                Transform smokeRoot = ResolveYHSmokeRoot();
+                trackWorld = smokeRoot != null && smokeRoot.gameObject.activeInHierarchy;
+                if (trackWorld) worldOrigin = smokeRoot.position;
+            }
+        }
 
         meteorDescentPostActive = true;
         BurstImpactOverrideState.SetMeteorPost(this, new BurstImpactOverrideState.BlackHoleSettings
@@ -1704,32 +1717,32 @@ public sealed class BurstSequenceController : MonoBehaviour
             normalizedTime = u,
             timelineTime = timeSec,
             useWorldOrigin = trackWorld,
-            worldOrigin = trackWorld ? smokeRoot.position : Vector3.zero,
+            worldOrigin = worldOrigin,
             fallbackCenterUV = new Vector2(0.5f, 0.5f),
-            radialBlurStrength = meteorDescentPost.radialBlurStrength,
-            chromaticSplit = meteorDescentPost.chromaticSplit,
-            innerProtectRadius = meteorDescentPost.innerProtectRadius,
-            innerProtectSoftness = meteorDescentPost.innerProtectSoftness,
-            vignetteStrength = meteorDescentPost.vignetteStrength,
-            vignetteStart = meteorDescentPost.vignetteStart,
-            vignetteSoftness = meteorDescentPost.vignetteSoftness,
-            vignetteColor = meteorDescentPost.vignetteColor,
-            exposureBoost = meteorDescentPost.exposureBoost,
-            warmWashIntensity = meteorDescentPost.warmWashIntensity,
-            coreGlowBoost = meteorDescentPost.coreGlowBoost,
-            warmWashColor = meteorDescentPost.warmWashColor,
+            radialBlurStrength = post.radialBlurStrength,
+            chromaticSplit = post.chromaticSplit,
+            innerProtectRadius = post.innerProtectRadius,
+            innerProtectSoftness = post.innerProtectSoftness,
+            vignetteStrength = post.vignetteStrength,
+            vignetteStart = post.vignetteStart,
+            vignetteSoftness = post.vignetteSoftness,
+            vignetteColor = post.vignetteColor,
+            exposureBoost = post.exposureBoost,
+            warmWashIntensity = post.warmWashIntensity,
+            coreGlowBoost = post.coreGlowBoost,
+            warmWashColor = post.warmWashColor,
             shakeAmplitude = 0f,
             shakeFrequency = 1f,
             shakeDecay = 1f,
             lensPunchStrength = 0f,
             radialTearStrength = 0f,
-            heatHazeStrength = meteorDescentPost.heatHazeStrength,
-            heatWaveFrequency = meteorDescentPost.heatWaveFrequency,
-            heatWaveSpeed = meteorDescentPost.heatWaveSpeed,
-            heatLocalFocus = meteorDescentPost.heatLocalFocus,
-            contrastBoost = meteorDescentPost.contrastBoost,
-            anamorphicFlareStrength = meteorDescentPost.anamorphicFlareStrength,
-            filmGrainStrength = meteorDescentPost.filmGrainStrength
+            heatHazeStrength = post.heatHazeStrength,
+            heatWaveFrequency = post.heatWaveFrequency,
+            heatWaveSpeed = post.heatWaveSpeed,
+            heatLocalFocus = post.heatLocalFocus,
+            contrastBoost = post.contrastBoost,
+            anamorphicFlareStrength = post.anamorphicFlareStrength,
+            filmGrainStrength = post.filmGrainStrength
         });
     }
 

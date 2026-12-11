@@ -7,7 +7,7 @@
 	}
 	SubShader 
 	{  
-		Tags { "RenderType"="Opaque" }
+		Tags { "RenderType"="Opaque" "WeatherMapWind"="SampleUV" }
 		LOD 200
 		Pass { 
 			CGPROGRAM 

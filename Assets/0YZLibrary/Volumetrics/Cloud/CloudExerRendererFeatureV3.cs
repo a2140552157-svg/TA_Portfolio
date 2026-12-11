@@ -623,7 +623,7 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
         private Vector4 cachedWeatherParametersA, cachedWeatherParametersB;
         private Vector3 cachedWeatherWind;
         private Material cachedWeatherMaterial;
-        private bool weatherMapReady;
+        private bool weatherMapReady, weatherMapUsesSampleWind;
         private static readonly Vector2Int[] SubpixelOffsets =
         {
             new Vector2Int(0, 0),
@@ -927,6 +927,7 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             }
             //共享本相机已更新的云参数，不单独推进风动画。
             cloudShadowMat.CopyPropertiesFromMaterial(raymarchMat);
+            cloudShadowMat.SetVector("_WeatherMapWindUV",raymarchMat.GetVector("_WeatherMapWindUV"));
             if(settings.variableBottomNoise) cloudShadowMat.EnableKeyword("ENVIRO_VARIABLE_BOTTOM");
             else cloudShadowMat.DisableKeyword("ENVIRO_VARIABLE_BOTTOM");
             if(IsSuperstormActive()) cloudShadowMat.EnableKeyword("SUPERSTORM_ENABLED");
@@ -1067,6 +1068,7 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             {
                 CoreUtils.Destroy(weatherMapMat);
                 weatherMapMat=CoreUtils.CreateEngineMaterial(settings.weatherMapShader);
+                weatherMapUsesSampleWind = weatherMapMat.GetTag("WeatherMapWind",false) == "SampleUV";
             }
         }
 
@@ -1179,6 +1181,9 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             if(settings.bottomsOffsetNoise!=null) raymarchMat.SetTexture("_BottomsOffsetNoise",settings.bottomsOffsetNoise);
             if(settings.customWeatherMap!=null) raymarchMat.SetTexture("_WeatherMap",settings.customWeatherMap);
             else if(weatherMap!=null) raymarchMat.SetTexture("_WeatherMap",weatherMap);
+            Vector4 weatherMapWindUV = settings.customWeatherMap == null && weatherMapUsesSampleWind
+                ? new Vector4(Mathf.Repeat(weatherAnim.x,1f),Mathf.Repeat(weatherAnim.y,1f),0f,0f) : Vector4.zero;
+            raymarchMat.SetVector("_WeatherMapWindUV",weatherMapWindUV);
             raymarchMat.SetTexture("_BlueNoise",settings.blueNoise);
             raymarchMat.SetTexture("_DownsampledDepth",resources.downsampledDepth);
             raymarchMat.SetMatrix("_InverseProjection",cam.projectionMatrix.inverse);
@@ -1650,7 +1655,8 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             Vector2 weatherLocationOffset=settings.weatherLocationOffset;
             Vector4 parametersA = new Vector4(weatherCoverage,settings.worleyFreq1,settings.worleyFreq2,settings.dilateCoverage);
             Vector4 parametersB = new Vector4(settings.dilateType,settings.cloudTypeModifier,weatherLocationOffset.x,weatherLocationOffset.y);
-            if(weatherMapReady && cachedWeatherMaterial == weatherMapMat && cachedWeatherParametersA.Equals(parametersA) && cachedWeatherParametersB.Equals(parametersB) && cachedWeatherWind.Equals(weatherAnim)) return; // 相同输入直接使用，保留原噪声公式与精度
+            Vector3 bakedWind = weatherMapUsesSampleWind ? Vector3.zero : weatherAnim; // 支持采样端平移的天气图只烘焙静态噪声。
+            if(weatherMapReady && cachedWeatherMaterial == weatherMapMat && cachedWeatherParametersA.Equals(parametersA) && cachedWeatherParametersB.Equals(parametersB) && cachedWeatherWind.Equals(bakedWind)) return;
             weatherMapMat.SetFloat("_CoverageLayer1",weatherCoverage);
             weatherMapMat.SetFloat("_WorleyFreq1Layer1",settings.worleyFreq1);
             weatherMapMat.SetFloat("_WorleyFreq2Layer1",settings.worleyFreq2);
@@ -1658,10 +1664,10 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             weatherMapMat.SetFloat("_DilateTypeLayer1",settings.dilateType);
             weatherMapMat.SetFloat("_CloudsTypeModifierLayer1",settings.cloudTypeModifier);
             weatherMapMat.SetVector("_LocationOffset",new Vector4(weatherLocationOffset.x,weatherLocationOffset.y,0f,0f));
-            weatherMapMat.SetVector("_WindDirectionLayer1",weatherAnim);
+            weatherMapMat.SetVector("_WindDirectionLayer1",bakedWind);
             weatherMapMat.SetVector("_WindDirectionLayer2",Vector4.zero);
             Graphics.Blit(null,weatherMap,weatherMapMat);
-            cachedWeatherParametersA = parametersA; cachedWeatherParametersB = parametersB; cachedWeatherWind = weatherAnim;
+            cachedWeatherParametersA = parametersA; cachedWeatherParametersB = parametersB; cachedWeatherWind = bakedWind;
             cachedWeatherMaterial = weatherMapMat; weatherMapReady = true;
         }
 
