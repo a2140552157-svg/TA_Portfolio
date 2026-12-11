@@ -3018,6 +3018,7 @@ public sealed class BurstSequenceController : MonoBehaviour
 
         Transform rainSmokeSource = rainPoolCount > 0 ? meteorSwarm.rainSmokeSource : null;
         if (rainSmokeSource == template || (rainSmokeSource != null && !rainSmokeSource.TryGetComponent<ParticleSystem>(out _))) rainSmokeSource = null;
+        if (rainPoolCount > 0 && rainSmokeSource == null) rainSmokeSource = template.Find("Prefab_Smoke_Normal_Based_Lit_2");
         int smokeChildIndex = rainSmokeSource != null && rainSmokeSource.parent == template ? rainSmokeSource.GetSiblingIndex() : -1;
 
         try
