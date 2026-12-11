@@ -3221,8 +3221,6 @@ public sealed class BurstSequenceController : MonoBehaviour
         main.prewarm = false;
         main.maxParticles = layer == 0 ? 48 : layer == 1 ? 32 : 22;
         main.ringBufferMode = ParticleSystemRingBufferMode.PauseUntilReplaced; // 满额时用新烟替换旧烟，发射点附近持续补齐。
-        float lifetime = layer == 0 ? 1.55f : layer == 1 ? 1.28f : 1.06f;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(lifetime * 0.82f,lifetime);
 
         var emission = smoke.emission;
         emission.enabled = true;
