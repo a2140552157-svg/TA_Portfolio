@@ -268,10 +268,18 @@ public sealed class BurstSequenceController : MonoBehaviour
         [Range(0f, 30f)] public float recoilDistance = 6.5f;
         [Tooltip("被震退瞬间伴随的广角张开幅度（度；正值拉大广角增强推背冲击，负值做滑动变焦压迫）")]
         [Range(-15f, 35f)] public float fovKick = 12.0f;
+        [Range(45f, 120f)] public float maxFov = 75f;
         [Tooltip("广角冲击后的呼吸回弹比例（0=与机身同向滑行不抵消后退感；有复杂3D前景时可调高出 Dolly-Zoom 呼吸感）")]
         [Range(0f, 1f)] public float fovReturnDecay = 0.0f;
         [Tooltip("起爆瞬间镜头受冲击微微上扬的最大仰角（度；按临界阻尼平滑回正，彻底消除平移滑轨的僵硬感）")]
         [Range(-8f, 8f)] public float pitchKick = 2.6f;
+
+        public float EvaluateFov(float u,float disp)
+        {
+            float decay = Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(0.08f,1f,u)) * Mathf.Clamp01(fovReturnDecay);
+            float start = maxFov - Mathf.Max(0f,fovKick); // 从上限预留冲击幅度，避免叠加场景保存的预览广角
+            return Mathf.Clamp(start + fovKick * disp * (1f - decay),10f,maxFov);
+        }
 
         public static AnimationCurve CreateBounceBackCurve()
         {
@@ -553,10 +561,7 @@ public sealed class BurstSequenceController : MonoBehaviour
     [Serializable]
     public struct Stage2RainSettings
     {
-        public RainLayer near, mid, far, ultra;
-        public int ultraSeed;
-        public float ultraLeft, ultraRight, ultraSpacing, ultraTilt;
-        public float ultraJitter, ultraSpeed;
+        public RainLayer near, mid, far;
         public int seed;
         public float halfWidth, maxTilt, foregroundScale, heightJitter;
         public Vector2 lead, initialSpeed, sizeRange;
@@ -569,13 +574,10 @@ public sealed class BurstSequenceController : MonoBehaviour
         public float closeRatio;
         public bool fragments;
         public float fragmentLife, fragmentSpeed, fragmentNoise, fragmentTrail;
-        public int Total => near.count + mid.count + far.count + ultra.count;
+        public int Total => near.count + mid.count + far.count;
 
         public static Stage2RainSettings Default => new Stage2RainSettings
         {
-            ultra = new RainLayer(3,new Vector2(5.5f,8.5f),0.88f,0.16f,1f,3.6f,1.23f),
-            ultraSeed = 42, ultraLeft = 0.28f, ultraRight = 0.71f, ultraSpacing = 0.16f,
-            ultraTilt = 13f, ultraJitter = 0.09f, ultraSpeed = 0.8f,
             near = new RainLayer(9,new Vector2(150f,220f),0.70f,0.39f,0.72f,2.8f,1f),
             mid = new RainLayer(18,new Vector2(250f,400f),0.67f,0.42f,0.63f,1.65f,2.2f),
             far = new RainLayer(36,new Vector2(450f,700f),0.65f,0.46f,0.54f,1.1f,4.5f),
@@ -586,6 +588,14 @@ public sealed class BurstSequenceController : MonoBehaviour
             brightness = 1f, smokeWidth = 0.46f, smokeLifetime = 1.35f, scatter = 0.8f, fireDuration = 1.55f,
             fragments = true, fragmentLife = 0.65f, fragmentSpeed = 1f, fragmentNoise = 1f, fragmentTrail = 0.35f
         };
+    }
+
+    [Serializable]
+    public sealed class Stage2RainTrack
+    {
+        public bool enabled, previewInEditMode = true, simulateParticlesInEditMode = true;
+        public Transform templateOverride, rainSmokeSource;
+        public Stage2RainSettings settings;
     }
 
     [Serializable]
@@ -605,8 +615,8 @@ public sealed class BurstSequenceController : MonoBehaviour
 
         [Header("群落规模与错峰节奏")]
         [Range(1, 24)] public int meteorCount = 12;
-        [Tooltip("第二镜沿用当前 YHSmoke 模板，分别在近中远三个深度落下。")]
-        public bool rainAfterCut;
+        // 兼容旧场景。首次读取时把第二镜配置复制到独立轨道。
+        [HideInInspector] public bool rainAfterCut;
         [HideInInspector] public int rainCountPerLayer = 10; // 兼容旧场景密度
         [SerializeField, HideInInspector] private Stage2RainSettings rainSettings;
         public Stage2RainSettings Rain
@@ -616,18 +626,6 @@ public sealed class BurstSequenceController : MonoBehaviour
                 if (rainSettings.foregroundScale > 0f)
                 {
                     var saved = rainSettings;
-                    if (saved.ultra.depth.y <= 0f) // 旧场景仅补齐新层，数量为零仍然有效
-                    {
-                        var defaultsUltra = Stage2RainSettings.Default;
-                        saved.ultra = defaultsUltra.ultra;
-                        saved.ultraSeed = defaultsUltra.ultraSeed;
-                        saved.ultraLeft = defaultsUltra.ultraLeft;
-                        saved.ultraRight = defaultsUltra.ultraRight;
-                        saved.ultraSpacing = defaultsUltra.ultraSpacing;
-                        saved.ultraTilt = defaultsUltra.ultraTilt;
-                        saved.ultraJitter = defaultsUltra.ultraJitter;
-                        saved.ultraSpeed = defaultsUltra.ultraSpeed;
-                    }
                     if (saved.fireDuration <= 0f)
                     {
                         saved.scatter = Stage2RainSettings.Default.scatter;
@@ -653,10 +651,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             }
             set => rainSettings = value;
         }
-        [Tooltip("保留旧场景引用，第二镜使用空中轨迹。")]
-        public Transform rainGround;
-        [Tooltip("第二镜复用的粒子子物体。模板已有该物体时直接使用克隆中的对应子物体。")]
-        public Transform rainSmokeSource;
+        [HideInInspector] public Transform rainGround, rainSmokeSource;
         public int randomSeed = 42;
         [Tooltip("错峰入场比例（0=同时出现，0.28=在前 28% 时间窗内依次错开露头）")]
         [Range(0f, 0.75f)] public float staggerSpread = 0.28f;
@@ -1109,7 +1104,22 @@ public sealed class BurstSequenceController : MonoBehaviour
         [Tooltip("在 Scene 视图绘制绿色 3D 弧线轨迹与关键点（选中爆发父节点时可见）")]
         public bool drawSceneArcGizmo = true;
 
-        [Header("切场硬切机位（从看顶空硬切为稍微仰视）")]
+        //--------------------第二镜固定落点--------------------
+        public bool lockEndPose = true;
+        public Vector3 endPosition = new Vector3(159.3814f,-37.2285f,39.2736f);
+        public Vector3 endEuler = new Vector3(-27.356f,148.555f,0.405f);
+        [Range(0f,60f)] public float liftDegrees = 22f;
+        [Range(0.05f,2f)] public float pitchReturnSeconds = 0.45f;
+        [Range(1f,4f)] public float pullbackBoost = 2.1f;
+
+        public float MotionAt(float u)
+        {
+            u = Mathf.Clamp01(u);
+            if (lockEndPose) u = 1f - Mathf.Pow(1f - u,pullbackBoost); // 提前走完弧线的主要位移，保持起止点和总时长
+            return motionCurve != null ? Mathf.Clamp01(motionCurve.Evaluate(u)) : u;
+        }
+
+        [Header("切场硬切机位")]
         [Tooltip("勾选：从 3.05s 震退停驻的位置无缝起飞；取消：从场景主相机原始位置起飞")]
         public bool inheritRecoilStartPosition = true;
         [Tooltip("切场瞬间的局部起点偏移（X=右，Y=上，Z=前；按切场水平朝向计算）")]
@@ -1146,7 +1156,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         [Range(-15f, 15f)] public float whipRollKick = 2.2f;
         [Tooltip("切场瞬间猛拽冲量的达峰时间（秒；越小抽拽越狠，推荐 0.05~0.11s）")]
         [Range(0.03f, 0.30f)] public float whipImpulsePeakSec = 0.075f;
-        [Tooltip("勾选：起始 FOV 自动承接切场前一帧的 FOV（如震退后的 72°）；取消：使用下方手动起始 FOV")]
+        [Tooltip("勾选：起始 FOV 自动承接切场前一帧的 FOV；取消：使用下方手动起始 FOV")]
         public bool inheritStartFov = true;
         [Range(20f, 125f)] public float startFov = 72f;
         [Tooltip("过渡到的目标广角 FOV（度；推荐 85°~95°）")]
@@ -1220,6 +1230,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             drawSceneArcGizmo = true;
             inheritRecoilStartPosition = true;
             startOffset = Vector3.zero;
+            lockEndPose = false;
             cutPitchDegrees = -16f;
             endPitchDegrees = -18f;
             yawOffsetDegrees = 0f;
@@ -1244,6 +1255,7 @@ public sealed class BurstSequenceController : MonoBehaviour
 
         public void ApplySmoothPreset()
         {
+            lockEndPose = false;
             pullbackDistance = 24f;
             dropHeight = 10f;
             arcDropBias = 0.72f;
@@ -1278,6 +1290,26 @@ public sealed class BurstSequenceController : MonoBehaviour
 
     [Header("YHSmoke Companion Meteor Swarm Track")]
     public MeteorSwarmTrack meteorSwarm = new MeteorSwarmTrack();
+
+    [SerializeField, HideInInspector] private Stage2RainTrack stage2Rain = new Stage2RainTrack();
+    public Stage2RainTrack Stage2Rain
+    {
+        get
+        {
+            if (stage2Rain == null) stage2Rain = new Stage2RainTrack();
+            if (stage2Rain.settings.foregroundScale > 0f) return stage2Rain; // 已保存的倍率最小为 0.05，关闭轨道或清空数量不会触发迁移。
+            stage2Rain.settings = meteorSwarm?.Rain ?? Stage2RainSettings.Default;
+            if (meteorSwarm != null)
+            {
+                stage2Rain.enabled = meteorSwarm.rainAfterCut;
+                stage2Rain.templateOverride = meteorSwarm.templateOverride;
+                stage2Rain.rainSmokeSource = meteorSwarm.rainSmokeSource;
+                stage2Rain.previewInEditMode = meteorSwarm.previewInEditMode;
+                stage2Rain.simulateParticlesInEditMode = meteorSwarm.simulateParticlesInEditMode;
+            }
+            return stage2Rain;
+        }
+    }
 
     [Header("Post-Explosion Screen-Space Giant Meteor")]
     public GiantMeteorTrack giantMeteor = new GiantMeteorTrack();
@@ -1359,16 +1391,14 @@ public sealed class BurstSequenceController : MonoBehaviour
     private GameObject swarmPoolRoot;
     private bool stage2RainPrepared;
     private Transform rainForeground, rainClose, rainMid, rainFar;
-    private Transform rainUltra, rainUltraCamera;
-    private const float UltraScale = 0.05f;
     private readonly Dictionary<Material,Material> rainSmokeMaterials = new Dictionary<Material,Material>();
     private static readonly int FireAgeScaleId = Shader.PropertyToID("_FireAgeScale");
-    private int rainPoolNear, rainPoolMid, rainPoolUltra;
+    private int rainPoolNear, rainPoolMid;
     private Transform rainPoolSmokeSource;
     public void RefreshStage2Rain() => stage2RainPrepared = false;
     private Vector3 rainCameraStart, rainCameraControl, rainCameraEnd;
     private int rainPoolFirstSlot, rainPoolCount, preparedRainSeed;
-    private Transform swarmPoolTemplateRef;
+    private Transform swarmPoolTemplateRef, rainPoolTemplateRef;
     private readonly List<SwarmSlot> swarmSlots = new List<SwarmSlot>();
     private SwarmLodStats lastSwarmLodStats;
     public SwarmLodStats LastSwarmLodStats => lastSwarmLodStats;
@@ -1418,11 +1448,8 @@ public sealed class BurstSequenceController : MonoBehaviour
             }
             isPlayingRuntime = playOnEnable;
             if (playOnEnable) currentTime = PlaybackStart;
-            if (meteorSwarm != null && meteorSwarm.enabled && GetStage2RainCount() > 0)
-            {
-                Transform template = ResolveSwarmTemplate();
-                if (template != null) EnsureLayeredSwarmPool(template,Mathf.Clamp(meteorSwarm.meteorCount,1,24),GetStage2RainCount());
-            }
+            int rainCount = GetStage2RainCount();
+            if (rainCount > 0) EnsureLayeredSwarmPool(GetSwarmCount(),rainCount);
             lastEvaluatedTime = float.NaN;
             Evaluate(currentTime);
         }
@@ -2224,13 +2251,13 @@ public sealed class BurstSequenceController : MonoBehaviour
         }
         horizFwd.Normalize();
 
-        Quaternion yawRot = Quaternion.AngleAxis(cameraCutPullback.yawOffsetDegrees, Vector3.up);
-        horizFwd = (yawRot * horizFwd).normalized;
+        if (cameraCutPullback.lockEndPose) horizFwd = Quaternion.AngleAxis(cameraCutPullback.endEuler.y,Vector3.up) * Vector3.forward;
+        else horizFwd = (Quaternion.AngleAxis(cameraCutPullback.yawOffsetDegrees,Vector3.up) * horizFwd).normalized;
         Vector3 horizRight = Vector3.Cross(Vector3.up, horizFwd).normalized;
 
         // 若承接震退停驻位置与 FOV，则按 cut startTime 处震退偏移算出精准起飞点
         Vector3 recoilPosOffset = Vector3.zero;
-        float recoilFovOffset = 0f;
+        float inheritedFov = baseFov;
         if (cameraRecoil != null && cameraRecoil.enabled && cameraCutPullback.startTime >= cameraRecoil.startTime)
         {
             bool afterEnd = cameraCutPullback.startTime > cameraRecoil.endTime;
@@ -2257,18 +2284,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                     recoilPosOffset = backDir * (cameraRecoil.recoilDistance * rDisp);
                 }
 
-                if (cameraCutPullback.inheritStartFov && !cam.orthographic && Mathf.Abs(cameraRecoil.fovKick) > 1e-4f)
-                {
-                    float fovDecay = Mathf.Clamp01(cameraRecoil.fovReturnDecay);
-                    float fovEnv = 1f;
-                    if (fovDecay > 0.001f)
-                    {
-                        float dtFov = Mathf.Clamp01((rU - 0.08f) / 0.92f);
-                        float smoothFov = dtFov * dtFov * (3f - 2f * dtFov);
-                        fovEnv = Mathf.Lerp(1f, 1f - fovDecay, smoothFov);
-                    }
-                    recoilFovOffset = cameraRecoil.fovKick * rDisp * fovEnv;
-                }
+                if (!cam.orthographic) inheritedFov = cameraRecoil.EvaluateFov(rU,rDisp);
             }
         }
 
@@ -2280,6 +2296,14 @@ public sealed class BurstSequenceController : MonoBehaviour
         float latEnd = cameraCutPullback.lateralOffset;
 
         p2 = p0 - horizFwd * backDist - Vector3.up * dropH + horizRight * latEnd;
+        if (cameraCutPullback.lockEndPose)
+        {
+            p2 = cameraCutPullback.endPosition;
+            Vector3 delta = p2 - p0;
+            backDist = -Vector3.Dot(delta,horizFwd);
+            dropH = -delta.y;
+            latEnd = Vector3.Dot(delta,horizRight);
+        }
 
         float bias = Mathf.Clamp(cameraCutPullback.arcDropBias, -1.5f, 1.5f);
         float knee = Mathf.Clamp(cameraCutPullback.arcKneePosition, 0.08f, 0.92f);
@@ -2293,13 +2317,20 @@ public sealed class BurstSequenceController : MonoBehaviour
 
         p1 = p0 - horizFwd * (backDist * p1BackRatio) - Vector3.up * (dropH * p1DropRatio) + horizRight * p1Lat;
 
-        Quaternion baseYawLook = Quaternion.LookRotation(horizFwd, Vector3.up);
-        startRot = Quaternion.Normalize(baseYawLook * Quaternion.Euler(cameraCutPullback.cutPitchDegrees, 0f, cameraCutPullback.rollDegrees));
-        endRot = Quaternion.Normalize(baseYawLook * Quaternion.Euler(cameraCutPullback.endPitchDegrees, 0f, cameraCutPullback.rollDegrees));
-
-        resolvedStartFov = cameraCutPullback.inheritStartFov
-            ? Mathf.Clamp(baseFov + recoilFovOffset, 10f, 150f)
-            : Mathf.Clamp(cameraCutPullback.startFov, 10f, 150f);
+        if (cameraCutPullback.lockEndPose)
+        {
+            Vector3 angles = cameraCutPullback.endEuler;
+            endRot = Quaternion.Euler(angles);
+            angles.x = Mathf.Max(-89f,angles.x - cameraCutPullback.liftDegrees);
+            startRot = Quaternion.Euler(angles);
+        }
+        else
+        {
+            Quaternion baseYawLook = Quaternion.LookRotation(horizFwd,Vector3.up);
+            startRot = Quaternion.Normalize(baseYawLook * Quaternion.Euler(cameraCutPullback.cutPitchDegrees,0f,cameraCutPullback.rollDegrees));
+            endRot = Quaternion.Normalize(baseYawLook * Quaternion.Euler(cameraCutPullback.endPitchDegrees,0f,cameraCutPullback.rollDegrees));
+        }
+        resolvedStartFov = Mathf.Clamp(cameraCutPullback.inheritStartFov ? inheritedFov : cameraCutPullback.startFov,10f,150f);
         resolvedCam = cam;
         return true;
     }
@@ -2328,6 +2359,7 @@ public sealed class BurstSequenceController : MonoBehaviour
 
         bool allowRecoil = !allowCutPullback && cameraRecoil != null && cameraRecoil.enabled
             && (Application.isPlaying || (previewInEditMode && cameraRecoil.previewInEditMode));
+        bool beforeRecoil = allowRecoil && timeSec < cameraRecoil.startTime;
         if (allowRecoil)
         {
             bool afterEnd = timeSec > cameraRecoil.endTime;
@@ -2341,7 +2373,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             && (Application.isPlaying || (previewInEditMode && cameraBumpySway.previewInEditMode))
             && timeSec >= cameraBumpySway.startTime && timeSec <= cameraBumpySway.endTime;
 
-        if (!allowCutPullback && !allowRecoil && !allowSway)
+        if (!allowCutPullback && !allowRecoil && !beforeRecoil && !allowSway)
         {
             return;
         }
@@ -2351,7 +2383,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         {
             cam = cameraCutPullback.targetCamera;
         }
-        if (cam == null && allowRecoil)
+        if (cam == null && (allowRecoil || beforeRecoil))
         {
             cam = ResolveRecoilCamera();
         }
@@ -2393,15 +2425,19 @@ public sealed class BurstSequenceController : MonoBehaviour
             float localT = Mathf.Max(0f, timeSec - cameraCutPullback.startTime);
             float u = Mathf.Clamp01(localT / span);
 
-            float moveS = cameraCutPullback.motionCurve != null
-                ? Mathf.Clamp01(cameraCutPullback.motionCurve.Evaluate(u))
-                : u;
+            float moveS = cameraCutPullback.MotionAt(u);
+            float pitchS = moveS;
+            if (cameraCutPullback.lockEndPose)
+            {
+                float remaining = 1f - Mathf.Clamp01(localT / Mathf.Clamp(cameraCutPullback.pitchReturnSeconds,0.001f,span));
+                pitchS = 1f - remaining * remaining; // 前段快速压回，末端角速度归零
+            }
             float fovS = cameraCutPullback.fovCurve != null
                 ? Mathf.Clamp01(cameraCutPullback.fovCurve.Evaluate(u))
                 : u;
 
             Vector3 desiredWorldPos = EvaluateQuadraticBezier(p0, p1, p2, moveS);
-            Quaternion desiredWorldRot = Quaternion.Slerp(startRot, endRot, moveS);
+            Quaternion desiredWorldRot = Quaternion.Slerp(startRot,endRot,pitchS);
 
             // 切场瞬间绝对秒数临界阻尼冲量（与轨道总时长解耦，保证瞬间抽拽顿挫干脆利落）
             float peakSec = Mathf.Clamp(cameraCutPullback.whipImpulsePeakSec, 0.03f, 0.30f);
@@ -2462,22 +2498,10 @@ public sealed class BurstSequenceController : MonoBehaviour
 
             totalPosDelta += backDir * (cameraRecoil.recoilDistance * disp);
 
-            // FOV 错相呼吸：起爆初段吃满广角冲击，随后在机身微漂期间柔和回弹，营造电影感 Dolly-Zoom
-            if (!cam.orthographic && Mathf.Abs(cameraRecoil.fovKick) > 1e-4f)
+            if (!cam.orthographic)
             {
-                float fovDecay = Mathf.Clamp01(cameraRecoil.fovReturnDecay);
-                float fovEnv = 1f;
-                if (fovDecay > 0.001f)
-                {
-                    float dtFov = Mathf.Clamp01((u - 0.08f) / 0.92f);
-                    float smoothFov = dtFov * dtFov * (3f - 2f * dtFov);
-                    fovEnv = Mathf.Lerp(1f, 1f - fovDecay, smoothFov);
-                }
-
-                float desiredFovDelta = cameraRecoil.fovKick * disp * fovEnv;
-                float baseFov = cam.fieldOfView;
-                clampedFov = Mathf.Clamp(baseFov + desiredFovDelta, 10f, 150f);
-                actualFovDelta = clampedFov - baseFov;
+                clampedFov = cameraRecoil.EvaluateFov(u,disp);
+                actualFovDelta = clampedFov - cam.fieldOfView;
             }
 
             // 临界阻尼冲击微仰抬头：起爆瞬间急扬（峰值约 u=0.14），随后无回弹平滑回正至 0°
@@ -2493,6 +2517,11 @@ public sealed class BurstSequenceController : MonoBehaviour
                     totalRotDelta = Quaternion.AngleAxis(-pitchDeg, Vector3.right);
                 }
             }
+        }
+        else if (beforeRecoil && !cam.orthographic)
+        {
+            clampedFov = cameraRecoil.EvaluateFov(0f,0f);
+            actualFovDelta = clampedFov - cam.fieldOfView;
         }
 
         if (allowSway && swayScale > 1e-4f)
@@ -2549,7 +2578,6 @@ public sealed class BurstSequenceController : MonoBehaviour
         appliedCamRotDelta = totalRotDelta;
         appliedCamFovDelta = actualFovDelta;
         // 用含抖动的最终机位校正近景，整条轨迹始终按相同深度比例投影。
-        if (stage2RainPrepared && rainUltra != null) rainUltra.SetPositionAndRotation(camTf.position,camTf.rotation);
         if (stage2RainPrepared && rainMid != null) rainMid.position = camTf.position * (1f - rainMid.localScale.x);
         if (stage2RainPrepared && rainFar != null) rainFar.position = camTf.position * (1f - rainFar.localScale.x);
         if (stage2RainPrepared && rainClose != null) rainClose.position = Vector3.Lerp(camTf.position,rainForeground.position,rainClose.localScale.x);
@@ -2793,11 +2821,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             }
             basis.origin += backDir * (cameraRecoil.recoilDistance * endDisp);
 
-            if (!basis.ortho && Mathf.Abs(cameraRecoil.fovKick) > 1e-4f)
-            {
-                float endFovEnv = 1f - Mathf.Clamp01(cameraRecoil.fovReturnDecay);
-                basis.fov = Mathf.Clamp(basis.fov + cameraRecoil.fovKick * endDisp * endFovEnv, 10f, 150f);
-            }
+            if (!basis.ortho) basis.fov = cameraRecoil.EvaluateFov(1f,endDisp);
         }
 
         return basis;
@@ -3101,8 +3125,9 @@ public sealed class BurstSequenceController : MonoBehaviour
             else DestroyImmediate(mat);
         }
         rainSmokeMaterials.Clear();
-        rainForeground = rainClose = rainMid = rainFar = rainUltra = rainUltraCamera = null;
-        swarmPoolTemplateRef = null;
+        rainForeground = rainClose = rainMid = rainFar = null;
+        swarmPoolTemplateRef = rainPoolTemplateRef = rainPoolSmokeSource = null;
+        rainPoolFirstSlot = rainPoolCount = 0;
         stage2RainPrepared = false;
         lastSwarmLodStats = default;
     }
@@ -3123,55 +3148,38 @@ public sealed class BurstSequenceController : MonoBehaviour
         }
     }
 
-    private void EnsureLayeredSwarmPool(Transform template,int firstRainSlot,int total)
+    private void EnsureLayeredSwarmPool(int firstRainSlot,int total)
     {
-        Stage2RainSettings rain = meteorSwarm.Rain;
-        if (rainPoolFirstSlot != firstRainSlot || rainPoolCount != total || rainPoolNear != rain.near.count ||
-            rainPoolMid != rain.mid.count || rainPoolUltra != rain.ultra.count || rainPoolSmokeSource != meteorSwarm.rainSmokeSource) RestoreMeteorSwarm();
+        var track = Stage2Rain;
+        Stage2RainSettings rain = track.settings;
+        Transform template = firstRainSlot > 0 ? ResolveSwarmTemplate() : null;
+        Transform rainTemplate = total > 0 ? (track.templateOverride != null ? track.templateOverride : ResolveYHSmokeRoot()) : null;
+        if (template == null) firstRainSlot = 0;
+        if (rainTemplate == null) total = 0;
+        if (swarmPoolRoot != null && rainPoolFirstSlot == firstRainSlot && rainPoolCount == total &&
+            swarmPoolTemplateRef == template && rainPoolTemplateRef == rainTemplate && swarmSlots.Count == firstRainSlot + total &&
+            (total == 0 || (rainPoolNear == rain.near.count && rainPoolMid == rain.mid.count && rainPoolSmokeSource == track.rainSmokeSource))) return;
+
+        RestoreMeteorSwarm();
+        if (firstRainSlot + total == 0) return;
+        swarmPoolRoot = new GameObject("[YHSmokeSwarmPool_Transient]");
+        swarmPoolRoot.hideFlags = HideFlags.HideAndDontSave;
+        swarmPoolRoot.SetActive(false);
+        swarmPoolTemplateRef = template;
+        rainPoolTemplateRef = rainTemplate;
         rainPoolFirstSlot = firstRainSlot;
         rainPoolCount = total;
         rainPoolNear = rain.near.count;
         rainPoolMid = rain.mid.count;
-        rainPoolUltra = rain.ultra.count;
-        rainPoolSmokeSource = meteorSwarm.rainSmokeSource;
-        EnsureSwarmPool(template,firstRainSlot + total);
+        rainPoolSmokeSource = track.rainSmokeSource;
+        // 共用模板时一次建池，指定不同模板时按各自的槽位范围追加。
+        if (firstRainSlot > 0 && template != rainTemplate) AppendSwarmSlots(template,firstRainSlot);
+        if (total > 0) AppendSwarmSlots(rainTemplate,firstRainSlot + total);
+        swarmPoolRoot.SetActive(true);
     }
 
-    private void EnsureSwarmPool(Transform template, int desiredCount)
+    private void AppendSwarmSlots(Transform template,int desiredCount)
     {
-        if (template == null || desiredCount <= 0)
-        {
-            RestoreMeteorSwarm();
-            return;
-        }
-
-        if (swarmPoolRoot == null || !ReferenceEquals(swarmPoolTemplateRef, template))
-        {
-            RestoreMeteorSwarm();
-            swarmPoolRoot = new GameObject("[YHSmokeSwarmPool_Transient]");
-            swarmPoolRoot.hideFlags = HideFlags.HideAndDontSave;
-            swarmPoolRoot.SetActive(false); // 克隆先保持未激活，避免在装配时启动粒子和激波。
-            swarmPoolTemplateRef = template;
-        }
-
-        while (swarmSlots.Count > desiredCount)
-        {
-            int lastIdx = swarmSlots.Count - 1;
-            SwarmSlot extra = swarmSlots[lastIdx];
-            swarmSlots.RemoveAt(lastIdx);
-            if (extra != null)
-            {
-                if (extra.bowShock != null) extra.bowShock.RestoreParentSmokeLod();
-                if (extra.root != null)
-                {
-                    if (Application.isPlaying) Destroy(extra.root.gameObject);
-                    else DestroyImmediate(extra.root.gameObject);
-                }
-            }
-        }
-
-        if (swarmSlots.Count >= desiredCount) return;
-
         // 克隆前临时将模板复原到干净原始缩放与满血粒子发射基准，避免克隆继承预览中缩放/LOD 态
         MeteorBowShock tplBowShock = template.GetComponentInChildren<MeteorBowShock>(includeInactive: true);
         if (tplBowShock != null) tplBowShock.RestoreParentSmokeLod();
@@ -3189,7 +3197,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         template.localScale = cleanScale;
         if (tplRock != null) tplRock.localRotation = cleanRockRot;
 
-        Transform rainSmokeSource = rainPoolCount > 0 ? meteorSwarm.rainSmokeSource : null;
+        Transform rainSmokeSource = rainPoolCount > 0 ? rainPoolSmokeSource : null;
         if (rainSmokeSource == template || (rainSmokeSource != null && !rainSmokeSource.TryGetComponent<ParticleSystem>(out _))) rainSmokeSource = null;
         if (rainPoolCount > 0 && rainSmokeSource == null) rainSmokeSource = template.Find("Prefab_Smoke_Normal_Based_Lit_2");
         int smokeChildIndex = rainSmokeSource != null && rainSmokeSource.parent == template ? rainSmokeSource.GetSiblingIndex() : -1;
@@ -3200,8 +3208,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             {
                 int offset = swarmSlots.Count - rainPoolFirstSlot;
                 bool isRainSlot = rainPoolCount > 0 && offset >= 0;
-                bool ultra = isRainSlot && offset >= rainPoolCount - rainPoolUltra; // 独立追加，原三层的索引不变
-                int layer = ultra || offset < rainPoolNear ? 0 : offset < rainPoolNear + rainPoolMid ? 1 : 2;
+                int layer = offset < rainPoolNear ? 0 : offset < rainPoolNear + rainPoolMid ? 1 : 2;
                 bool shockOnly = isRainSlot && layer > 0 && tplBowShock != null && tplBowShock.transform != template;
                 // 中远景仅复制激波，按 LOD 共用网格与实例化材质，省去逐颗烟雾和碎片。
                 GameObject cloneGo = Instantiate(shockOnly ? tplBowShock.gameObject : template.gameObject,swarmPoolRoot.transform);
@@ -3231,17 +3238,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                     bowShock = cloneTf.GetComponentInChildren<MeteorBowShock>(includeInactive: true),
                     fragments = cloneTf.GetComponentInChildren<MeteorSecondaryFragments>(includeInactive: true)
                 };
-                if (ultra)
-                {
-                    if (rainUltra == null)
-                    {
-                        rainUltra = new GameObject("RainUltra") { hideFlags = HideFlags.HideAndDontSave }.transform;
-                        rainUltra.SetParent(swarmPoolRoot.transform,false);
-                        rainUltra.localScale = Vector3.one * UltraScale;
-                    }
-                    cloneTf.SetParent(rainUltra,false);
-                }
-                else if (isRainSlot && layer == 0)
+                if (isRainSlot && layer == 0)
                 {
                     if (rainForeground == null)
                     {
@@ -3267,7 +3264,6 @@ public sealed class BurstSequenceController : MonoBehaviour
         }
         finally
         {
-            swarmPoolRoot.SetActive(true);
             template.localScale = curTplScale;
             if (tplRock != null) tplRock.localRotation = curRockRot;
             if (tplBowShock != null && template.gameObject.activeInHierarchy)
@@ -3294,7 +3290,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         MeteorSecondaryFragments tplFrag = tpl != null ? tpl.GetComponentInChildren<MeteorSecondaryFragments>(includeInactive: true) : null;
         if (tplFrag != null) tplFrag.RefreshLodNow();
 
-        for (int i = 0; i < swarmSlots.Count; i++)
+        for (int i = 0; i < rainPoolFirstSlot; i++)
         {
             SwarmSlot slot = swarmSlots[i];
             if (slot == null) continue;
@@ -3328,16 +3324,24 @@ public sealed class BurstSequenceController : MonoBehaviour
         else stats.culledCount++;
     }
 
+    private int GetSwarmCount()
+    {
+        if (meteorSwarm == null || !meteorSwarm.enabled || (!Application.isPlaying && (!previewInEditMode || !meteorSwarm.previewInEditMode))) return 0;
+        return Mathf.Clamp(meteorSwarm.meteorCount,1,24);
+    }
+
     private int GetStage2RainCount()
     {
-        return meteorSwarm.rainAfterCut && cameraCutPullback != null && cameraCutPullback.enabled
-            ? meteorSwarm.Rain.Total : 0;
+        var track = Stage2Rain;
+        if (!track.enabled || cameraCutPullback == null || !cameraCutPullback.enabled) return 0;
+        if (!Application.isPlaying && (!previewInEditMode || !track.previewInEditMode)) return 0;
+        return track.settings.Total;
     }
 
     private void PrepareStage2Rain(FixedCameraBasis basis,FixedCameraBasis startBasis,int firstSlot,float start,float end)
     {
         HideAllSwarmSlots();
-        Stage2RainSettings rain = meteorSwarm.Rain;
+        Stage2RainSettings rain = Stage2Rain.settings;
         int closeCount = Mathf.Clamp(rain.closeCount,0,rain.near.count), selected = 0;
         int margin = Mathf.Min(rain.near.count / 4,(rain.near.count - closeCount) / 2);
         if (rainForeground != null) rainForeground.localScale = Vector3.one * rain.foregroundScale;
@@ -3352,11 +3356,9 @@ public sealed class BurstSequenceController : MonoBehaviour
         int slotIndex = firstSlot, seed = rain.seed;
         Vector3 groundForward = Vector3.ProjectOnPlane(basis.forward,Vector3.up).normalized;
         Vector3 groundRight = Vector3.Cross(Vector3.up,groundForward);
-        for (int layer = 0; layer < 4; layer++)
+        for (int layer = 0; layer < 3; layer++)
         {
-            bool ultra = layer == 3;
-            if (ultra) seed = rain.ultraSeed;
-            RainLayer settings = ultra ? rain.ultra : layer == 0 ? rain.near : layer == 1 ? rain.mid : rain.far;
+            RainLayer settings = layer == 0 ? rain.near : layer == 1 ? rain.mid : rain.far;
             int layerCount = settings.count;
             Vector2 depthRange = settings.depth;
             float top = settings.top, bottom = settings.bottom, scale = settings.scale;
@@ -3389,7 +3391,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                     slot.bowShock.maxSpeedStrength = 0.95f * rain.brightness;
                     slot.bowShock.idleStrength = 0.52f * rain.brightness;
                 }
-                if ((layer == 0 || ultra) && slot.fragments != null)
+                if (layer == 0 && slot.fragments != null)
                 {
                     slot.fragments.gameObject.SetActive(rain.fragments);
                     slot.fragments.rainLife = rain.fragmentLife;
@@ -3398,77 +3400,52 @@ public sealed class BurstSequenceController : MonoBehaviour
                     slot.fragments.rainTrail = rain.fragmentTrail;
                     slot.particlesRefreshedAfterEnable = false;
                 }
-                Vector3 cutPosition;
-                float phase;
-                if (ultra)
+                float cell = (column + Mathf.Lerp(0.12f,0.88f,SwarmHash01(seed,index,0))) / layerCount;
+                // 相邻几颗共享一部分偏移，保留两端覆盖，中间形成疏密变化。
+                float group = SwarmHash01(seed + layer,column / 3,9) * 2f - 1f;
+                float offset = group * 0.85f + (SwarmHash01(seed,index,10) - 0.5f) * 0.9f;
+                if (column > 0 && column < layerCount - 1) cell = Mathf.Clamp01(cell + rain.scatter * offset / layerCount);
+                float x = Mathf.Lerp(0.5f - rain.halfWidth,0.5f + rain.halfWidth,cell); // 给视野扩到 90° 和相机后拉留出两侧余量
+                float depth = Mathf.Lerp(depthRange.x,depthRange.y,SwarmHash01(seed,index,1));
+                float drift = (x - 0.5f) * (top - bottom) * Mathf.Lerp(0.12f,0.24f,SwarmHash01(seed,index,3));
+                float phase = rain.scatter * (SwarmHash01(seed,index,11) * 2f - 1f);
+                float fromY = top + phase * 0.12f + rain.heightJitter * Mathf.Lerp(-0.11f,0.11f,SwarmHash01(seed,index,2));
+                float toY = Mathf.Min(fromY - 0.12f,bottom + phase * 0.11f + rain.heightJitter * Mathf.Lerp(-0.13f,0.15f,SwarmHash01(seed,index,7)));
+                Vector3 cutPosition = startBasis.ProjectViewportPoint(depth,new Vector2(x,fromY),true,Vector2.zero);
+                slot.rainTo = basis.ProjectViewportPoint(depth,new Vector2(x + drift,toY),true,Vector2.zero);
+                if (layer == 0)
                 {
-                    // 相机局部坐标中只改变 XY，起终点共用同一深度，镜头后拉也不会迎面飞来。
-                    bool left = column == 0 || (column > 2 && column % 2 == 1);
-                    int rank = column / 2, sideCount = left ? Mathf.Max(1,layerCount / 2) : (layerCount + 1) / 2;
-                    float room = left ? rain.ultraLeft : 1f - rain.ultraRight;
-                    float spacing = Mathf.Min(rain.ultraSpacing,room / Mathf.Max(1,sideCount - 1));
-                    float x = left ? rain.ultraLeft - rank * spacing : rain.ultraRight + rank * spacing;
-                    float depth = Mathf.Lerp(depthRange.x,depthRange.y,SwarmHash01(seed,index,1)) / UltraScale;
-                    float startH = startBasis.ortho ? startBasis.orthoSize / UltraScale : depth * Mathf.Tan(startBasis.fov * 0.5f * Mathf.Deg2Rad);
-                    float endH = basis.ortho ? basis.orthoSize / UltraScale : depth * Mathf.Tan(basis.fov * 0.5f * Mathf.Deg2Rad);
-                    phase = SwarmHash01(seed,index,11) * 2f - 1f;
-                    float fromY = top + rain.ultraJitter * phase;
-                    float toY = Mathf.Min(fromY - 0.12f,bottom + rain.ultraJitter * (2f * SwarmHash01(seed,index,7) - 1f));
-                    cutPosition = new Vector3((2f * x - 1f) * startH * basis.aspect,(2f * fromY - 1f) * startH,depth);
-                    float drop = Mathf.Max(0.1f * endH,cutPosition.y - (2f * toY - 1f) * endH);
-                    float slope = Mathf.Tan(rain.ultraTilt * Mathf.Deg2Rad) * (left ? -1f : 1f);
-                    slot.rainTo = cutPosition + new Vector3(drop * slope,-drop,0f);
+                    // 每颗只取一次地面偏移，起终点同步移动，保留原来的飞行节奏。
+                    float dx = (SwarmHash01(seed,index,13) * 2f - 1f) * rain.nearXZJitter.x * depth;
+                    float dz = (SwarmHash01(seed,index,17) * 2f - 1f) * rain.nearXZJitter.y * depth;
+                    Vector3 shift = groundRight * dx + groundForward * dz;
+                    cutPosition += shift;
+                    slot.rainTo += shift;
+                    depth += Vector3.Dot(shift,basis.forward); // 用平移后的终点深度校正外倾角
                 }
-                else
-                {
-                    float cell = (column + Mathf.Lerp(0.12f,0.88f,SwarmHash01(seed,index,0))) / layerCount;
-                    // 相邻几颗共享一部分偏移，保留两端覆盖，中间形成疏密变化。
-                    float group = SwarmHash01(seed + layer,column / 3,9) * 2f - 1f;
-                    float offset = group * 0.85f + (SwarmHash01(seed,index,10) - 0.5f) * 0.9f;
-                    if (column > 0 && column < layerCount - 1) cell = Mathf.Clamp01(cell + rain.scatter * offset / layerCount);
-                    float x = Mathf.Lerp(0.5f - rain.halfWidth,0.5f + rain.halfWidth,cell); // 给视野扩到 90° 和相机后拉留出两侧余量
-                    float depth = Mathf.Lerp(depthRange.x,depthRange.y,SwarmHash01(seed,index,1));
-                    float drift = (x - 0.5f) * (top - bottom) * Mathf.Lerp(0.12f,0.24f,SwarmHash01(seed,index,3));
-                    phase = rain.scatter * (SwarmHash01(seed,index,11) * 2f - 1f);
-                    float fromY = top + phase * 0.12f + rain.heightJitter * Mathf.Lerp(-0.11f,0.11f,SwarmHash01(seed,index,2));
-                    float toY = Mathf.Min(fromY - 0.12f,bottom + phase * 0.11f + rain.heightJitter * Mathf.Lerp(-0.13f,0.15f,SwarmHash01(seed,index,7)));
-                    cutPosition = startBasis.ProjectViewportPoint(depth,new Vector2(x,fromY),true,Vector2.zero);
-                    slot.rainTo = basis.ProjectViewportPoint(depth,new Vector2(x + drift,toY),true,Vector2.zero);
-                    if (layer == 0)
-                    {
-                        // 每颗只取一次地面偏移，起终点同步移动，保留原来的飞行节奏。
-                        float dx = (SwarmHash01(seed,index,13) * 2f - 1f) * rain.nearXZJitter.x * depth;
-                        float dz = (SwarmHash01(seed,index,17) * 2f - 1f) * rain.nearXZJitter.y * depth;
-                        Vector3 shift = groundRight * dx + groundForward * dz;
-                        cutPosition += shift;
-                        slot.rainTo += shift;
-                        depth += Vector3.Dot(shift,basis.forward); // 用平移后的终点深度校正外倾角
-                    }
-                    // 把起点投到拉镜结束时的终点深度平面，按画面中的实际落差限制外倾。
-                    Vector3 viewOffset = cutPosition - basis.origin;
-                    if (!basis.ortho) viewOffset *= depth / Mathf.Max(Vector3.Dot(viewOffset,basis.forward),0.01f);
-                    Vector3 travel = slot.rainTo - (basis.origin + viewOffset);
-                    float halfHeight = basis.ortho ? basis.orthoSize : depth * Mathf.Tan(basis.fov * 0.5f * Mathf.Deg2Rad);
-                    float side = Vector3.Dot(viewOffset,basis.right) / Mathf.Max(halfHeight * basis.aspect,0.001f);
-                    float tilt = rain.maxTilt * Mathf.Clamp01(Mathf.Abs(side) * 1.5f);
-                    float maxDrift = Mathf.Max(0f,-Vector3.Dot(travel,basis.up)) * Mathf.Tan(tilt * Mathf.Deg2Rad);
-                    float lateral = Vector3.Dot(travel,basis.right);
-                    slot.rainTo += basis.right * (Mathf.Clamp(lateral,-maxDrift,maxDrift) - lateral);
-                }
+                // 把起点投到拉镜结束时的终点深度平面，按画面中的实际落差限制外倾。
+                Vector3 viewOffset = cutPosition - basis.origin;
+                if (!basis.ortho) viewOffset *= depth / Mathf.Max(Vector3.Dot(viewOffset,basis.forward),0.01f);
+                Vector3 travel = slot.rainTo - (basis.origin + viewOffset);
+                float halfHeight = basis.ortho ? basis.orthoSize : depth * Mathf.Tan(basis.fov * 0.5f * Mathf.Deg2Rad);
+                float side = Vector3.Dot(viewOffset,basis.right) / Mathf.Max(halfHeight * basis.aspect,0.001f);
+                float tilt = rain.maxTilt * Mathf.Clamp01(Mathf.Abs(side) * 1.5f);
+                float maxDrift = Mathf.Max(0f,-Vector3.Dot(travel,basis.up)) * Mathf.Tan(tilt * Mathf.Deg2Rad);
+                float lateral = Vector3.Dot(travel,basis.right);
+                slot.rainTo += basis.right * (Mathf.Clamp(lateral,-maxDrift,maxDrift) - lateral);
                 float lead = Mathf.Lerp(rain.lead.x,rain.lead.y,SwarmHash01(seed,index,4));
                 slot.rainStartTime = start - lead;
                 slot.rainEndTime = end;
                 slot.rainInitialSpeed = Mathf.Lerp(rain.initialSpeed.x,rain.initialSpeed.y,SwarmHash01(seed,index,8));
-                slot.rainInitialSpeed = ultra ? rain.ultraSpeed : Mathf.Clamp(slot.rainInitialSpeed - phase * 0.45f,0.05f,1.9f);
+                slot.rainInitialSpeed = Mathf.Clamp(slot.rainInitialSpeed - phase * 0.45f,0.05f,1.9f);
                 float cutU = lead / (end - start + lead);
                 float cutProgress = cutU * Mathf.Lerp(slot.rainInitialSpeed,1f,cutU);
                 slot.rainFrom = Vector3.LerpUnclamped(slot.rainTo,cutPosition,1f / (1f - cutProgress)); // 反推切镜前的轨迹，首帧火头落在指定位置
-                if (ultra) slot.root.localRotation = Quaternion.LookRotation(slot.rainFrom - slot.rainTo,Vector3.forward);
-                else slot.root.rotation = Quaternion.LookRotation(slot.rainFrom - slot.rainTo,basis.forward); // 局部 -Z 指向飞行方向
-                Vector3 size = slot.baseScale * (scale * (ultra ? 1f : Mathf.Lerp(rain.sizeRange.x,rain.sizeRange.y,SwarmHash01(seed,index,5))));
-                size.z *= settings.stretch * (ultra ? 1f : 1f + rain.scatter * Mathf.Lerp(-0.32f,0.32f,SwarmHash01(seed,index,12)));
+                slot.root.rotation = Quaternion.LookRotation(slot.rainFrom - slot.rainTo,basis.forward); // 局部 -Z 指向飞行方向
+                Vector3 size = slot.baseScale * (scale * Mathf.Lerp(rain.sizeRange.x,rain.sizeRange.y,SwarmHash01(seed,index,5)));
+                size.z *= settings.stretch * (1f + rain.scatter * Mathf.Lerp(-0.32f,0.32f,SwarmHash01(seed,index,12)));
                 slot.root.localScale = close ? size / rain.closeRatio : size; // 抵消父级缩放，保留实际尺寸
-                if (layer == 1 || layer == 2)
+                if (layer > 0)
                 {
                     float pathRadius = Mathf.Max(Vector3.Distance(cutPosition,startBasis.origin),Vector3.Distance(slot.rainTo,startBasis.origin));
                     float shell = slot.bowShock != null ? slot.bowShock.shellLength * size.z * 1.32f + slot.bowShock.outerRadius * size.x * 1.5f : 0f;
@@ -3585,7 +3562,8 @@ public sealed class BurstSequenceController : MonoBehaviour
 
     private void EvaluateStage2Rain(float timeSec,float start,float end,int firstSlot,int count,ref SwarmLodStats stats)
     {
-        if (!stage2RainPrepared || preparedRainSeed != meteorSwarm.Rain.seed)
+        var track = Stage2Rain;
+        if (!stage2RainPrepared || preparedRainSeed != track.settings.seed)
         {
             if (!TryGetCutPullbackControlPoints(out Camera camera,out rainCameraStart,out rainCameraControl,out rainCameraEnd,out Quaternion startRot,out Quaternion rotation,out float startFov)) return;
             FixedCameraBasis basis = new FixedCameraBasis
@@ -3600,15 +3578,13 @@ public sealed class BurstSequenceController : MonoBehaviour
             startBasis.right = startRot * Vector3.right;
             startBasis.up = startRot * Vector3.up;
             startBasis.fov = startFov;
-            rainUltraCamera = camera.transform;
             PrepareStage2Rain(basis,startBasis,firstSlot,start,end);
         }
 
         // 以相机为中心等比压缩近景，保持投影大小和飞行轨迹，避开大陨石深度。
         float pullback = Mathf.Clamp01((timeSec - start) / Mathf.Max(cameraCutPullback.endTime - start,0.0001f));
-        if (cameraCutPullback.motionCurve != null) pullback = Mathf.Clamp01(cameraCutPullback.motionCurve.Evaluate(pullback));
+        pullback = cameraCutPullback.MotionAt(pullback);
         Vector3 cameraPos = EvaluateQuadraticBezier(rainCameraStart,rainCameraControl,rainCameraEnd,pullback);
-        if (rainUltra != null && rainUltraCamera != null) rainUltra.SetPositionAndRotation(rainUltraCamera.position,rainUltraCamera.rotation);
         if (rainMid != null) rainMid.position = cameraPos * (1f - rainMid.localScale.x);
         if (rainFar != null) rainFar.position = cameraPos * (1f - rainFar.localScale.x);
         if (rainForeground != null)
@@ -3626,7 +3602,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             slot.root.localPosition = Vector3.LerpUnclamped(slot.rainFrom,slot.rainTo,progress);
             bool activated = !slot.root.gameObject.activeSelf;
             if (activated) slot.root.gameObject.SetActive(true);
-            if (activated && !playing && slot.bowShock != null && !Mathf.Approximately(meteorSwarm.Rain.brightness,1f))
+            if (activated && !playing && slot.bowShock != null && !Mathf.Approximately(track.settings.brightness,1f))
             {
                 // 编辑模式没有运行时速度更新，保留原 LOD 参数并单独调节实例亮度。
                 var renderer = slot.bowShock.GetComponent<MeshRenderer>();
@@ -3634,7 +3610,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                 {
                     if (editMpb == null) editMpb = new MaterialPropertyBlock();
                     renderer.GetPropertyBlock(editMpb);
-                    editMpb.SetFloat("_DynamicStrength",renderer.sharedMaterial.GetFloat("_DynamicStrength") * meteorSwarm.Rain.brightness);
+                    editMpb.SetFloat("_DynamicStrength",renderer.sharedMaterial.GetFloat("_DynamicStrength") * track.settings.brightness);
                     renderer.SetPropertyBlock(editMpb);
                 }
             }
@@ -3649,7 +3625,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                 slot.particlesRefreshedAfterEnable = true;
             }
             bool restart = activated || !slot.wasVisibleInPlay || age + 0.05f < slot.lastAgeInPlay;
-            bool preview = !playing && meteorSwarm.simulateParticlesInEditMode && (restart || Mathf.Abs(age - slot.lastAgeInPlay) >= 0.05f);
+            bool preview = !playing && track.simulateParticlesInEditMode && (restart || Mathf.Abs(age - slot.lastAgeInPlay) >= 0.05f);
             if ((playing && restart) || preview)
             {
                 foreach (ParticleSystem ps in slot.particles)
@@ -3677,50 +3653,39 @@ public sealed class BurstSequenceController : MonoBehaviour
             AccumulateLodStat(ref stats, cachedMainBowShock);
         }
 
-        if (meteorSwarm == null || !meteorSwarm.enabled)
-        {
-            RestoreMeteorSwarm();
-            lastSwarmLodStats = stats;
-            return;
-        }
-
-        if (!Application.isPlaying && (!previewInEditMode || !meteorSwarm.previewInEditMode))
-        {
-            RestoreMeteorSwarm();
-            lastSwarmLodStats = stats;
-            return;
-        }
-
-        Transform template = ResolveSwarmTemplate();
-        if (template == null)
-        {
-            RestoreMeteorSwarm();
-            lastSwarmLodStats = stats;
-            return;
-        }
-
-        int count = Mathf.Clamp(meteorSwarm.meteorCount,1,24), rainCount = GetStage2RainCount();
+        int count = GetSwarmCount(), rainCount = GetStage2RainCount();
         if (rainCount > 0 && timeSec >= cameraCutPullback.startTime && timeSec < totalDuration)
         {
-            EnsureLayeredSwarmPool(template,count,rainCount);
-            EvaluateStage2Rain(timeSec,cameraCutPullback.startTime,totalDuration,count,rainCount,ref stats);
+            EnsureLayeredSwarmPool(count,rainCount);
+            if (rainPoolCount > 0) EvaluateStage2Rain(timeSec,cameraCutPullback.startTime,totalDuration,rainPoolFirstSlot,rainPoolCount,ref stats);
+            else HideAllSwarmSlots();
             lastSwarmLodStats = stats;
             return;
         }
-        if (stage2RainPrepared) HideAllSwarmSlots();
+        if (count == 0)
+        {
+            if (rainCount == 0) RestoreMeteorSwarm();
+            else HideAllSwarmSlots();
+            lastSwarmLodStats = stats;
+            return;
+        }
 
         float start = meteorSwarm.startTime;
         float end = Mathf.Max(meteorSwarm.endTime, start + 0.05f);
-        bool inWindow = timeSec >= start && timeSec <= end;
-
-        if (!inWindow)
+        if (timeSec < start || timeSec > end)
         {
             HideAllSwarmSlots();
             lastSwarmLodStats = stats;
             return;
         }
 
-        EnsureLayeredSwarmPool(template,count,rainCount);
+        if (stage2RainPrepared) HideAllSwarmSlots();
+        EnsureLayeredSwarmPool(count,rainCount);
+        if (rainPoolFirstSlot == 0)
+        {
+            lastSwarmLodStats = stats;
+            return;
+        }
 
         FixedCameraBasis basis = ResolveFixedYHSmokeCameraBasis(true);
         float span = end - start;
