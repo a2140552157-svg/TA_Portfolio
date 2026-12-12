@@ -531,6 +531,54 @@ public sealed class BurstSequenceController : MonoBehaviour
     }
 
     [Serializable]
+    public struct RainLayer
+    {
+        public int count;
+        public Vector2 depth;
+        public float top, bottom, scale, radius;
+        public float stretch;
+
+        public RainLayer(int count,Vector2 depth,float top,float bottom,float scale,float radius,float stretch)
+        {
+            this.count = count;
+            this.depth = depth;
+            this.top = top;
+            this.bottom = bottom;
+            this.scale = scale;
+            this.radius = radius;
+            this.stretch = stretch;
+        }
+    }
+
+    [Serializable]
+    public struct Stage2RainSettings
+    {
+        public RainLayer near, mid, far;
+        public int seed;
+        public float halfWidth, maxTilt, foregroundScale, heightJitter;
+        public Vector2 lead, initialSpeed, sizeRange;
+        public float brightness, smokeWidth, smokeLifetime;
+        public float scatter, fireDuration;
+        public int closeCount;
+        public float closeRatio;
+        public bool fragments;
+        public float fragmentLife, fragmentSpeed, fragmentNoise, fragmentTrail;
+        public int Total => near.count + mid.count + far.count;
+
+        public static Stage2RainSettings Default => new Stage2RainSettings
+        {
+            near = new RainLayer(9,new Vector2(150f,220f),0.70f,0.39f,0.72f,2.8f,1f),
+            mid = new RainLayer(18,new Vector2(250f,400f),0.67f,0.42f,0.63f,1.65f,2.2f),
+            far = new RainLayer(36,new Vector2(450f,700f),0.65f,0.46f,0.54f,1.1f,4.5f),
+            closeCount = 3, closeRatio = 0.65f,
+            seed = 42, halfWidth = 0.588f, maxTilt = 28f, foregroundScale = 0.2f, heightJitter = 1f,
+            lead = new Vector2(0.38f,0.62f), initialSpeed = new Vector2(0.78f,0.98f), sizeRange = new Vector2(0.82f,1.18f),
+            brightness = 1f, smokeWidth = 0.46f, smokeLifetime = 1.35f, scatter = 0.8f, fireDuration = 1.55f,
+            fragments = true, fragmentLife = 0.65f, fragmentSpeed = 1f, fragmentNoise = 1f, fragmentTrail = 0.35f
+        };
+    }
+
+    [Serializable]
     public sealed class MeteorSwarmTrack
     {
         public bool enabled = true;
@@ -549,8 +597,36 @@ public sealed class BurstSequenceController : MonoBehaviour
         [Range(1, 24)] public int meteorCount = 12;
         [Tooltip("第二镜沿用当前 YHSmoke 模板，分别在近中远三个深度落下。")]
         public bool rainAfterCut;
-        [Range(1, 12)] public int rainCountPerLayer = 10;
-        [Tooltip("第二镜陨石接触的平面，使用此物体的局部 Y 轴作为地面法线。")]
+        [HideInInspector] public int rainCountPerLayer = 10; // 兼容旧场景密度
+        [SerializeField, HideInInspector] private Stage2RainSettings rainSettings;
+        public Stage2RainSettings Rain
+        {
+            get
+            {
+                if (rainSettings.foregroundScale > 0f)
+                {
+                    var saved = rainSettings;
+                    if (saved.fireDuration <= 0f)
+                    {
+                        saved.scatter = Stage2RainSettings.Default.scatter;
+                        saved.fireDuration = Stage2RainSettings.Default.fireDuration;
+                    }
+                    if (saved.closeRatio <= 0f)
+                    {
+                        saved.closeCount = Stage2RainSettings.Default.closeCount;
+                        saved.closeRatio = Stage2RainSettings.Default.closeRatio;
+                    }
+                    return saved;
+                }
+                Stage2RainSettings defaults = Stage2RainSettings.Default;
+                defaults.near.count = Mathf.RoundToInt(Mathf.Clamp(rainCountPerLayer,1,12) * 0.9f);
+                defaults.mid.count = defaults.near.count * 2;
+                defaults.far.count = defaults.near.count * 4;
+                return defaults;
+            }
+            set => rainSettings = value;
+        }
+        [Tooltip("保留旧场景引用，第二镜使用空中轨迹。")]
         public Transform rainGround;
         [Tooltip("第二镜复用的粒子子物体。模板已有该物体时直接使用克隆中的对应子物体。")]
         public Transform rainSmokeSource;
@@ -1219,17 +1295,25 @@ public sealed class BurstSequenceController : MonoBehaviour
         public ParticleSystem[] particles;
         public ParticleSystem rainSmoke;
         public ParticleSystem.Particle[] rainPreviewParticles;
+        public float rainSmokeDistanceRate, rainSmokeSize, rainSmokeLife;
         public bool particlesRefreshedAfterEnable;
         public MeteorBowShock bowShock;
         public MeteorSecondaryFragments fragments;
         public bool wasVisibleInPlay;
         public float lastAgeInPlay = -1f;
-        public float rainStartTime, rainImpactTime, rainInitialSpeed;
+        public float rainStartTime, rainEndTime, rainInitialSpeed;
         public Vector3 rainFrom, rainTo;
     }
 
     private GameObject swarmPoolRoot;
     private bool stage2RainPrepared;
+    private Transform rainForeground, rainClose;
+    private readonly Dictionary<Material,Material> rainSmokeMaterials = new Dictionary<Material,Material>();
+    private static readonly int FireAgeScaleId = Shader.PropertyToID("_FireAgeScale");
+    private int rainPoolNear, rainPoolMid;
+    private Transform rainPoolSmokeSource;
+    public void RefreshStage2Rain() => stage2RainPrepared = false;
+    private Vector3 rainCameraStart, rainCameraControl, rainCameraEnd;
     private int rainPoolFirstSlot, rainPoolCount, preparedRainSeed;
     private Transform swarmPoolTemplateRef;
     private readonly List<SwarmSlot> swarmSlots = new List<SwarmSlot>();
@@ -1330,6 +1414,7 @@ public sealed class BurstSequenceController : MonoBehaviour
 
     private void OnValidate()
     {
+        RefreshStage2Rain();
         totalDuration = Mathf.Max(totalDuration, 0.2f);
         currentTime = Mathf.Clamp(currentTime, 0f, totalDuration);
         lastEvaluatedTime = float.NaN;
@@ -2393,6 +2478,8 @@ public sealed class BurstSequenceController : MonoBehaviour
         appliedCamPosDelta = totalPosDelta;
         appliedCamRotDelta = totalRotDelta;
         appliedCamFovDelta = actualFovDelta;
+        // 用含抖动的最终机位校正近景，整条轨迹始终按相同深度比例投影。
+        if (stage2RainPrepared && rainClose != null) rainClose.position = Vector3.Lerp(camTf.position,rainForeground.position,rainClose.localScale.x);
         hasAppliedCameraRecoil = true;
     }
 
@@ -2935,6 +3022,13 @@ public sealed class BurstSequenceController : MonoBehaviour
             swarmPoolRoot = null;
         }
 
+        foreach (Material mat in rainSmokeMaterials.Values)
+        {
+            if (Application.isPlaying) Destroy(mat);
+            else DestroyImmediate(mat);
+        }
+        rainSmokeMaterials.Clear();
+        rainForeground = rainClose = null;
         swarmPoolTemplateRef = null;
         stage2RainPrepared = false;
         lastSwarmLodStats = default;
@@ -2956,12 +3050,17 @@ public sealed class BurstSequenceController : MonoBehaviour
         }
     }
 
-    private void EnsureLayeredSwarmPool(Transform template,int firstRainSlot,int countPerLayer)
+    private void EnsureLayeredSwarmPool(Transform template,int firstRainSlot,int total)
     {
-        if (rainPoolFirstSlot != firstRainSlot || rainPoolCount != countPerLayer) RestoreMeteorSwarm();
+        Stage2RainSettings rain = meteorSwarm.Rain;
+        if (rainPoolFirstSlot != firstRainSlot || rainPoolCount != total || rainPoolNear != rain.near.count ||
+            rainPoolMid != rain.mid.count || rainPoolSmokeSource != meteorSwarm.rainSmokeSource) RestoreMeteorSwarm();
         rainPoolFirstSlot = firstRainSlot;
-        rainPoolCount = countPerLayer;
-        EnsureSwarmPool(template,firstRainSlot + countPerLayer * 3);
+        rainPoolCount = total;
+        rainPoolNear = rain.near.count;
+        rainPoolMid = rain.mid.count;
+        rainPoolSmokeSource = meteorSwarm.rainSmokeSource;
+        EnsureSwarmPool(template,firstRainSlot + total);
     }
 
     private void EnsureSwarmPool(Transform template, int desiredCount)
@@ -3025,23 +3124,26 @@ public sealed class BurstSequenceController : MonoBehaviour
         {
             while (swarmSlots.Count < desiredCount)
             {
-                GameObject cloneGo = Instantiate(template.gameObject, swarmPoolRoot.transform);
+                int offset = swarmSlots.Count - rainPoolFirstSlot;
+                bool isRainSlot = rainPoolCount > 0 && offset >= 0;
+                int layer = offset < rainPoolNear ? 0 : offset < rainPoolNear + rainPoolMid ? 1 : 2;
+                bool shockOnly = isRainSlot && layer > 0 && tplBowShock != null && tplBowShock.transform != template;
+                // 中远景仅复制激波，按 LOD 共用网格与实例化材质，省去逐颗烟雾和碎片。
+                GameObject cloneGo = Instantiate(shockOnly ? tplBowShock.gameObject : template.gameObject,swarmPoolRoot.transform);
                 cloneGo.name = $"YHSmoke_Swarm_{swarmSlots.Count:00}";
                 cloneGo.SetActive(false);
                 SetHideFlagsRecursive(cloneGo, HideFlags.HideAndDontSave);
 
-                int slotIndex = swarmSlots.Count;
-                bool isRainSlot = rainPoolCount > 0 && slotIndex >= rainPoolFirstSlot;
                 Transform cloneTf = cloneGo.transform;
                 ParticleSystem rainSmoke = null;
-                if (isRainSlot && rainSmokeSource != null)
+                if (isRainSlot && !shockOnly && rainSmokeSource != null)
                 {
                     Transform smoke = smokeChildIndex >= 0 ? cloneTf.GetChild(smokeChildIndex) : Instantiate(rainSmokeSource,cloneTf,false);
                     SetHideFlagsRecursive(smoke.gameObject,HideFlags.HideAndDontSave);
                     smoke.gameObject.SetActive(true);
                     rainSmoke = smoke.GetComponent<ParticleSystem>();
                 }
-                Transform cloneRock = FindMeteorRockChild(cloneTf);
+                Transform cloneRock = shockOnly ? null : FindMeteorRockChild(cloneTf);
                 SwarmSlot slot = new SwarmSlot
                 {
                     root = cloneTf,
@@ -3054,7 +3156,16 @@ public sealed class BurstSequenceController : MonoBehaviour
                     bowShock = cloneTf.GetComponentInChildren<MeteorBowShock>(includeInactive: true),
                     fragments = cloneTf.GetComponentInChildren<MeteorSecondaryFragments>(includeInactive: true)
                 };
-                if (isRainSlot) ConfigureStage2RainSlot(slot,(slotIndex - rainPoolFirstSlot) / rainPoolCount);
+                if (isRainSlot && layer == 0)
+                {
+                    if (rainForeground == null)
+                    {
+                        rainForeground = new GameObject("RainForeground") { hideFlags = HideFlags.HideAndDontSave }.transform;
+                        rainForeground.SetParent(swarmPoolRoot.transform,false);
+                    }
+                    cloneTf.SetParent(rainForeground,false);
+                }
+                if (isRainSlot) ConfigureStage2RainSlot(slot,layer);
                 swarmSlots.Add(slot);
             }
         }
@@ -3124,115 +3235,161 @@ public sealed class BurstSequenceController : MonoBehaviour
     private int GetStage2RainCount()
     {
         return meteorSwarm.rainAfterCut && cameraCutPullback != null && cameraCutPullback.enabled
-            ? Mathf.Clamp(meteorSwarm.rainCountPerLayer,1,12) : 0;
+            ? meteorSwarm.Rain.Total : 0;
     }
 
-    private void PrepareStage2Rain(FixedCameraBasis basis,int firstSlot,int count,float start,float end)
+    private void PrepareStage2Rain(FixedCameraBasis basis,FixedCameraBasis startBasis,int firstSlot,float start,float end)
     {
         HideAllSwarmSlots();
-        Transform ground = meteorSwarm.rainGround;
-        Vector3 groundNormal = ground != null ? ground.up : Vector3.up;
-        Vector3 groundPoint = ground != null ? ground.position : basis.origin - Vector3.up * 12f;
-        Plane groundPlane = new Plane(groundNormal,groundPoint);
-        Vector3 groundRight = Vector3.ProjectOnPlane(basis.right,groundNormal).normalized;
-        Vector3 groundForward = Vector3.ProjectOnPlane(basis.forward,groundNormal).normalized;
-        float duration = end - start;
+        Stage2RainSettings rain = meteorSwarm.Rain;
+        int closeCount = Mathf.Clamp(rain.closeCount,0,rain.near.count), selected = 0;
+        int margin = Mathf.Min(rain.near.count / 4,(rain.near.count - closeCount) / 2);
+        if (rainForeground != null) rainForeground.localScale = Vector3.one * rain.foregroundScale;
+        if (closeCount > 0 && rainClose == null)
+        {
+            rainClose = new GameObject("RainClose") { hideFlags = HideFlags.HideAndDontSave }.transform;
+            rainClose.SetParent(rainForeground,false);
+        }
+        if (rainClose != null) rainClose.localScale = Vector3.one * rain.closeRatio;
+        foreach (Material mat in rainSmokeMaterials.Values) mat.SetFloat(FireAgeScaleId,3f / rain.fireDuration);
+        int slotIndex = firstSlot, seed = rain.seed;
         for (int layer = 0; layer < 3; layer++)
         {
-            Vector2 depthRange = layer == 0 ? new Vector2(67f,104f) : layer == 1 ? new Vector2(152f,188f) : new Vector2(238f,269f);
-            float scale = layer == 0 ? 0.70f : layer == 1 ? 0.55f : 0.37f;
-            for (int column = 0; column < count; column++)
+            RainLayer settings = layer == 0 ? rain.near : layer == 1 ? rain.mid : rain.far;
+            int layerCount = settings.count;
+            Vector2 depthRange = settings.depth;
+            float top = settings.top, bottom = settings.bottom, scale = settings.scale;
+            for (int column = 0; column < layerCount; column++,slotIndex++)
             {
-                int index = firstSlot + layer * count + column, seed = meteorSwarm.randomSeed;
-                SwarmSlot slot = swarmSlots[index];
-                float x = Mathf.Lerp(0.07f,0.93f,SwarmHash01(seed,index,0));
-                if (layer == 0 && Mathf.Abs(x - 0.5f) < 0.10f) x += x < 0.5f ? -0.10f : 0.10f;
+                int index = column < (9 << layer) ? (12 + 9 * ((1 << layer) - 1)) + column : 100 + layer * 100 + column; // 固定各层随机序列，保留原构图
+                SwarmSlot slot = swarmSlots[slotIndex];
+                float fraction = closeCount > 1 ? (float)selected / (closeCount - 1) : 0.5f;
+                bool close = layer == 0 && selected < closeCount && column == Mathf.RoundToInt(Mathf.Lerp(margin,layerCount - 1 - margin,fraction));
+                if (close) selected++;
+                if (layer == 0)
+                {
+                    Transform parent = close ? rainClose : rainForeground;
+                    if (slot.root.parent != parent)
+                    {
+                        slot.root.SetParent(parent,false);
+                        foreach (ParticleSystem ps in slot.particles)
+                        {
+                            if (ps == null) continue;
+                            var main = ps.main;
+                            if (main.simulationSpace == ParticleSystemSimulationSpace.Custom) main.customSimulationSpace = parent;
+                        }
+                    }
+                }
+                if (slot.bowShock != null)
+                {
+                    slot.bowShock.outerRadius = settings.radius;
+                    slot.bowShock.maxSpeedStrength = 0.95f * rain.brightness;
+                    slot.bowShock.idleStrength = 0.52f * rain.brightness;
+                }
+                if (layer == 0 && slot.fragments != null)
+                {
+                    slot.fragments.gameObject.SetActive(rain.fragments);
+                    slot.fragments.rainLife = rain.fragmentLife;
+                    slot.fragments.rainSpeed = rain.fragmentSpeed;
+                    slot.fragments.rainNoise = rain.fragmentNoise;
+                    slot.fragments.rainTrail = rain.fragmentTrail;
+                    slot.particlesRefreshedAfterEnable = false;
+                }
+                float cell = (column + Mathf.Lerp(0.12f,0.88f,SwarmHash01(seed,index,0))) / layerCount;
+                // 相邻几颗共享一部分偏移，保留两端覆盖，中间形成疏密变化。
+                float group = SwarmHash01(seed + layer,column / 3,9) * 2f - 1f;
+                float offset = group * 0.85f + (SwarmHash01(seed,index,10) - 0.5f) * 0.9f;
+                if (column > 0 && column < layerCount - 1) cell = Mathf.Clamp01(cell + rain.scatter * offset / layerCount);
+                float x = Mathf.Lerp(0.5f - rain.halfWidth,0.5f + rain.halfWidth,cell); // 给视野扩到 90° 和相机后拉留出两侧余量
                 float depth = Mathf.Lerp(depthRange.x,depthRange.y,SwarmHash01(seed,index,1));
-                float top = Mathf.Lerp(0.57f,1.15f,SwarmHash01(seed,index,2));
-                float lateral = Mathf.Lerp(-0.19f,0.19f,SwarmHash01(seed,index,3)) + (x - 0.5f) * 0.09f;
-                float forward = Mathf.Lerp(-0.15f,0.13f,SwarmHash01(seed,index,6));
-                Vector3 direction = (-groundNormal + groundRight * lateral + groundForward * forward).normalized;
-                slot.root.localScale = slot.baseScale * (scale * Mathf.Lerp(0.70f,1.26f,SwarmHash01(seed,index,5)));
-                slot.root.rotation = Quaternion.LookRotation(-direction,basis.forward); // 迎风鼻尖是局部 -Z。
-                slot.rainFrom = basis.ProjectViewportPoint(depth,new Vector2(x,top),true,Vector2.zero);
-                float noseOffset = slot.bowShock != null ? slot.bowShock.noseStandoff * Mathf.Abs(slot.root.lossyScale.z) : 0f;
-                if (slot.bowShock != null && layer < 2 && slot.bowShock.includeOuterShockFront) noseOffset *= 1.18f;
-                float distanceToGround = groundPlane.GetDistanceToPoint(slot.rainFrom) / -Vector3.Dot(groundNormal,direction);
-                slot.rainTo = slot.rainFrom + direction * Mathf.Max(0f,distanceToGround - noseOffset);
-                slot.rainStartTime = start + duration * Mathf.Lerp(-0.14f,0.26f,SwarmHash01(seed,index,4));
-                int landingOrder = ((column + layer * 3) % count) * 3 + (2 - layer);
-                float landingPhase = (landingOrder + Mathf.Lerp(0.16f,0.84f,SwarmHash01(seed,index,7))) / (count * 3);
-                slot.rainImpactTime = start + duration * Mathf.Lerp(0.38f,0.95f,landingPhase);
-                slot.rainInitialSpeed = Mathf.Lerp(0.18f,0.54f,SwarmHash01(seed,index,8));
+                float drift = (x - 0.5f) * (top - bottom) * Mathf.Lerp(0.12f,0.24f,SwarmHash01(seed,index,3));
+                float phase = rain.scatter * (SwarmHash01(seed,index,11) * 2f - 1f);
+                float fromY = top + phase * 0.12f + rain.heightJitter * Mathf.Lerp(-0.11f,0.11f,SwarmHash01(seed,index,2));
+                float toY = Mathf.Min(fromY - 0.12f,bottom + phase * 0.11f + rain.heightJitter * Mathf.Lerp(-0.13f,0.15f,SwarmHash01(seed,index,7)));
+                Vector3 cutPosition = startBasis.ProjectViewportPoint(depth,new Vector2(x,fromY),true,Vector2.zero);
+                slot.rainTo = basis.ProjectViewportPoint(depth,new Vector2(x + drift,toY),true,Vector2.zero);
+                // 把起点投到拉镜结束时的终点深度平面，按画面中的实际落差限制外倾。
+                Vector3 viewOffset = cutPosition - basis.origin;
+                if (!basis.ortho) viewOffset *= depth / Mathf.Max(Vector3.Dot(viewOffset,basis.forward),0.01f);
+                Vector3 travel = slot.rainTo - (basis.origin + viewOffset);
+                float halfHeight = basis.ortho ? basis.orthoSize : depth * Mathf.Tan(basis.fov * 0.5f * Mathf.Deg2Rad);
+                float side = Vector3.Dot(viewOffset,basis.right) / Mathf.Max(halfHeight * basis.aspect,0.001f);
+                float tilt = rain.maxTilt * Mathf.Clamp01(Mathf.Abs(side) * 1.5f);
+                float maxDrift = Mathf.Max(0f,-Vector3.Dot(travel,basis.up)) * Mathf.Tan(tilt * Mathf.Deg2Rad);
+                float lateral = Vector3.Dot(travel,basis.right);
+                slot.rainTo += basis.right * (Mathf.Clamp(lateral,-maxDrift,maxDrift) - lateral);
+                float lead = Mathf.Lerp(rain.lead.x,rain.lead.y,SwarmHash01(seed,index,4));
+                slot.rainStartTime = start - lead;
+                slot.rainEndTime = end;
+                slot.rainInitialSpeed = Mathf.Lerp(rain.initialSpeed.x,rain.initialSpeed.y,SwarmHash01(seed,index,8));
+                slot.rainInitialSpeed = Mathf.Clamp(slot.rainInitialSpeed - phase * 0.45f,0.05f,1.9f);
+                float cutU = lead / (end - start + lead);
+                float cutProgress = cutU * Mathf.Lerp(slot.rainInitialSpeed,1f,cutU);
+                slot.rainFrom = Vector3.LerpUnclamped(slot.rainTo,cutPosition,1f / (1f - cutProgress)); // 反推切镜前的轨迹，首帧火头落在指定位置
+                slot.root.rotation = Quaternion.LookRotation(slot.rainFrom - slot.rainTo,basis.forward); // 局部 -Z 指向飞行方向
+                Vector3 size = slot.baseScale * (scale * Mathf.Lerp(rain.sizeRange.x,rain.sizeRange.y,SwarmHash01(seed,index,5)));
+                size.z *= settings.stretch * (1f + rain.scatter * Mathf.Lerp(-0.32f,0.32f,SwarmHash01(seed,index,12)));
+                slot.root.localScale = close ? size / rain.closeRatio : size; // 抵消父级缩放，保留实际尺寸
+                if (slot.rainSmoke != null)
+                {
+                    var main = slot.rainSmoke.main;
+                    main.startSizeMultiplier = slot.rainSmokeSize * rain.smokeWidth;
+                    main.startLifetimeMultiplier = slot.rainSmokeLife * rain.smokeLifetime;
+                    var em = slot.rainSmoke.emission;
+                    float flight = slot.rainEndTime - slot.rainStartTime;
+                    float distance = Vector3.Distance(slot.rainFrom,slot.rainTo);
+                    float distanceBudget = Mathf.Max(slot.rainSmoke.main.maxParticles - em.rateOverTimeMultiplier * flight,1f);
+                    em.rateOverDistanceMultiplier = Mathf.Min(slot.rainSmokeDistanceRate,distanceBudget / Mathf.Max(distance,1f)); // 把有限粒子分到完整轨迹，给老粒子留出变灰的时间。
+                }
             }
         }
         stage2RainPrepared = true;
-        preparedRainSeed = meteorSwarm.randomSeed;
+        preparedRainSeed = rain.seed;
     }
 
-    private static void ConfigureStage2RainSlot(SwarmSlot slot,int layer)
+    private void ConfigureStage2RainSlot(SwarmSlot slot,int layer)
     {
         if (slot.bowShock != null)
         {
             slot.bowShock.enableLod = true;
             slot.bowShock.forceLodPreview = layer;
-<<<<<<< HEAD
-            slot.bowShock.outerRadius = 4f;
-            slot.rainBowShockActive = slot.bowShock.gameObject.activeSelf;
-=======
-            if (layer == 2)
-            {
-                slot.bowShock.respondToFallSpeed = false;
-                slot.bowShock.shellLength = Mathf.Max(slot.bowShock.shellLength,16f);
-                slot.bowShock.outerRadius *= 0.72f; // 远景以细长火线为主，缩小透明覆盖面积。
-            }
+            slot.bowShock.shellLength = 17f;
+            slot.bowShock.tailFlare = 0.16f;
         }
-        if (slot.fragments != null)
-        {
-            slot.fragments.enabled = layer == 0 && slot.fragments.enabled;
-            slot.fragments.fireballCount = Mathf.Min(slot.fragments.fireballCount,8);
-            slot.fragments.debrisCount = Mathf.Min(slot.fragments.debrisCount,18);
->>>>>>> parent of 873f103 (1)
-        }
-
-        float lifetime = layer == 0 ? 1.10f : layer == 1 ? 0.85f : 0.64f;
-        int particleCap = layer == 0 ? 24 : layer == 1 ? 14 : 8;
+        if (layer == 0 && slot.fragments != null) slot.fragments.followRainParent = true;
         foreach (ParticleSystem ps in slot.particles)
         {
             if (ps == null) continue;
-            if (ps == slot.rainSmoke)
-            {
-                ConfigureRainSmoke(ps,layer);
-                continue;
-            }
             var main = ps.main;
             main.prewarm = false;
-            main.maxParticles = Mathf.Min(main.maxParticles,particleCap);
-            ParticleSystem.MinMaxCurve authoredLifetime = main.startLifetime;
-            if (authoredLifetime.mode == ParticleSystemCurveMode.TwoConstants)
-                main.startLifetime = new ParticleSystem.MinMaxCurve(Mathf.Min(authoredLifetime.constantMin,lifetime),Mathf.Min(authoredLifetime.constantMax,lifetime));
-            else main.startLifetimeMultiplier = Mathf.Min(main.startLifetimeMultiplier,lifetime);
-            var emission = ps.emission;
-            emission.rateOverTimeMultiplier = Mathf.Min(emission.rateOverTimeMultiplier,particleCap * 0.65f);
-            emission.rateOverDistanceMultiplier = Mathf.Min(emission.rateOverDistanceMultiplier,layer == 0 ? 0.48f : layer == 1 ? 0.25f : 0.13f);
+            if (layer == 0)
+            {
+                main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                main.customSimulationSpace = slot.root.parent;
+                // 第二镜同源烟粒子共用一份材质，第一镜继续使用原材质。
+                var smokeRenderer = ps.GetComponent<ParticleSystemRenderer>();
+                Material source = smokeRenderer != null ? smokeRenderer.sharedMaterial : null;
+                if (source != null && source.HasProperty(FireAgeScaleId))
+                {
+                    if (!rainSmokeMaterials.TryGetValue(source,out Material shared))
+                    {
+                        shared = new Material(source) { hideFlags = HideFlags.HideAndDontSave };
+                        rainSmokeMaterials.Add(source,shared);
+                    }
+                    smokeRenderer.sharedMaterial = shared;
+                }
+                main.simulationSpace = ParticleSystemSimulationSpace.Custom;
+            }
+            else main.simulationSpace = ParticleSystemSimulationSpace.World;
+            int cap = ps == slot.rainSmoke ? (layer == 0 ? 192 : layer == 1 ? 100 : 52) : (layer == 0 ? 24 : layer == 1 ? 14 : 8);
+            main.maxParticles = Mathf.Min(main.maxParticles,cap);
+            if (ps == slot.rainSmoke)
+            {
+                slot.rainSmokeSize = main.startSizeMultiplier;
+                slot.rainSmokeLife = main.startLifetimeMultiplier;
+                slot.rainSmokeDistanceRate = ps.emission.rateOverDistanceMultiplier;
+            }
         }
-    }
-
-    private static void ConfigureRainSmoke(ParticleSystem smoke,int layer)
-    {
-        var main = smoke.main;
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.emitterVelocityMode = ParticleSystemEmitterVelocityMode.Transform;
-        main.prewarm = false;
-        main.maxParticles = layer == 0 ? 48 : layer == 1 ? 32 : 22;
-        main.ringBufferMode = ParticleSystemRingBufferMode.PauseUntilReplaced; // 满额时用新烟替换旧烟，发射点附近持续补齐。
-        float lifetime = layer == 0 ? 1.55f : layer == 1 ? 1.28f : 1.06f;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(lifetime * 0.82f,lifetime);
-
-        var emission = smoke.emission;
-        emission.enabled = true;
-        emission.rateOverTime = layer == 0 ? 5f : 0f;
-        emission.rateOverDistance = layer == 0 ? 1.10f : layer == 1 ? 0.82f : 0.57f; // 只给指定烟尾设置独立的空间发射密度。
     }
 
     private static void PreviewStage2RainSmoke(SwarmSlot slot,float u,float progress)
@@ -3249,7 +3406,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         smoke.Emit(count);
 
         count = smoke.GetParticles(slot.rainPreviewParticles);
-        float speed = slot.rainInitialSpeed, flightTime = slot.rainImpactTime - slot.rainStartTime;
+        float speed = slot.rainInitialSpeed, flightTime = slot.rainEndTime - slot.rainStartTime;
         for (int i = 0; i < count; i++)
         {
             ParticleSystem.Particle particle = slot.rainPreviewParticles[i];
@@ -3264,56 +3421,78 @@ public sealed class BurstSequenceController : MonoBehaviour
 
     private void EvaluateStage2Rain(float timeSec,float start,float end,int firstSlot,int count,ref SwarmLodStats stats)
     {
-        if (!stage2RainPrepared || preparedRainSeed != meteorSwarm.randomSeed)
+        if (!stage2RainPrepared || preparedRainSeed != meteorSwarm.Rain.seed)
         {
-            if (!TryGetCutPullbackControlPoints(out Camera camera,out _,out _,out Vector3 origin,out _,out Quaternion rotation,out _)) return;
+            if (!TryGetCutPullbackControlPoints(out Camera camera,out rainCameraStart,out rainCameraControl,out rainCameraEnd,out Quaternion startRot,out Quaternion rotation,out float startFov)) return;
             FixedCameraBasis basis = new FixedCameraBasis
             {
-                origin = origin, forward = rotation * Vector3.forward, right = rotation * Vector3.right, up = rotation * Vector3.up,
+                origin = rainCameraEnd, forward = rotation * Vector3.forward, right = rotation * Vector3.right, up = rotation * Vector3.up,
                 fov = cameraCutPullback.targetFov, aspect = Mathf.Max(0.1f,camera.aspect), ortho = camera.orthographic,
                 orthoSize = camera.orthographicSize, hasCamera = true
             };
-            PrepareStage2Rain(basis,firstSlot,count,start,end);
+            FixedCameraBasis startBasis = basis;
+            startBasis.origin = rainCameraStart;
+            startBasis.forward = startRot * Vector3.forward;
+            startBasis.right = startRot * Vector3.right;
+            startBasis.up = startRot * Vector3.up;
+            startBasis.fov = startFov;
+            PrepareStage2Rain(basis,startBasis,firstSlot,start,end);
         }
 
+        // 以相机为中心等比压缩近景，保持投影大小和飞行轨迹，避开大陨石深度。
+        float pullback = Mathf.Clamp01((timeSec - start) / Mathf.Max(cameraCutPullback.endTime - start,0.0001f));
+        if (cameraCutPullback.motionCurve != null) pullback = Mathf.Clamp01(cameraCutPullback.motionCurve.Evaluate(pullback));
+        if (rainForeground != null)
+        {
+            Vector3 cameraPos = EvaluateQuadraticBezier(rainCameraStart,rainCameraControl,rainCameraEnd,pullback);
+            rainForeground.position = cameraPos * (1f - rainForeground.localScale.x);
+            if (rainClose != null) rainClose.position = Vector3.Lerp(cameraPos,rainForeground.position,rainClose.localScale.x);
+        }
         bool playing = Application.isPlaying;
-        for (int i = firstSlot; i < firstSlot + count * 3; i++)
+        for (int i = firstSlot; i < firstSlot + count; i++)
         {
             SwarmSlot slot = swarmSlots[i];
-            if (timeSec < slot.rainStartTime || timeSec > slot.rainImpactTime + 0.06f)
-            {
-                if (slot.root.gameObject.activeSelf) slot.root.gameObject.SetActive(false);
-                slot.wasVisibleInPlay = false;
-                slot.lastAgeInPlay = -1f;
-                continue;
-            }
-
             float age = timeSec - slot.rainStartTime;
-            float u = Mathf.Clamp01(age / Mathf.Max(slot.rainImpactTime - slot.rainStartTime,0.05f));
-            float progress = u * Mathf.Lerp(slot.rainInitialSpeed,1f,u); // 前段慢、后段加速，接地时才走完整条轨迹。
-            slot.root.position = Vector3.LerpUnclamped(slot.rainFrom,slot.rainTo,progress);
+            float u = Mathf.Clamp01(age / Mathf.Max(slot.rainEndTime - slot.rainStartTime,0.05f));
+            float progress = u * Mathf.Lerp(slot.rainInitialSpeed,1f,u);
+            slot.root.localPosition = Vector3.LerpUnclamped(slot.rainFrom,slot.rainTo,progress);
             bool activated = !slot.root.gameObject.activeSelf;
             if (activated) slot.root.gameObject.SetActive(true);
+            if (activated && !playing && slot.bowShock != null && !Mathf.Approximately(meteorSwarm.Rain.brightness,1f))
+            {
+                // 编辑模式没有运行时速度更新，保留原 LOD 参数并单独调节实例亮度。
+                var renderer = slot.bowShock.GetComponent<MeshRenderer>();
+                if (renderer != null && renderer.sharedMaterial != null)
+                {
+                    if (editMpb == null) editMpb = new MaterialPropertyBlock();
+                    renderer.GetPropertyBlock(editMpb);
+                    editMpb.SetFloat("_DynamicStrength",renderer.sharedMaterial.GetFloat("_DynamicStrength") * meteorSwarm.Rain.brightness);
+                    renderer.SetPropertyBlock(editMpb);
+                }
+            }
+            if (slot.particles.Length == 0)
+            {
+                AccumulateLodStat(ref stats,slot.bowShock);
+                continue;
+            }
             if (!slot.particlesRefreshedAfterEnable)
             {
                 slot.particles = slot.root.GetComponentsInChildren<ParticleSystem>(includeInactive:false);
                 slot.particlesRefreshedAfterEnable = true;
             }
             bool restart = activated || !slot.wasVisibleInPlay || age + 0.05f < slot.lastAgeInPlay;
-            bool preview = !playing && meteorSwarm.simulateParticlesInEditMode && (activated || Mathf.Abs(age - slot.lastAgeInPlay) >= 0.05f);
+            bool preview = !playing && meteorSwarm.simulateParticlesInEditMode && (restart || Mathf.Abs(age - slot.lastAgeInPlay) >= 0.05f);
             if ((playing && restart) || preview)
             {
                 foreach (ParticleSystem ps in slot.particles)
                 {
                     if (ps == null || !ps.gameObject.activeInHierarchy) continue;
-                    if (playing)
-                    {
-                        ps.Stop(false,ParticleSystemStopBehavior.StopEmittingAndClear);
-                        ps.Play(false);
-                    }
-                    else if (ps != slot.rainSmoke) ps.Simulate(Mathf.Min(age,0.45f),withChildren:false,restart:true,fixedTimeStep:false);
+                    if (ps == slot.rainSmoke) continue;
+                    ps.Simulate(Mathf.Min(age,0.45f),withChildren:false,restart:true,fixedTimeStep:false);
+                    if (playing) ps.Play(false);
                 }
-                if (preview) PreviewStage2RainSmoke(slot,u,progress);
+                PreviewStage2RainSmoke(slot,u,progress);
+                if (playing && slot.rainSmoke != null && slot.rainSmoke.gameObject.activeInHierarchy) slot.rainSmoke.Play(false);
                 slot.lastAgeInPlay = age;
             }
             else if (playing) slot.lastAgeInPlay = age;

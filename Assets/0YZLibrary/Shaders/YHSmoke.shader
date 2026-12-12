@@ -14,6 +14,7 @@ Shader "Practice/SmokeSilhouette"
         _DetailFadeEnd("远景细节淡出结束",Float) = 55
         [HDR]_Emission_Color("火光颜色",Color) = (135.58704,0,0,0)
         [Space(15)]
+        [HideInInspector]_FireAgeScale("火光年龄系数",Float) = 3
         [Header(Tail Softening Over Age)]
         _TailSoftenStart("烟尾柔散起始寿命",Range(0,0.9)) = 0.25
         _TailMipBlur("烟尾序列帧柔焦模糊",Range(0,2.5)) = 1.15
@@ -54,7 +55,7 @@ Shader "Practice/SmokeSilhouette"
             CBUFFER_START(UnityPerMaterial)
             half4 _SmokeColor;
             float4 _Emission_Color;
-            float _Roughness, _Metallic;
+            float _Roughness, _Metallic, _FireAgeScale;
             float _DetailFadeStart, _DetailFadeEnd;
             float _TailSoftenStart, _TailMipBlur, _TailNormalFlatten, _TailAlphaSoften;
             CBUFFER_END
@@ -134,7 +135,7 @@ Shader "Practice/SmokeSilhouette"
                 float tangentSign = (v.tangentOS.w > 0.0 ? 1.0 : -1.0) * GetOddNegativeScale();
                 o.tangentWS = float4(normal_inputs.tangentWS,tangentSign);
                 o.fade.x = saturate((cameraDistance - 1.0) / 2.0);
-                float fireAge = 1.0 - age * 3;
+                float fireAge = 1.0 - age * _FireAgeScale; // 只控制红光衰减，烟雾仍使用原始粒子年龄
                 float fireWeight = saturate(fireAge * fireAge * fireAge);
                 float3 fireColor = _Emission_Color.rgb;
                 #ifdef UNITY_COLORSPACE_GAMMA

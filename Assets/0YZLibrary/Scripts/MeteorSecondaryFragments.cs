@@ -86,6 +86,8 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
     private int currentLod = -1;
     private float lastCamDistance;
     private bool culledByDistance;
+    internal bool followRainParent; // 仅第二镜近景克隆启用
+    internal float rainLife = 0.65f, rainSpeed = 1f, rainNoise = 1f, rainTrail = 0.35f;
     private bool configDirty = true;
 
     private void OnEnable()
@@ -211,6 +213,7 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
         if (fireballPS == null || debrisPS == null) return;
 
         float life = Mathf.Max(fragmentLifetime, 0.3f);
+        if (followRainParent) life = rainLife; // 保留原发射频率，缩短存活时间
         float outerR = Mathf.Max(spawnRadiusMax, 0.5f);
         float ringThick = Mathf.Clamp((spawnRadiusMax - spawnRadiusMin) / outerR, 0.15f, 1f);
 
@@ -218,11 +221,14 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
         var fm = fireballPS.main;
         fm.loop = true;
         fm.prewarm = false;
-        fm.simulationSpace = ParticleSystemSimulationSpace.World;
+        var space = followRainParent ? ParticleSystemSimulationSpace.Local : ParticleSystemSimulationSpace.World;
+        fm.simulationSpace = space;
+        if (followRainParent) fm.scalingMode = ParticleSystemScalingMode.Hierarchy;
         fm.emitterVelocityMode = ParticleSystemEmitterVelocityMode.Transform;
         fm.maxParticles = Mathf.Clamp(fireballCount + 10, 12, 40); // 严格收紧上限，为 50 颗同屏留足内存余量
         fm.startLifetime = new ParticleSystem.MinMaxCurve(life * 0.72f, life * 1.32f);
-        fm.startSpeed = new ParticleSystem.MinMaxCurve(1.8f, 4.2f);
+        float speed = followRainParent ? rainSpeed : 1f;
+        fm.startSpeed = new ParticleSystem.MinMaxCurve(1.8f * speed,4.2f * speed);
         fm.startSize = new ParticleSystem.MinMaxCurve(fireballSizeMin, fireballSizeMax);
         fm.startColor = Color.white;
         fm.gravityModifier = 0f;
@@ -230,15 +236,15 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
         var fShape = fireballPS.shape;
         fShape.enabled = true;
         fShape.shapeType = ParticleSystemShapeType.Cone;
-        fShape.angle = 26f;
+        fShape.angle = followRainParent ? 10f : 26f;
         fShape.radius = outerR;
         fShape.radiusThickness = ringThick;
         fShape.position = new Vector3(0f, 0f, spawnAxialSpread * 0.22f);
-        fShape.randomDirectionAmount = 0.18f;
+        fShape.randomDirectionAmount = followRainParent ? 0.04f : 0.18f;
 
-        // 核心剥离物理：继承 <1 的下落速度 + 纯空气阻力（关闭硬限速）-> 自然滞后向外剥离并朝下飞行、向上拉长尾！
+        // 第二镜由母体变换带动碎片，局部 +Z 指向尾部，避免重复继承相机补偿速度。
         var fInherit = fireballPS.inheritVelocity;
-        fInherit.enabled = true;
+        fInherit.enabled = !followRainParent;
         fInherit.mode = ParticleSystemInheritVelocityMode.Initial;
         fInherit.curveMultiplier = inheritFallRatio;
 
@@ -252,7 +258,7 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
 
         var fNoise = fireballPS.noise;
         fNoise.enabled = turbulenceWeave > 0.01f;
-        fNoise.strength = turbulenceWeave * 1.15f;
+        fNoise.strength = turbulenceWeave * (followRainParent ? 0.12f * rainNoise : 1.15f);
         fNoise.frequency = 0.26f;
         fNoise.scrollSpeed = 0.55f;
         fNoise.damping = false;
@@ -276,13 +282,13 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
         fTrail.enabled = true;
         fTrail.mode = ParticleSystemTrailMode.PerParticle;
         fTrail.ratio = 1f;
-        fTrail.worldSpace = true;
+        fTrail.worldSpace = !followRainParent;
         fTrail.dieWithParticles = true;
         fTrail.sizeAffectsWidth = true;
         fTrail.sizeAffectsLifetime = false;
         fTrail.inheritParticleColor = true;
         fTrail.textureMode = ParticleSystemTrailTextureMode.Stretch;
-        fTrail.lifetime = new ParticleSystem.MinMaxCurve(Mathf.Clamp(previewWindSpeed * 0.022f, 0.25f, 0.85f));
+        fTrail.lifetime = new ParticleSystem.MinMaxCurve(followRainParent ? rainTrail : Mathf.Clamp(previewWindSpeed * 0.022f, 0.25f, 0.85f));
         fTrail.widthOverTrail = new ParticleSystem.MinMaxCurve(trailWidthScale, new AnimationCurve(
             new Keyframe(0f, 0.50f), new Keyframe(0.35f, 1.05f), new Keyframe(1f, 0.52f)
         ));
@@ -300,11 +306,12 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
         var dm = debrisPS.main;
         dm.loop = true;
         dm.prewarm = false;
-        dm.simulationSpace = ParticleSystemSimulationSpace.World;
+        dm.simulationSpace = space;
+        if (followRainParent) dm.scalingMode = ParticleSystemScalingMode.Hierarchy;
         dm.emitterVelocityMode = ParticleSystemEmitterVelocityMode.Transform;
         dm.maxParticles = Mathf.Clamp(debrisCount + 12, 16, 64);
         dm.startLifetime = new ParticleSystem.MinMaxCurve(life * 0.55f, life * 1.15f);
-        dm.startSpeed = new ParticleSystem.MinMaxCurve(2.5f, 7.5f);
+        dm.startSpeed = new ParticleSystem.MinMaxCurve(2.5f * speed,7.5f * speed);
         dm.startSize = new ParticleSystem.MinMaxCurve(debrisSizeScale * 0.45f, debrisSizeScale * 1.25f);
         dm.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
         dm.gravityModifier = 0f;
@@ -321,14 +328,14 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
         var dShape = debrisPS.shape;
         dShape.enabled = true;
         dShape.shapeType = ParticleSystemShapeType.Cone;
-        dShape.angle = 32f;
+        dShape.angle = followRainParent ? 14f : 32f;
         dShape.radius = outerR * 0.95f;
         dShape.radiusThickness = Mathf.Clamp(ringThick * 1.2f, 0.25f, 1f);
         dShape.position = new Vector3(0f, 0f, spawnAxialSpread * 0.42f);
-        dShape.randomDirectionAmount = 0.45f;
+        dShape.randomDirectionAmount = followRainParent ? 0.09f : 0.45f;
 
         var dInherit = debrisPS.inheritVelocity;
-        dInherit.enabled = true;
+        dInherit.enabled = !followRainParent;
         dInherit.mode = ParticleSystemInheritVelocityMode.Initial;
         dInherit.curveMultiplier = inheritFallRatio * 0.72f;
 
@@ -346,7 +353,7 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
 
         var dNoise = debrisPS.noise;
         dNoise.enabled = turbulenceWeave > 0.01f;
-        dNoise.strength = turbulenceWeave * 1.55f;
+        dNoise.strength = turbulenceWeave * (followRainParent ? 0.18f * rainNoise : 1.55f);
         dNoise.frequency = 0.35f;
         dNoise.scrollSpeed = 0.7f;
         dNoise.damping = false;
@@ -383,7 +390,7 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
         float life = Mathf.Max(fragmentLifetime, 0.3f);
         float baseFbRate = fireballCount / life;
         float baseDbRate = enableDebrisAndSparks ? (debrisCount / life) : 0f;
-        float baseMinDist = Mathf.Lerp(1.1f, 0.32f, Mathf.InverseLerp(6f, 20f, trailSegments));
+        float baseMinDist = followRainParent ? 0.08f : Mathf.Lerp(1.1f, 0.32f, Mathf.InverseLerp(6f, 20f, trailSegments));
 
         if (fireballPS != null)
         {

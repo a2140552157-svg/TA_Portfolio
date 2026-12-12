@@ -2453,6 +2453,126 @@ internal sealed class BurstTimelineGUI
         }
     }
 
+    private bool showRainNear = true, showRainMid, showRainFar, showRainFragments = true;
+    private bool showRainMotion, showRainSmoke;
+
+    private static Vector2 RainRange(string label,Vector2 value,float min,float max)
+    {
+        value = EditorGUILayout.Vector2Field(label,value);
+        value.x = Mathf.Clamp(value.x,min,max);
+        value.y = Mathf.Clamp(value.y,value.x,max);
+        return value;
+    }
+
+    private static void DrawRainLayer(string label,ref bool expanded,ref BurstSequenceController.RainLayer layer,int limit)
+    {
+        expanded = EditorGUILayout.Foldout(expanded,$"{label}  ·  {layer.count} 颗",true);
+        if (!expanded) return;
+        using (new EditorGUI.IndentLevelScope())
+        {
+            layer.count = EditorGUILayout.IntSlider("数量（0 关闭）",layer.count,0,limit);
+            layer.depth = RainRange("投影深度（米，近 / 远）",layer.depth,10f,950f);
+            layer.top = EditorGUILayout.Slider("切镜高度",layer.top,0.15f,1.4f);
+            layer.bottom = EditorGUILayout.Slider("结束高度",layer.bottom,-0.2f,layer.top - 0.12f);
+            layer.scale = EditorGUILayout.Slider("整体大小",layer.scale,0.05f,2.5f);
+            layer.radius = EditorGUILayout.Slider("激波半径",layer.radius,0.5f,8f);
+            layer.stretch = EditorGUILayout.Slider("纵向拉伸",layer.stretch,0.25f,8f);
+        }
+    }
+
+    private void DrawStage2Rain(BurstSequenceController ctrl,System.Action repaint)
+    {
+        var ms = ctrl.meteorSwarm;
+        var rain = ms.Rain;
+        Transform smoke = ms.rainSmokeSource;
+        using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+        {
+            EditorGUI.BeginChangeCheck();
+            bool enabled = EditorGUILayout.ToggleLeft($"第二镜分层陨石雨  ·  共 {rain.Total} 颗",ms.rainAfterCut,EditorStyles.boldLabel);
+            if (enabled)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button("预览切镜首帧") && ctrl.cameraCutPullback != null)
+                    {
+                        ctrl.previewInEditMode = ms.previewInEditMode = true;
+                        ctrl.currentTime = Mathf.Clamp(ctrl.cameraCutPullback.startTime,0f,ctrl.totalDuration);
+                        ctrl.Evaluate(ctrl.currentTime);
+                        SceneView.RepaintAll();
+                        repaint?.Invoke();
+                    }
+                    if (GUILayout.Button("恢复第二镜默认值"))
+                    {
+                        rain = BurstSequenceController.Stage2RainSettings.Default;
+                        GUI.changed = true;
+                    }
+                }
+                if (ctrl.cameraCutPullback == null || !ctrl.cameraCutPullback.enabled)
+                    EditorGUILayout.HelpBox("启用相机切镜后，陨石雨会从切镜帧播放到时间轴结束。",MessageType.Info);
+                rain.halfWidth = EditorGUILayout.Slider("水平覆盖宽度（%）",rain.halfWidth * 200f,20f,180f) / 200f;
+                rain.scatter = EditorGUILayout.Slider("疏密与节奏变化",rain.scatter,0f,1f);
+                rain.fireDuration = EditorGUILayout.Slider("红色拖尾时长倍率",rain.fireDuration,0.5f,2.5f);
+                rain.maxTilt = EditorGUILayout.Slider("最大外倾角（°）",rain.maxTilt,0f,65f);
+                rain.brightness = EditorGUILayout.Slider("激波亮度倍率",rain.brightness,0.1f,2.5f);
+                rain.foregroundScale = EditorGUILayout.Slider("近景距离倍率",rain.foregroundScale,0.05f,1f);
+                EditorGUILayout.HelpBox("高度从屏幕底部 0 到顶部 1。近景距离和尺寸同步缩放。数量设为 0 可单独隐藏该层。",MessageType.None);
+                DrawRainLayer("近景 · LOD0",ref showRainNear,ref rain.near,24);
+                if (showRainNear && rain.near.count > 0)
+                {
+                    using (new EditorGUI.IndentLevelScope())
+                    {
+                        rain.closeCount = EditorGUILayout.IntSlider("其中靠近镜头的数量",Mathf.Min(rain.closeCount,rain.near.count),0,rain.near.count);
+                        if (rain.closeCount > 0) rain.closeRatio = EditorGUILayout.Slider("固定距离比例",rain.closeRatio,0.35f,1f);
+                        EditorGUILayout.HelpBox("比例越小，选中的陨石看起来越大。全程保持同一比例，1 为原距离。",MessageType.None);
+                    }
+                }
+                DrawRainLayer("中景 · LOD1",ref showRainMid,ref rain.mid,48);
+                DrawRainLayer("远景 · LOD2",ref showRainFar,ref rain.far,96);
+                showRainMotion = EditorGUILayout.Foldout(showRainMotion,"分布与飞行",true);
+                if (showRainMotion)
+                {
+                    rain.seed = EditorGUILayout.IntField("第二镜随机种子",rain.seed);
+                    rain.heightJitter = EditorGUILayout.Slider("高度随机幅度",rain.heightJitter,0f,2f);
+                    rain.sizeRange = RainRange("大小随机倍率（小 / 大）",rain.sizeRange,0.1f,3f);
+                    rain.lead = RainRange("预飞时间（秒，短 / 长）",rain.lead,0f,2f);
+                    rain.initialSpeed = RainRange("初速倍率（慢 / 快）",rain.initialSpeed,0.05f,1.9f);
+                }
+                showRainSmoke = EditorGUILayout.Foldout(showRainSmoke,"近景烟尾",true);
+                if (showRainSmoke)
+                {
+                    smoke = (Transform)EditorGUILayout.ObjectField("粒子子物体",smoke,typeof(Transform),true);
+                    rain.smokeWidth = EditorGUILayout.Slider("烟尾宽度倍率",rain.smokeWidth,0.01f,2f);
+                    rain.smokeLifetime = EditorGUILayout.Slider("烟雾寿命倍率",rain.smokeLifetime,0.05f,3f);
+                }
+                showRainFragments = EditorGUILayout.Foldout(showRainFragments,"近景次生陨石",true);
+                if (showRainFragments)
+                {
+                    rain.fragments = EditorGUILayout.Toggle("显示次生碎片",rain.fragments);
+                    using (new EditorGUI.DisabledScope(!rain.fragments))
+                    {
+                        rain.fragmentLife = EditorGUILayout.Slider("基础寿命（秒）",rain.fragmentLife,0.1f,2f);
+                        rain.fragmentSpeed = EditorGUILayout.Slider("相对母体速度倍率",rain.fragmentSpeed,0f,3f);
+                        rain.fragmentNoise = EditorGUILayout.Slider("扰动倍率",rain.fragmentNoise,0f,4f);
+                        rain.fragmentTrail = EditorGUILayout.Slider("拖尾寿命占比",rain.fragmentTrail,0f,1f);
+                    }
+                }
+            }
+            if (!EditorGUI.EndChangeCheck()) return;
+            if (enabled == ms.rainAfterCut && smoke == ms.rainSmokeSource && rain.Equals(ms.Rain)) return;
+            Undo.RecordObject(ctrl,"调整第二镜陨石雨");
+            ms.rainAfterCut = enabled;
+            ms.rainSmokeSource = smoke;
+            ms.Rain = rain;
+            ctrl.RefreshStage2Rain();
+            ctrl.previewInEditMode = true;
+            ctrl.Evaluate(ctrl.currentTime);
+            EditorUtility.SetDirty(ctrl);
+            SceneView.RepaintAll();
+            EditorApplication.QueuePlayerLoopUpdate();
+            repaint?.Invoke();
+        }
+    }
+
     private void DrawMeteorSwarmDetail(BurstSequenceController ctrl, System.Action repaint)
     {
         var ms = ctrl.meteorSwarm;
@@ -2514,6 +2634,8 @@ internal sealed class BurstTimelineGUI
                 + "第一镜按相机距离切换 LOD。第二镜按近、中、远分配 LOD0、LOD1、LOD2，只有近景生成次生碎片。",
                 MessageType.Info);
 
+            DrawStage2Rain(ctrl,repaint);
+            EditorGUILayout.LabelField("共用模板与第一镜参数",EditorStyles.boldLabel);
             EditorGUI.BeginChangeCheck();
 
             Transform newTemplate = (Transform)EditorGUILayout.ObjectField("实例化模板（留空自动复用 YHSmoke）", ms.templateOverride, typeof(Transform), true);
@@ -2542,16 +2664,8 @@ internal sealed class BurstTimelineGUI
             EditorGUILayout.Space(2);
             EditorGUILayout.LabelField("群落规模与错峰节奏", EditorStyles.miniBoldLabel);
             int newCount = EditorGUILayout.IntSlider("伴随流星数量 (颗)", ms.meteorCount, 1, 24);
-            bool newRainAfterCut = EditorGUILayout.Toggle("第二镜分层陨石雨", ms.rainAfterCut);
-            int newRainCount = ms.rainCountPerLayer;
-            Transform newRainGround = ms.rainGround, newRainSmokeSource = ms.rainSmokeSource;
-            if (newRainAfterCut)
-            {
-                newRainCount = EditorGUILayout.IntSlider("近中远每层数量", ms.rainCountPerLayer, 1, 12);
-                newRainGround = (Transform)EditorGUILayout.ObjectField("第二镜落地平面", ms.rainGround, typeof(Transform), true);
-                newRainSmokeSource = (Transform)EditorGUILayout.ObjectField("第二镜粒子子物体", ms.rainSmokeSource, typeof(Transform), true);
-            }
-            int newSeed = EditorGUILayout.IntField("分布随机种子", ms.randomSeed);
+
+            int newSeed = EditorGUILayout.IntField("第一镜随机种子", ms.randomSeed);
             float newStagger = EditorGUILayout.Slider("错峰入场分散度", ms.staggerSpread, 0f, 0.75f);
             float newOverallScale = EditorGUILayout.Slider("群落整体大小倍率", ms.overallScale, 0.1f, 6f);
             Vector2 newScaleRange = EditorGUILayout.Vector2Field("单颗随机大小区间 (最小 / 最大)", ms.scaleRange);
@@ -2577,11 +2691,6 @@ internal sealed class BurstTimelineGUI
                 ms.previewInEditMode = newEditPreview;
                 ms.simulateParticlesInEditMode = newSimParticles;
                 ms.meteorCount = newCount;
-                ms.rainAfterCut = newRainAfterCut;
-                if (ms.rainGround != newRainGround || ms.rainSmokeSource != newRainSmokeSource) ctrl.RebuildMeteorSwarmPool();
-                ms.rainCountPerLayer = newRainCount;
-                ms.rainGround = newRainGround;
-                ms.rainSmokeSource = newRainSmokeSource;
                 ms.randomSeed = newSeed;
                 ms.staggerSpread = newStagger;
                 ms.overallScale = newOverallScale;
