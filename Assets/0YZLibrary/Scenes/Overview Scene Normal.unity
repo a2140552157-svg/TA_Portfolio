@@ -164,7 +164,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 30088726}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 0
   m_ReceiveShadows: 0
   m_DynamicOccludee: 1
@@ -218,32 +218,32 @@ PrefabInstance:
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.x
-      value: 11177.102
+      value: 20292.943
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.y
-      value: 11177.102
+      value: 20292.943
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.z
-      value: 11177.102
+      value: 20292.943
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.x
-      value: 170.80586
+      value: 170.87567
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.y
-      value: 319.11896
+      value: 319.2
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.z
-      value: 18.381842
+      value: 18.399664
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
@@ -768,7 +768,7 @@ Transform:
   m_GameObject: {fileID: 322285744}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 170.8082, y: 0, z: 18.381573}
+  m_LocalPosition: {x: 170.88, y: 0, z: 18.3999}
   m_LocalScale: {x: 500, y: 100, z: 500}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1701,10 +1701,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   totalDuration: 5.0699997
-  currentTime: 0
+  currentTime: 4.329047
   playbackSpeed: 1
   playOnEnable: 1
   loop: 1
+  previewLoopRange: 1
+  previewRange: {x: 3.05, y: 5.0699997}
   hideOnComplete: 0
   stageCutTime: 1.18
   previewInEditMode: 1
@@ -1713,8 +1715,8 @@ MonoBehaviour:
     kind: 0
     targetRenderer: {fileID: 1688123266}
     enabled: 1
-    startTime: 0
-    endTime: 1.56
+    startTime: 0.099999994
+    endTime: 1.66
     valueCurve:
       serializedVersion: 2
       m_Curve:
@@ -2673,7 +2675,7 @@ MonoBehaviour:
   cameraCutPullback:
     enabled: 1
     startTime: 3.05
-    endTime: 3.81
+    endTime: 5.0699997
     targetCamera: {fileID: 0}
     previewInEditMode: 1
     holdAtEnd: 1
@@ -2697,37 +2699,37 @@ MonoBehaviour:
         time: 0
         value: 0
         inSlope: 0
-        outSlope: 2.35
-        tangentMode: 0
-        weightedMode: 0
-        inWeight: 0
-        outWeight: 0
-      - serializedVersion: 3
-        time: 0.32
-        value: 0.56
-        inSlope: 1.25
-        outSlope: 1.25
-        tangentMode: 0
-        weightedMode: 0
-        inWeight: 0
-        outWeight: 0
-      - serializedVersion: 3
-        time: 0.68
-        value: 0.885
-        inSlope: 0.58
-        outSlope: 0.58
-        tangentMode: 0
-        weightedMode: 0
-        inWeight: 0
-        outWeight: 0
-      - serializedVersion: 3
-        time: 1
-        value: 1
-        inSlope: 0.08
         outSlope: 0
         tangentMode: 0
         weightedMode: 0
         inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.3088889
+        value: 0.76966983
+        inSlope: 1.5501491
+        outSlope: 1.5501491
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0.30755398
+        outWeight: 0.29041907
+      - serializedVersion: 3
+        time: 0.68
+        value: 1
+        inSlope: 0.028046729
+        outSlope: 0.028046729
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 1
+      - serializedVersion: 3
+        time: 1
+        value: 1
+        inSlope: -0.019926732
+        outSlope: -0.019926732
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0.8506945
         outWeight: 0
       m_PreInfinity: 2
       m_PostInfinity: 2
@@ -3069,6 +3071,54 @@ MonoBehaviour:
     meteorCount: 12
     rainAfterCut: 1
     rainCountPerLayer: 10
+    rainSettings:
+      near:
+        count: 16
+        depth: {x: 150, y: 220}
+        top: 1
+        bottom: 0.408
+        scale: 0.349
+        radius: 4.42
+        stretch: 1.23
+      mid:
+        count: 43
+        depth: {x: 250, y: 400}
+        top: 1.053
+        bottom: 0.446
+        scale: 0.711
+        radius: 1.67
+        stretch: 5.85
+      far:
+        count: 82
+        depth: {x: 450, y: 700}
+        top: 1.1
+        bottom: 0.291
+        scale: 0.33
+        radius: 2.28
+        stretch: 8
+      seed: 42
+      halfWidth: 0.5
+      maxTilt: 25.1
+      foregroundScale: 0.131
+      heightJitter: 2
+      lead: {x: 0.38, y: 1.15}
+      initialSpeed: {x: 0.46, y: 0.69}
+      sizeRange: {x: 0.82, y: 1.92}
+      brightness: 1.536
+      smokeWidth: 1.23
+      smokeLifetime: 3
+      scatter: 1
+      fireDuration: 1.55
+      nearXZJitter: {x: 0.0335, y: 0.36900002}
+      hasNearXZJitter: 1
+      simpleMidRain: 0
+      closeCount: 9
+      closeRatio: 0.532
+      fragments: 1
+      fragmentLife: 1.05
+      fragmentSpeed: 1
+      fragmentNoise: 1.89
+      fragmentTrail: 0.939
     rainGround: {fileID: 523333026}
     rainSmokeSource: {fileID: 1214685754}
     randomSeed: 42
@@ -3173,7 +3223,7 @@ MonoBehaviour:
     stage2LiftDegrees: 54.9
     stage2AngularRadiusDeg: 36.9
     stage2YawOffsetDeg: 0
-    stage2DescentDegrees: 4
+    stage2DescentDegrees: 1
     stage2ScaleGrowth: 0.5
     stage2PureSolidEntity: 1
     stage2OverrideCloudComposite: 1
@@ -3390,11 +3440,11 @@ MonoBehaviour:
       m_PreInfinity: 2
       m_PostInfinity: 2
       m_RotationOrder: 4
-    radialBlurStrength: 0.0148
-    chromaticSplit: 0.0064
+    radialBlurStrength: 0.0055
+    chromaticSplit: 0.01153
     innerProtectRadius: 0.37
     innerProtectSoftness: 0.36
-    heatHazeStrength: 0.00209
+    heatHazeStrength: 0.0012
     heatWaveFrequency: 29.56
     heatWaveSpeed: 9.29
     heatLocalFocus: 0.507
@@ -3909,7 +3959,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1688123264}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 0
   m_ReceiveShadows: 0
   m_DynamicOccludee: 1
@@ -4355,7 +4405,7 @@ Camera:
     height: 1
   near clip plane: 0.3
   far clip plane: 1000
-  field of view: 70.217445
+  field of view: 89.94727
   orthographic: 0
   orthographic size: 5
   m_Depth: -1
@@ -4381,8 +4431,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1797391186}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.07112608, y: -0.71865135, z: -0.6878517, w: -0.07308437}
-  m_LocalPosition: {x: 170.8082, y: 19.118954, z: 18.381573}
+  m_LocalRotation: {x: -0.17685844, y: 0.7139973, z: 0.64854956, w: 0.19573577}
+  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.3999}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4431,7 +4481,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!199 &1888880257
 ParticleSystemRenderer:
   serializedVersion: 6
@@ -5343,7 +5393,7 @@ ParticleSystem:
     rateOverTime:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 0.000000002993678
+      scalar: 2.2938103e-12
       minScalar: 10
       maxCurve:
         serializedVersion: 2
@@ -5396,7 +5446,7 @@ ParticleSystem:
     rateOverDistance:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 0.000000001496839
+      scalar: 1.1469052e-12
       minScalar: 0
       maxCurve:
         serializedVersion: 2

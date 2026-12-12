@@ -271,7 +271,7 @@ MonoBehaviour:
   superstorm:
     enabled: 1
     centerXZ: {x: 170.72827, y: 18.389442}
-    radius: 16127
+    radius: 18487
     blendFactor: 0.617
     useBreachBlendFactor: 1
     breachBlendFactor: 0.357

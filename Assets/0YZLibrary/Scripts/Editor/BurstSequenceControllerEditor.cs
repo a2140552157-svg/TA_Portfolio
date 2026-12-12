@@ -149,7 +149,9 @@ internal sealed class BurstTimelineGUI
 
                 EditorGUIUtility.labelWidth = 30f;
                 EditorGUI.BeginChangeCheck();
-                bool newLoop = EditorGUILayout.Toggle("循环", ctrl.loop, GUILayout.Width(48));
+                bool newLoop;
+                using (new EditorGUI.DisabledScope(ctrl.previewLoopRange))
+                    newLoop = EditorGUILayout.Toggle("循环",ctrl.loop,GUILayout.Width(48));
                 EditorGUIUtility.labelWidth = 52f;
                 bool newHideComplete = EditorGUILayout.Toggle("播完隐藏", ctrl.hideOnComplete, GUILayout.Width(70));
                 bool toggleChanged = EditorGUI.EndChangeCheck();
@@ -197,6 +199,77 @@ internal sealed class BurstTimelineGUI
                     SceneView.RepaintAll();
                 }
             }
+            DrawPreviewRange(ctrl,repaint);
+            if (GUILayout.Button(new GUIContent("恢复相机默认位置","暂停时间轴，恢复相机的默认位置、旋转和缩放，保留当前播放时间。"),GUILayout.Height(22)))
+            {
+                Camera cam = ctrl.cameraCutPullback.targetCamera;
+                if (cam == null) cam = ctrl.cameraRecoil.targetCamera;
+                if (cam == null) cam = Camera.main;
+                if (cam == null || cam.cameraType != CameraType.Game)
+                {
+                    Debug.LogWarning("未找到游戏相机，请指定切镜相机或设置 MainCamera 标签。",ctrl);
+                    return;
+                }
+                ctrl.Pause();
+                ctrl.RestoreCameraRecoil(); // 先清除预览增量，避免下次刷新时从默认机位再扣一次。
+                Transform camTf = cam.transform;
+                Undo.RecordObject(camTf,"恢复相机默认位置");
+                camTf.localPosition = new Vector3(170.88f,19.2f,18.4f);
+                camTf.localRotation = Quaternion.Euler(-84.479f,148.603f,0.809f);
+                camTf.localScale = Vector3.one;
+                if (PrefabUtility.IsPartOfPrefabInstance(camTf)) PrefabUtility.RecordPrefabInstancePropertyModifications(camTf);
+                ctrl.RefreshStage2Rain();
+                SceneView.RepaintAll();
+                EditorApplication.QueuePlayerLoopUpdate();
+                repaint?.Invoke();
+            }
+        }
+    }
+
+    private static void DrawPreviewRange(BurstSequenceController ctrl,System.Action repaint)
+    {
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            Vector2 bounds = ctrl.PreviewBounds;
+            float start = bounds.x, end = bounds.y;
+            bool enabled = EditorGUILayout.ToggleLeft("区间循环",ctrl.previewLoopRange,GUILayout.Width(78));
+            EditorGUI.BeginChangeCheck();
+            start = EditorGUILayout.DelayedFloatField(start,GUILayout.Width(48));
+            start = Mathf.Clamp(start,0f,end - BurstSequenceController.MinPreviewSpan);
+            EditorGUILayout.MinMaxSlider(ref start,ref end,0f,ctrl.totalDuration,GUILayout.MinWidth(50));
+            end = EditorGUILayout.DelayedFloatField(end,GUILayout.Width(48));
+            bool edited = EditorGUI.EndChangeCheck();
+            if (edited)
+            {
+                enabled = true;
+                start = Mathf.Clamp(Mathf.Round(start * 100f) * 0.01f,0f,ctrl.totalDuration - BurstSequenceController.MinPreviewSpan);
+                end = Mathf.Clamp(Mathf.Round(end * 100f) * 0.01f,start + BurstSequenceController.MinPreviewSpan,ctrl.totalDuration);
+            }
+            var cut = ctrl.cameraCutPullback;
+            bool secondShot;
+            using (new EditorGUI.DisabledScope(cut == null || !cut.enabled || cut.startTime > ctrl.totalDuration - BurstSequenceController.MinPreviewSpan))
+                secondShot = GUILayout.Button("循环第二镜",EditorStyles.miniButton,GUILayout.Width(86));
+            if (secondShot)
+            {
+                enabled = true;
+                start = Mathf.Max(0f,cut.startTime);
+                end = ctrl.totalDuration;
+            }
+            if (!edited && !secondShot && enabled == ctrl.previewLoopRange) return;
+            Undo.RecordObject(ctrl,"调整预览循环区间");
+            ctrl.previewLoopRange = enabled;
+            ctrl.previewRange = new Vector2(start,end);
+            if (secondShot) ctrl.Replay();
+            else if (enabled && (ctrl.currentTime < start || ctrl.currentTime >= end || !ctrl.IsPlayingNow))
+            {
+                ctrl.previewInEditMode = true;
+                ctrl.currentTime = start;
+                ctrl.Evaluate(start);
+            }
+            EditorUtility.SetDirty(ctrl);
+            SceneView.RepaintAll();
+            EditorApplication.QueuePlayerLoopUpdate();
+            repaint?.Invoke();
         }
     }
 
@@ -1582,6 +1655,15 @@ internal sealed class BurstTimelineGUI
                 EditorGUI.DrawRect(new Rect(cutX - 0.75f, outerRect.y, 1.5f, outerRect.height), new Color(0.35f, 0.95f, 1f, 0.78f));
             }
 
+            if (ctrl.previewLoopRange)
+            {
+                Vector2 range = ctrl.PreviewBounds;
+                float left = timelineArea.x + range.x * pxPerSec, right = timelineArea.x + range.y * pxPerSec;
+                Color accent = new Color(1f,0.73f,0.24f,0.95f);
+                EditorGUI.DrawRect(new Rect(left,rulerRect.yMax - 3f,right - left,3f),accent);
+                EditorGUI.DrawRect(new Rect(left,outerRect.y,1.5f,outerRect.height),accent);
+                EditorGUI.DrawRect(new Rect(right - 1.5f,outerRect.y,1.5f,outerRect.height),accent);
+            }
             float playX = timelineArea.x + Mathf.Clamp(ctrl.currentTime, 0f, totalDur) * pxPerSec;
             EditorGUI.DrawRect(new Rect(playX - 1f, outerRect.y, 2f, outerRect.height), new Color(1f, 0.28f, 0.35f, 0.95f));
             EditorGUI.DrawRect(new Rect(playX - 5f, outerRect.y, 10f, 8f), new Color(1f, 0.32f, 0.38f, 1f));
@@ -2453,6 +2535,7 @@ internal sealed class BurstTimelineGUI
         }
     }
 
+    private bool showRainUltra = true;
     private bool showRainNear = true, showRainMid, showRainFar, showRainFragments = true;
     private bool showRainMotion, showRainSmoke;
 
@@ -2464,14 +2547,14 @@ internal sealed class BurstTimelineGUI
         return value;
     }
 
-    private static void DrawRainLayer(string label,ref bool expanded,ref BurstSequenceController.RainLayer layer,int limit)
+    private static void DrawRainLayer(string label,ref bool expanded,ref BurstSequenceController.RainLayer layer,int limit,bool ultra = false)
     {
         expanded = EditorGUILayout.Foldout(expanded,$"{label}  ·  {layer.count} 颗",true);
         if (!expanded) return;
         using (new EditorGUI.IndentLevelScope())
         {
             layer.count = EditorGUILayout.IntSlider("数量（0 关闭）",layer.count,0,limit);
-            layer.depth = RainRange("投影深度（米，近 / 远）",layer.depth,10f,950f);
+            layer.depth = ultra ? RainRange("固定深度（米，近 / 远）",layer.depth,3f,40f) : RainRange("投影深度（米，近 / 远）",layer.depth,10f,950f);
             layer.top = EditorGUILayout.Slider("切镜高度",layer.top,0.15f,1.4f);
             layer.bottom = EditorGUILayout.Slider("结束高度",layer.bottom,-0.2f,layer.top - 0.12f);
             layer.scale = EditorGUILayout.Slider("整体大小",layer.scale,0.05f,2.5f);
@@ -2516,17 +2599,40 @@ internal sealed class BurstTimelineGUI
                 rain.brightness = EditorGUILayout.Slider("激波亮度倍率",rain.brightness,0.1f,2.5f);
                 rain.foregroundScale = EditorGUILayout.Slider("近景距离倍率",rain.foregroundScale,0.05f,1f);
                 EditorGUILayout.HelpBox("高度从屏幕底部 0 到顶部 1。近景距离和尺寸同步缩放。数量设为 0 可单独隐藏该层。",MessageType.None);
+                DrawRainLayer("极近景 · 独立新增",ref showRainUltra,ref rain.ultra,8,true);
+                if (showRainUltra)
+                {
+                    using (new EditorGUI.IndentLevelScope())
+                    {
+                        rain.ultraLeft = EditorGUILayout.Slider("左侧起点 X",rain.ultraLeft,0f,0.5f);
+                        rain.ultraRight = EditorGUILayout.Slider("右侧起点 X",rain.ultraRight,0.5f,1f);
+                        rain.ultraSpacing = EditorGUILayout.Slider("同侧横向间距",rain.ultraSpacing,0f,0.4f);
+                        rain.ultraTilt = EditorGUILayout.Slider("向外倾角（°）",rain.ultraTilt,0f,40f);
+                        rain.ultraJitter = EditorGUILayout.Slider("高度随机幅度",rain.ultraJitter,0f,0.35f);
+                        rain.ultraSpeed = EditorGUILayout.Slider("初速倍率",rain.ultraSpeed,0.05f,1.9f);
+                        rain.ultraSeed = EditorGUILayout.IntField("极近景随机种子",rain.ultraSeed);
+                        EditorGUILayout.HelpBox("独立计数，设为 0 只关闭极近景。每颗随机取一次深度，全程固定。X 从画面左侧 0 到右侧 1，间距过大时自动收窄。",MessageType.None);
+                    }
+                }
                 DrawRainLayer("近景 · LOD0",ref showRainNear,ref rain.near,24);
                 if (showRainNear && rain.near.count > 0)
                 {
                     using (new EditorGUI.IndentLevelScope())
                     {
+                        rain.nearXZJitter.x = EditorGUILayout.Slider("左右随机 X（±%）",rain.nearXZJitter.x * 100f,0f,50f) / 100f;
+                        rain.nearXZJitter.y = EditorGUILayout.Slider("前后随机 Z（±%）",rain.nearXZJitter.y * 100f,0f,50f) / 100f;
+                        EditorGUILayout.HelpBox("按每颗近景陨石的投影深度计算偏移，方向以镜头在地面上的朝向为准。两项设为 0 可恢复原分布。",MessageType.None);
                         rain.closeCount = EditorGUILayout.IntSlider("其中靠近镜头的数量",Mathf.Min(rain.closeCount,rain.near.count),0,rain.near.count);
                         if (rain.closeCount > 0) rain.closeRatio = EditorGUILayout.Slider("固定距离比例",rain.closeRatio,0.35f,1f);
                         EditorGUILayout.HelpBox("比例越小，选中的陨石看起来越大。全程保持同一比例，1 为原距离。",MessageType.None);
                     }
                 }
                 DrawRainLayer("中景 · LOD1",ref showRainMid,ref rain.mid,48);
+                if (showRainMid)
+                {
+                    using (new EditorGUI.IndentLevelScope())
+                        rain.simpleMidRain = !EditorGUILayout.Toggle(new GUIContent("增强中景火焰","恢复火焰扰动，激波半径增加 25%，保留 LOD1 网格。"),!rain.simpleMidRain);
+                }
                 DrawRainLayer("远景 · LOD2",ref showRainFar,ref rain.far,96);
                 showRainMotion = EditorGUILayout.Foldout(showRainMotion,"分布与飞行",true);
                 if (showRainMotion)
@@ -2631,7 +2737,7 @@ internal sealed class BurstTimelineGUI
 
             EditorGUILayout.HelpBox(
                 $"实时统一距离 LOD（含顶中 YHSmoke）：当前活跃 {lodStats.totalActive} 颗  |  LOD0(近景满血): {lodStats.lod0Count}  |  LOD1(中景): {lodStats.lod1Count}  |  LOD2(远景): {lodStats.lod2Count}  |  超远剔除: {lodStats.culledCount}\n"
-                + "第一镜按相机距离切换 LOD。第二镜按近、中、远分配 LOD0、LOD1、LOD2，只有近景生成次生碎片。",
+                + "第一镜按相机距离切换 LOD。第二镜极近景和近景共用 LOD0、烟尾与次生碎片设置，中景用 LOD1，远景用 LOD2。",
                 MessageType.Info);
 
             DrawStage2Rain(ctrl,repaint);

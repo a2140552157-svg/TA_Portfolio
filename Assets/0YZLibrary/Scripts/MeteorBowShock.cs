@@ -37,6 +37,7 @@ public sealed class MeteorBowShock : MonoBehaviour
     [Range(10f, 2000f)] public float lod2Distance = 70f;
     [Range(0f, 2000f)] public float cullDistance = 160f;
     [Range(-1, 2)] public int forceLodPreview = -1;
+    internal bool detailedMidRain; // 第二镜中景保留 LOD1 网格，单独开启火焰扰动
 
     [Header("联动父级 YHSmoke 浓烟粒子统一距离 LOD")]
     [Tooltip("勾选：父级 YHSmoke 浓烟粒子严格按本组件的真实相机距离 LOD 同步调节发射率与远距剔除（全部实例一视同仁，保存场景自动无损归位）")]
@@ -154,6 +155,8 @@ public sealed class MeteorBowShock : MonoBehaviour
     private bool savedSmokeRendererEnabled = true;
     private int lastAppliedSmokeLod = -1;
 
+    internal bool useRainPathSpeed;
+    private Vector3 MotionPosition => useRainPathSpeed ? transform.localPosition : transform.position; // 中景按原轨迹测速度，排除相机跟随和缩放
     private Vector3 prevWorldPos;
     private bool hasPrevPos;
     private float smoothedSpeed;
@@ -164,7 +167,7 @@ public sealed class MeteorBowShock : MonoBehaviour
         EnsureComponents();
         ConfigureRenderer();
         AcquireOrRefreshSharedMeshes();
-        prevWorldPos = transform.position;
+        prevWorldPos = MotionPosition;
         hasPrevPos = true;
         smoothedSpeed = 0f;
         isVisible = true;
@@ -321,7 +324,7 @@ public sealed class MeteorBowShock : MonoBehaviour
     private void OnBecameVisible()
     {
         isVisible = true;
-        prevWorldPos = transform.position;
+        prevWorldPos = MotionPosition;
         hasPrevPos = true;
     }
 
@@ -342,7 +345,7 @@ public sealed class MeteorBowShock : MonoBehaviour
         float dt = Time.deltaTime;
         if (dt <= 0.00001f) return;
 
-        Vector3 curPos = transform.position;
+        Vector3 curPos = MotionPosition;
         float instSpeed = 0f;
         if (hasPrevPos)
         {
@@ -427,7 +430,11 @@ public sealed class MeteorBowShock : MonoBehaviour
         meshRenderer.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
     }
 
-    private Vector4 ComputeLodParamsVector() => new Vector4(lod1Distance, lod2Distance, cullDistance, !enableLod ? 0f : forceLodPreview);
+    private Vector4 ComputeLodParamsVector()
+    {
+        float shaderLod = !enableLod || (detailedMidRain && forceLodPreview == 1) ? 0f : forceLodPreview;
+        return new Vector4(lod1Distance,lod2Distance,cullDistance,shaderLod);
+    }
 
     private float ResolveActiveCameraDistance()
     {
