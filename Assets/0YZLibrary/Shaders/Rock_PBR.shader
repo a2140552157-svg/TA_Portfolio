@@ -65,6 +65,24 @@ Shader "0YZLibrary/Rock_PBR"
         [HDR] _FireRingOuterColor ("火尾深红辉光色 (HDR)",Color) = (1.8,0.22,0.04,1)
         _FireRingRimBoost ("边缘轮廓火光增强",Range(0,2)) = 0.65
 
+        [Header(Stage2 Advancing Fire Collar)]
+        _CollarIntensity ("上推火环强度",Range(0,4)) = 1.6
+        _CollarStartDeg ("起始极角 (底端0°~赤道90°)",Range(5,70)) = 20
+        _CollarEndDeg ("结束极角 (可见上沿)",Range(25,110)) = 78
+        _CollarTravelSpeed ("整体上推速度 (圈/秒, 慢速)",Range(0.02,0.8)) = 0.18
+        [IntRange] _CollarRingCount ("同时环数 (1=单环, 2=双环错相)",Range(1,2)) = 2
+        _CollarBandDeg ("窄火线宽度 (度)",Range(1,15)) = 4.5
+        _CollarLengthScale ("火舌纵向长度倍率",Range(0.05,1)) = 0.24
+        _CollarCharDeg ("下方紧贴焦暗边宽度 (度)",Range(0,20)) = 7.5
+        _CollarCharStrength ("焦暗衬底压暗度",Range(0,1)) = 0.72
+        _CollarMacroTilingU ("大云瓣数量",Range(2,16)) = 6
+        _CollarMacroAmpDeg ("大云瓣起伏幅度 (度)",Range(0,20)) = 8.5
+        _CollarSpikeTilingU ("锯齿火毛周向密度",Range(4,48)) = 20
+        _CollarSpikeAmpDeg ("锯齿向上冲刺幅度 (度)",Range(0,18)) = 7.5
+        _CollarSpikeSpeed ("边缘火毛上窜速度 (快于环速)",Range(0,6)) = 2.2
+        [HDR] _CollarCoreColor ("火环核心金白色 (HDR)",Color) = (6.0,4.2,1.8,1)
+        [HDR] _CollarEdgeColor ("火环外沿炽橙色 (HDR)",Color) = (3.4,0.95,0.12,1)
+
         [Header(IBL and BRDF LUT)]
         [NoScaleOffset] _BRDFLUT ("BRDF LUT (Linear Clamp Uncompressed)", 2D) = "gray" {}
         [Toggle(_USE_CUSTOM_CUBEMAP)] _UseCustomCubeMap ("Use Custom Env CubeMap", Float) = 0
@@ -110,6 +128,11 @@ Shader "0YZLibrary/Rock_PBR"
             float _FireRingSpikeSpeed, _FireRingRockDistort, _FireRingCoreWidth, _FireRingOuterWidth;
             float _FireRingCharWidth, _FireRingCharStrength, _FireRingRimBoost;
             half4 _FireRingCharColor, _FireRingCoreColor, _FireRingMidColor, _FireRingOuterColor;
+            float _CollarIntensity, _CollarStartDeg, _CollarEndDeg, _CollarTravelSpeed;
+            float _CollarRingCount, _CollarBandDeg, _CollarCharDeg, _CollarCharStrength;
+            float _CollarMacroTilingU, _CollarMacroAmpDeg, _CollarSpikeTilingU, _CollarSpikeAmpDeg;
+            float _CollarSpikeSpeed, _CollarLengthScale;
+            half4 _CollarCoreColor, _CollarEdgeColor;
         CBUFFER_END
 
         TEXTURE2D(_MaskMap); SAMPLER(sampler_MaskMap); // R:Metallic, G:AO, B:Height, A:Roughness
@@ -186,6 +209,42 @@ Shader "0YZLibrary/Rock_PBR"
             // ----------------------------------------------------------------
             // 手写 PBR 核心数学函数
             // ----------------------------------------------------------------
+
+            //--------------------第二境沿球面上推的窄火环--------------------
+            void ApplyFireCollar(float collarU,float polarDeg,float rockOffset,float phase,inout half3 finalColor,inout half3 emission)
+            {
+                float raw = _Time.y * _CollarTravelSpeed + phase;
+                float life = frac(raw), cycleSeed = floor(raw) * 0.371;
+                float curDeg = lerp(_CollarStartDeg,_CollarEndDeg,1.0 - pow(saturate(1.0 - life),1.25));
+                float lifeFade = smoothstep(0.0,0.14,life) * (1.0 - smoothstep(0.76,1.0,life));
+                float delta = polarDeg - curDeg - rockOffset;
+                // 超过云瓣、焦边和最长火舌的范围时，跳过本环的两次采样。
+                float below = _CollarMacroAmpDeg + max(_CollarCharDeg,_CollarBandDeg * 0.55 * _CollarLengthScale);
+                float above = _CollarMacroAmpDeg + (_CollarSpikeAmpDeg + _CollarBandDeg * 3.2) * _CollarLengthScale;
+                UNITY_BRANCH
+                if (delta < -below || delta > above) return;
+
+                float2 uvMacro = float2(collarU * round(_CollarMacroTilingU) + cycleSeed,life * 0.65);
+                float3 nMacro = SAMPLE_TEXTURE2D_LOD(_FireRingNoiseMap,sampler_FireRingNoiseMap,uvMacro,0).rgb;
+                float2 uvSpike = float2(collarU * round(_CollarSpikeTilingU) + cycleSeed + (nMacro.r - 0.5) * 0.06,polarDeg * 0.025 - _Time.y * _CollarSpikeSpeed);
+                float gSpike = SAMPLE_TEXTURE2D_LOD(_FireRingNoiseMap,sampler_FireRingNoiseMap,uvSpike,0).g;
+                float dDeg = delta - (nMacro.r - 0.5) * 2.0 * _CollarMacroAmpDeg;
+
+                if (_CollarCharDeg > 0.0)
+                {
+                    float charBand = smoothstep(-_CollarCharDeg,-_CollarCharDeg * 0.25,dDeg) * (1.0 - smoothstep(-0.8,1.2,dDeg));
+                    charBand *= lerp(0.55,1.15,nMacro.b) * lifeFade;
+                    finalColor *= 1.0 - _CollarCharStrength * charBand;
+                }
+                float fireDist = dDeg / max(_CollarLengthScale,0.05); // 只压缩亮边和火舌，焦暗带仍用原始角差
+                float dSpike = fireDist - gSpike * _CollarSpikeAmpDeg;
+                float lowerEdge = smoothstep(-_CollarBandDeg * 0.55,0.0,fireDist);
+                float coreMask = lowerEdge * (1.0 - smoothstep(0.0,_CollarBandDeg * (0.45 + gSpike * 0.85),dSpike));
+                float tongueMask = lowerEdge * (1.0 - smoothstep(0.0,_CollarBandDeg * (1.4 + gSpike * 1.8),dSpike));
+                tongueMask *= smoothstep(0.15,0.82,gSpike + (1.0 - saturate(fireDist / max(_CollarBandDeg,0.1))) * 0.45);
+                half3 fire = lerp(_CollarEdgeColor.rgb,_CollarCoreColor.rgb,saturate(coreMask * 1.2)) * tongueMask;
+                emission += (fire + _CollarCoreColor.rgb * (coreMask * 1.1)) * (_CollarIntensity * lifeFade);
+            }
 
             half3 BlendOverlay(half3 baseCol,half3 blendCol)
             {
@@ -446,6 +505,19 @@ Shader "0YZLibrary/Rock_PBR"
                         half3 fireCol = lerp(_FireRingOuterColor.rgb,_FireRingMidColor.rgb,saturate(fireTongue * 1.35)) * fireTongue;
                         fireCol += _FireRingCoreColor.rgb * (fireCore * lerp(0.75,1.35,spike));
                         emission += fireCol * (_FireRingIntensity * rimFactor);
+                    }
+                    //--------------------上推火环独立于底部火焰--------------------
+                    UNITY_BRANCH
+                    if (_CollarIntensity > 0.001)
+                    {
+                        float3 objCenterWS = GetObjectToWorldMatrix()._m03_m13_m23;
+                        float3 radialWS = normalize(i.positionWS - objCenterWS);
+                        float collarU = atan2(radialWS.z,radialWS.x) * (1.0 / TWO_PI) + 0.5;
+                        float polarDeg = acos(clamp(-radialWS.y,-1.0,1.0)) * 57.29578;
+                        float rockOffset = (maskSample.b - 0.5) * 2.5;
+                        ApplyFireCollar(collarU,polarDeg,rockOffset,0.0,finalColor,emission);
+                        UNITY_BRANCH
+                        if (_CollarRingCount >= 1.5) ApplyFireCollar(collarU,polarDeg,rockOffset,0.5,finalColor,emission);
                     }
                 }
                 finalColor += emission;
