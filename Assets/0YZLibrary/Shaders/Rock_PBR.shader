@@ -24,6 +24,47 @@ Shader "0YZLibrary/Rock_PBR"
         [HDR] _EmissionColor ("Emission Color (HDR)", Color) = (1, 1, 1, 1)
         _EmissionIntensity ("Emission Intensity", Range(0.0, 20.0)) = 2.0
 
+        [Header(Giant Meteor Bottom)]
+        [HideInInspector] _Stage2MeteorScreen ("第二镜屏幕范围", Vector) = (0,0,0,0)
+        [HideInInspector] _Stage2MeteorHeight ("第二镜高度参数", Vector) = (0,0,0,0)
+        [HDR] _BottomTint ("整颗陨石环境色", Color) = (1,0.46,0.21,1)
+        _BottomTintStrength ("环境染色强度", Range(0,2)) = 0.32
+        _TintAddStrength ("加法强度", Range(0,2)) = 0.1
+        _TintCoverage ("全身基础染色强度占比", Range(0,1)) = 0.65
+        _BottomEmissionScale ("底部自发光倍率", Range(0,2)) = 0.8
+        _EmissionFadeStart ("自发光边缘柔和宽度", Range(0,1)) = 0.05
+        _EmissionFadeEnd ("自发光从顶部消隐进度", Range(0,1)) = 0.62
+
+        _OverlayStrength ("SP叠加烧红强度",Range(0,1)) = 0.92
+        _OverlayExposure ("叠加前基底明暗拉伸",Range(0.2,6)) = 2.2
+        _OverlayContrast ("岩石块面对比度",Range(0.5,3)) = 1.45
+        _OverlayDarkColor ("暗部压深血红色",Color) = (0.28,0.012,0.004,1)
+        _OverlayMidTint ("SP Overlay 叠加主色",Color) = (0.98,0.24,0.04,1)
+        [HDR] _OverlayBrightColor ("亮部炽橙红色",Color) = (1.65,0.36,0.05,1)
+        _OverlayBrightness ("叠加后整体亮度倍率",Range(0.2,4)) = 1.35
+
+        [Header(Stage2 Ablation Fire Ring)]
+        [NoScaleOffset] _FireRingNoiseMap ("烧蚀火环噪声 (R大瓣 G火舌 B焦烟)",2D) = "gray" {}
+        _FireRingIntensity ("火环总强度",Range(0,3)) = 1.0
+        _FireRingHeight ("火环基准高度 (0底~1顶)",Range(0,0.95)) = 0.62
+        _FireRingMacroTilingU ("大云瓣周向数量",Range(1,16)) = 4
+        _FireRingMacroAmp ("大云瓣起伏幅度",Range(0,0.25)) = 0.085
+        _FireRingMacroSpeed ("大云瓣翻滚速度",Range(-2,2)) = 0.22
+        _FireRingSpikeTilingU ("火舌周向密度",Range(2,40)) = 14
+        _FireRingSpikeTilingV ("火舌纵向拉伸",Range(0.2,6)) = 1.6
+        _FireRingSpikeAmp ("火舌锯齿冲高幅度",Range(0,0.25)) = 0.075
+        _FireRingSpikeSpeed ("火舌上窜速度",Range(0,6)) = 1.85
+        _FireRingRockDistort ("岩石凹凸咬合度",Range(0,0.1)) = 0.025
+        _FireRingCoreWidth ("核心金白火线宽度",Range(0.005,0.12)) = 0.024
+        _FireRingOuterWidth ("外沿炽橙火舌宽度",Range(0.01,0.25)) = 0.085
+        _FireRingCharWidth ("火线下方焦暗云瓣宽度",Range(0.02,0.45)) = 0.22
+        _FireRingCharStrength ("焦暗云瓣压暗强度",Range(0,1)) = 0.82
+        _FireRingCharColor ("焦暗云瓣底色",Color) = (0.06,0.018,0.01,1)
+        [HDR] _FireRingCoreColor ("火线核心金白色 (HDR)",Color) = (5.5,4.0,1.8,1)
+        [HDR] _FireRingMidColor ("火舌中段炽橙色 (HDR)",Color) = (3.6,1.15,0.18,1)
+        [HDR] _FireRingOuterColor ("火尾深红辉光色 (HDR)",Color) = (1.8,0.22,0.04,1)
+        _FireRingRimBoost ("边缘轮廓火光增强",Range(0,2)) = 0.65
+
         [Header(IBL and BRDF LUT)]
         [NoScaleOffset] _BRDFLUT ("BRDF LUT (Linear Clamp Uncompressed)", 2D) = "gray" {}
         [Toggle(_USE_CUSTOM_CUBEMAP)] _UseCustomCubeMap ("Use Custom Env CubeMap", Float) = 0
@@ -58,6 +99,17 @@ Shader "0YZLibrary/Rock_PBR"
             half   _EmissionIntensity;
             half   _IndirectDiffuseIntensity;
             half   _IndirectSpecIntensity;
+            half4 _BottomTint;
+            float4 _Stage2MeteorHeight, _Stage2MeteorScreen;
+            half _BottomTintStrength, _TintCoverage, _BottomEmissionScale, _TintAddStrength;
+            float _EmissionFadeStart, _EmissionFadeEnd;
+            half _OverlayStrength, _OverlayExposure, _OverlayContrast, _OverlayBrightness;
+            half4 _OverlayDarkColor, _OverlayMidTint, _OverlayBrightColor;
+            float _FireRingIntensity, _FireRingHeight, _FireRingMacroTilingU, _FireRingMacroAmp;
+            float _FireRingMacroSpeed, _FireRingSpikeTilingU, _FireRingSpikeTilingV, _FireRingSpikeAmp;
+            float _FireRingSpikeSpeed, _FireRingRockDistort, _FireRingCoreWidth, _FireRingOuterWidth;
+            float _FireRingCharWidth, _FireRingCharStrength, _FireRingRimBoost;
+            half4 _FireRingCharColor, _FireRingCoreColor, _FireRingMidColor, _FireRingOuterColor;
         CBUFFER_END
 
         TEXTURE2D(_MaskMap); SAMPLER(sampler_MaskMap); // R:Metallic, G:AO, B:Height, A:Roughness
@@ -104,6 +156,7 @@ Shader "0YZLibrary/Rock_PBR"
             TEXTURE2D(_BaseMap);      SAMPLER(sampler_BaseMap);
             TEXTURE2D(_NormalMap);    SAMPLER(sampler_NormalMap);
             TEXTURE2D(_EmissionMap);  SAMPLER(sampler_EmissionMap);
+            TEXTURE2D(_FireRingNoiseMap); SAMPLER(sampler_FireRingNoiseMap);
             TEXTURE2D(_BRDFLUT);      SAMPLER(sampler_BRDFLUT);
             TEXTURECUBE(_EnvCubeMap); SAMPLER(sampler_EnvCubeMap);
             half4 _EnvCubeMap_HDR;
@@ -125,6 +178,7 @@ Shader "0YZLibrary/Rock_PBR"
                 half3  normalWS   : TEXCOORD2;
                 half4  tangentWS  : TEXCOORD3; // xyz: 世界切线, w: 副切线符号
                 half   fogFactor  : TEXCOORD4;
+                float2 screenYW : TEXCOORD6;
                 nointerpolation half3 emissionMul : TEXCOORD5; // 顶点预乘自发光颜色与强度
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -132,6 +186,13 @@ Shader "0YZLibrary/Rock_PBR"
             // ----------------------------------------------------------------
             // 手写 PBR 核心数学函数
             // ----------------------------------------------------------------
+
+            half3 BlendOverlay(half3 baseCol,half3 blendCol)
+            {
+                half3 darkBranch = 2.0h * baseCol * blendCol;
+                half3 lightBranch = 1.0h - 2.0h * (1.0h - baseCol) * (1.0h - blendCol);
+                return lerp(darkBranch,lightBranch,step(0.5h,baseCol));
+            }
 
             half Pow5_Custom(half x)
             {
@@ -230,6 +291,7 @@ Shader "0YZLibrary/Rock_PBR"
                 VertexNormalInputs   nrmInputs = GetVertexNormalInputs(v.normalOS, v.tangentOS);
 
                 o.positionCS  = posInputs.positionCS;
+                o.screenYW = posInputs.positionNDC.yw;
                 o.positionWS  = posInputs.positionWS;
                 o.uv          = uv;
                 o.normalWS    = nrmInputs.normalWS;
@@ -321,8 +383,72 @@ Shader "0YZLibrary/Rock_PBR"
                 half  specAO = saturate(pow(max(NdotV + ao, 1e-4), exp2(-16.0 * perceptualRoughness - 1.0)) - 1.0 + ao);
                 half3 indirectSpecular = prefilteredColor * (F_Indirect * envBRDF.x + envBRDF.y) * specAO * _IndirectSpecIntensity;
 
-                // -------------------- 最终合成 + 自发光 + 雾效 --------------------
-                half3 finalColor = directLighting + indirectDiffuse + indirectSpecular + emission;
+                //--------------------第二镜大陨石整体染色与裂纹发光--------------------
+                half3 finalColor = directLighting + indirectDiffuse + indirectSpecular;
+                UNITY_BRANCH
+                if (_Stage2MeteorHeight.z > 0.5)
+                {
+                    float fromTop = saturate((_Stage2MeteorScreen.x - i.screenYW.x / i.screenYW.y) * _Stage2MeteorScreen.y);
+                    half strength = _BottomTintStrength * _TintCoverage;
+                    float progress = saturate(_EmissionFadeEnd);
+                    float feather = min(0.5 * _EmissionFadeStart,min(progress,1.0 - progress));
+                    float keep = feather > 0.0 ? smoothstep(progress - feather,progress + feather,fromTop) : step(progress,fromTop);
+                    emission *= progress >= 1.0 ? 0.0 : _BottomEmissionScale * keep;
+                    //--------------------第二境岩石表面叠加染色--------------------
+                    half3 hdrExcess = max(finalColor - 1.0h,0.0h);
+                    half3 baseSrgb = pow(saturate(finalColor * _OverlayExposure),(half)(1.0 / 2.2));
+                    half rockDetail = (maskSample.b - 0.5h) * 0.35h + (ao - 0.5h) * 0.45h;
+                    baseSrgb = saturate((baseSrgb - 0.5h) * _OverlayContrast + 0.5h + rockDetail * 0.35h);
+                    half3 overlaidSrgb = BlendOverlay(baseSrgb,_OverlayMidTint.rgb);
+                    half tone = saturate(dot(baseSrgb,half3(0.299h,0.587h,0.114h)));
+                    half3 thermalTint = lerp(_OverlayDarkColor.rgb,_OverlayBrightColor.rgb,smoothstep(0.18h,0.85h,tone));
+                    half3 overlaidLinear = pow(max(overlaidSrgb,0.0h),2.2h) * _OverlayBrightness;
+                    overlaidLinear = lerp(overlaidLinear,overlaidLinear * thermalTint * 1.6h,0.55h) + hdrExcess;
+                    finalColor = lerp(finalColor,overlaidLinear,saturate(_OverlayStrength * strength));
+                    //--------------------第二境烧蚀火环--------------------
+                    UNITY_BRANCH
+                    if (_FireRingIntensity > 0.001)
+                    {
+                        float3 objCenterWS = GetObjectToWorldMatrix()._m03_m13_m23;
+                        float3 radialWS = normalize(i.positionWS - objCenterWS);
+                        float ringU = atan2(radialWS.z,radialWS.x) * (1.0 / TWO_PI) + 0.5;
+                        float ringH = saturate((i.positionWS.y - _Stage2MeteorHeight.x) * _Stage2MeteorHeight.y);
+                        float t = _Time.y;
+                        // 整圈重复，固定 LOD 避免 atan2 跨缝导数导致竖线。
+                        float2 uvMacro = float2(ringU * round(_FireRingMacroTilingU),ringH * 1.2 - t * _FireRingMacroSpeed);
+                        float3 nMacro = SAMPLE_TEXTURE2D_LOD(_FireRingNoiseMap,sampler_FireRingNoiseMap,uvMacro,0).rgb;
+                        float macroWave = (nMacro.r - 0.5) * 2.0 * _FireRingMacroAmp;
+                        float2 uvSpike1 = float2(ringU * round(_FireRingSpikeTilingU) + (nMacro.r - 0.5) * 0.08,ringH * _FireRingSpikeTilingV - t * _FireRingSpikeSpeed);
+                        float gSpike1 = SAMPLE_TEXTURE2D_LOD(_FireRingNoiseMap,sampler_FireRingNoiseMap,uvSpike1,0).g;
+                        float2 uvSpike2 = float2(ringU * round(_FireRingSpikeTilingU * 1.65) + 0.37,ringH * (_FireRingSpikeTilingV * 1.35) - t * (_FireRingSpikeSpeed * 1.45));
+                        float2 nSpike2 = SAMPLE_TEXTURE2D_LOD(_FireRingNoiseMap,sampler_FireRingNoiseMap,uvSpike2,0).gb;
+                        float spike = saturate(gSpike1 * 0.72 + nSpike2.x * 0.55);
+                        float charCloud = lerp(nMacro.b,nSpike2.y,0.35);
+                        float rockBump = (maskSample.b - 0.5) * _FireRingRockDistort;
+                        float baseEdge = _FireRingHeight + macroWave + rockBump;
+                        float dBase = ringH - baseEdge, dFlame = dBase - spike * _FireRingSpikeAmp;
+
+                        //--------------------下沿焦暗云瓣--------------------
+                        float charUpper = 1.0 - smoothstep(-0.015,0.02,dBase);
+                        float charLower = smoothstep(-_FireRingCharWidth,-_FireRingCharWidth * 0.25,dBase + (charCloud - 0.5) * _FireRingCharWidth * 0.55);
+                        float charMask = saturate(charUpper * charLower * lerp(0.55,1.15,charCloud) * _FireRingCharStrength * saturate(_FireRingIntensity));
+                        finalColor = lerp(finalColor,_FireRingCharColor.rgb * lerp(0.6,1.3,charCloud),charMask);
+                        emission *= lerp(1.0,0.35,charMask);
+
+                        //--------------------金白核心与炽橙火舌--------------------
+                        float coreLower = smoothstep(-_FireRingCoreWidth * 0.8,0.0,dBase);
+                        float coreUpper = 1.0 - smoothstep(0.0,_FireRingCoreWidth * (0.7 + spike * 1.4),dFlame);
+                        float fireCore = coreLower * coreUpper;
+                        float outerLower = smoothstep(-_FireRingCoreWidth * 1.4,0.0,dBase);
+                        float outerUpper = 1.0 - smoothstep(0.0,_FireRingOuterWidth * lerp(0.45,1.35,spike),dFlame);
+                        float fireTongue = outerLower * outerUpper * smoothstep(0.18,0.85,spike + (1.0 - saturate(dBase / max(_FireRingOuterWidth,0.001))) * 0.45);
+                        float rimFactor = 1.0 + fresnelNdotV * _FireRingRimBoost;
+                        half3 fireCol = lerp(_FireRingOuterColor.rgb,_FireRingMidColor.rgb,saturate(fireTongue * 1.35)) * fireTongue;
+                        fireCol += _FireRingCoreColor.rgb * (fireCore * lerp(0.75,1.35,spike));
+                        emission += fireCol * (_FireRingIntensity * rimFactor);
+                    }
+                }
+                finalColor += emission;
                 finalColor = MixFog(finalColor, i.fogFactor);
                 return half4(finalColor, 1.0);
             }

@@ -1,0 +1,13 @@
+fileFormatVersion: 2
+guid: d504a0235b614d2a857bd4d7fbfc6e59
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences:
+  - vaporNoiseMap: {fileID: 2800000, guid: df8312320f4defc43847d17cda7f650f, type: 3}
+  - vaporShader: {fileID: 4800000, guid: 9b9b3a38ccce4b9d89125313312edd0f, type: 3}
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData:
+  assetBundleName:
+  assetBundleVariant:

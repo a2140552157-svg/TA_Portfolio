@@ -437,9 +437,10 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
     {
         Vector3 p = transform.position;
         float bestSqr = float.MaxValue;
+        Camera mainCam = Camera.main;
         if (Application.isPlaying)
         {
-            if (Camera.main != null) bestSqr = (Camera.main.transform.position - p).sqrMagnitude;
+            if (mainCam != null) bestSqr = (mainCam.transform.position - p).sqrMagnitude;
         }
         else
         {
@@ -447,7 +448,7 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
             SceneView sv = SceneView.lastActiveSceneView;
             if (sv != null && sv.camera != null) bestSqr = (sv.camera.transform.position - p).sqrMagnitude;
 #endif
-            if (Camera.main != null) bestSqr = Mathf.Min(bestSqr, (Camera.main.transform.position - p).sqrMagnitude);
+            if (mainCam != null) bestSqr = Mathf.Min(bestSqr,(mainCam.transform.position - p).sqrMagnitude);
         }
         return bestSqr < float.MaxValue * 0.5f ? Mathf.Sqrt(bestSqr) : 0f;
     }
@@ -455,7 +456,7 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
     private int ComputeLodTier(float dist)
     {
         bool useLod = enableLod; float d1 = lod1Distance, d2 = lod2Distance, dCull = cullDistance; int forced = forceLodPreview;
-        if (syncLodWithBowShock && (siblingBowShock != null || (transform.parent != null && (siblingBowShock = transform.parent.GetComponentInChildren<MeteorBowShock>(true)) != null)))
+        if (syncLodWithBowShock && siblingBowShock != null)
         {
             useLod = siblingBowShock.enableLod; d1 = siblingBowShock.lod1Distance; d2 = siblingBowShock.lod2Distance; dCull = siblingBowShock.cullDistance; forced = siblingBowShock.forceLodPreview;
         }

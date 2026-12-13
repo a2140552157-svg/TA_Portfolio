@@ -40,6 +40,10 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _FireRingNoiseMap:
+        m_Texture: {fileID: 2800000, guid: b98ce7daed7eeb24abc077e623fe94d1, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _MaskMap:
         m_Texture: {fileID: 2800000, guid: 4f7c2b91e6084d3ab51f9c2e78a40d63, type: 3}
         m_Scale: {x: 1, y: 1}
@@ -50,18 +54,55 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _AOStrength: 1
+    - _AOStrength: 0.495
+    - _BottomEmissionScale: 2
+    - _BottomTintStrength: 2
     - _DisplacementMidLevel: 0.879
     - _DisplacementStrength: 0
-    - _EmissionIntensity: 15
+    - _EmissionFadeEnd: 0
+    - _EmissionFadeStart: 0.103
+    - _EmissionIntensity: 20
+    - _FireRingCharStrength: 0.82
+    - _FireRingCharWidth: 0.22
+    - _FireRingCoreWidth: 0.0293
+    - _FireRingHeight: 0
+    - _FireRingIntensity: 0.86
+    - _FireRingMacroAmp: 0.048
+    - _FireRingMacroSpeed: 0.34
+    - _FireRingMacroTilingU: 1
+    - _FireRingOuterWidth: 0.068
+    - _FireRingRimBoost: 1.09
+    - _FireRingRockDistort: 0.1
+    - _FireRingSpikeAmp: 0.019
+    - _FireRingSpikeSpeed: 2.58
+    - _FireRingSpikeTilingU: 2.3
+    - _FireRingSpikeTilingV: 6
     - _IndirectDiffuseIntensity: 1
     - _IndirectSpecIntensity: 1
     - _Metallic: 1
     - _NormalScale: 1
+    - _OverlayBrightness: 1.18
+    - _OverlayContrast: 0.72
+    - _OverlayExposure: 2.2
+    - _OverlayStrength: 0.815
     - _ParallaxStrength: 0
     - _Roughness: 1
+    - _TintAddStrength: 0.13
+    - _TintCoverage: 1
+    - _TintFadeEnd: 1
+    - _TintFadeStart: 0.453
     - _UseCustomCubeMap: 0
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
-    - _EmissionColor: {r: 1.2091278, g: 0.47528595, b: 0.47528595, a: 1}
+    - _BottomTint: {r: 1, g: 0.16015242, b: 0.13521993, a: 1}
+    - _EmissionColor: {r: 1.6142806, g: 0, b: 0, a: 1}
+    - _FireRingCharColor: {r: 0.059999965, g: 0.018, b: 0.01, a: 1}
+    - _FireRingCoreColor: {r: 5.726564, g: 1.1708045, b: 1.0984908, a: 1}
+    - _FireRingMidColor: {r: 4.8062825, g: 1.3491367, b: 0, a: 1}
+    - _FireRingOuterColor: {r: 2.4031413, g: 0, b: 0.16242087, a: 1}
+    - _OverlayBrightColor: {r: 1.65, g: 0.36, b: 0.05, a: 1}
+    - _OverlayDarkColor: {r: 0.3773585, g: 0.010781671, b: 0, a: 1}
+    - _OverlayMidTint: {r: 0.97999996, g: 0.23999995, b: 0.04, a: 1}
+    - _Stage2MeteorHeight: {r: 0, g: 0, b: 0, a: 0}
+    - _Stage2MeteorScreen: {r: 0, g: 0, b: 0, a: 0}
   m_BuildTextureStacks: []

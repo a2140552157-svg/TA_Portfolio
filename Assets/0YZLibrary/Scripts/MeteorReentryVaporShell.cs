@@ -1,0 +1,255 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
+
+[ExecuteAlways,DisallowMultipleComponent,RequireComponent(typeof(CloudEyeScreenSpaceMeteor))]
+public sealed class MeteorReentryVaporShell : MonoBehaviour
+{
+    [System.Serializable]
+    public class LayerConfig
+    {
+        [InspectorName("启用")] public bool enabled = true;
+        [InspectorName("基础半径"),Range(1,1.5f)] public float radiusScale;
+        [InspectorName("外翻幅度"),Range(0,0.6f)] public float flareAmount;
+        [InspectorName("外翻幂次"),Range(1,5)] public float flarePower;
+        [InspectorName("覆盖极角"),Range(30,165)] public float maxPolarAngleDeg;
+        [InspectorName("层透明度"),Range(0,1)] public float layerOpacity;
+        [InspectorName("波浪速度")] public float waveSpeed;
+        [InspectorName("波数"),Range(1,10)] public float waveCount;
+        [InspectorName("拉丝速度")] public float streakSpeed;
+        [InspectorName("周向拉丝密度"),Min(1)] public float streakTilingU;
+        [InspectorName("纵向拉丝密度"),Min(0.1f)] public float streakTilingV;
+        [InspectorName("顶点起伏"),Range(0,0.08f)] public float vertexWaveAmp;
+        [InspectorName("相位偏移")] public float phaseOffset;
+        [Header("顶部淡出（0 为底端，1 为本层顶端）")]
+        [InspectorName("开始淡出"),Range(0,0.99f)] public float topFadeStart;
+        [InspectorName("完全淡出"),Range(0.01f,1)] public float topFadeEnd;
+    }
+    [Header("总控")]
+    [InspectorName("启用气浪壳")] public bool enableVapor = true;
+    [InspectorName("编辑器强制预览")] public bool previewInEditor;
+    [InspectorName("第二境淡入时长"),Min(0)] public float stage2FadeInDuration = 0.18f;
+    [InspectorName("总透明度"),Range(0,1)] public float globalOpacity = 0.9f;
+    [InspectorName("总流速倍率")] public float flowSpeed = 1;
+    [InspectorName("气流倾斜角")] public Vector3 airflowTiltEuler;
+    [InspectorName("前景体积云遮挡强度"),Range(0,2)] public float frontCloudOcclusion = 1;
+    [InspectorName("前云边缘穿丝保留度"),Range(0,1)] public float frontCloudPenetration = 0.18f;
+    [Header("风格与配色")]
+    [InspectorName("主体亮白色"),ColorUsage(false,true)] public Color mainColor = new Color(1.6f,1.58f,1.52f);
+    [InspectorName("薄纱乳白色")] public Color shadowTint = new Color(0.84f,0.87f,0.93f);
+    [InspectorName("底部压缩核白金色"),ColorUsage(false,true)] public Color bottomCoreColor = new Color(3,2.55f,1.86f);
+    [InspectorName("岩浆边缘暖橙透光色"),ColorUsage(false,true)] public Color warmEdgeTint = new Color(1.8f,0.65f,0.28f);
+    [InspectorName("底部压缩核高度"),Range(0.01f,1)] public float bottomCoreHeight = 0.29f;
+    [InspectorName("压缩核强度"),Range(0,3)] public float bottomCoreStrength = 1;
+    [InspectorName("边缘气膜幂次"),Range(0.1f,6)] public float fresnelPower = 1.65f;
+    [InspectorName("边缘气膜强度"),Range(0,5)] public float fresnelStrength = 2.6f;
+    [InspectorName("正面透岩浆通透度"),Range(0,1)] public float centerTransparency = 0.79f;
+    [InspectorName("气浪噪声贴图 (R扭曲 G拉丝 B侵蚀)")] public Texture2D vaporNoiseMap;
+    [InspectorName("波浪噪声周向重复"),Min(1)] public int waveNoiseTilingU = 2;
+    [InspectorName("波浪噪声纵向重复"),Min(0.01f)] public float waveNoiseTilingV = 1;
+    [InspectorName("波前扭曲"),Range(0,1)] public float waveDistort = 0.29f;
+    [InspectorName("拉丝扭曲"),Range(0,1)] public float streakWarp = 0.08f;
+    [InspectorName("三层气浪（内、中、外）")] public LayerConfig[] layers = Preset();
+    [SerializeField,HideInInspector] Shader vaporShader;
+    static LayerConfig[] Preset() => new[] {
+        new LayerConfig { radiusScale = 1.018f, flareAmount = 0.025f, flarePower = 2.2f, maxPolarAngleDeg = 118, layerOpacity = 0.66f, waveSpeed = 1.7f, waveCount = 4, streakSpeed = 4.8f, streakTilingU = 28, streakTilingV = 2.4f, vertexWaveAmp = 0.006f, topFadeStart = 0.18f, topFadeEnd = 0.46f },
+        new LayerConfig { radiusScale = 1.045f, flareAmount = 0.075f, flarePower = 1.9f, maxPolarAngleDeg = 112, layerOpacity = 0.94f, waveSpeed = 1.1f, waveCount = 2.8f, streakSpeed = 3.6f, streakTilingU = 19, streakTilingV = 1.8f, vertexWaveAmp = 0.022f, phaseOffset = 0.32f, topFadeStart = 0.23f, topFadeEnd = 0.54f },
+        new LayerConfig { radiusScale = 1.07f, flareAmount = 0.165f, flarePower = 1.6f, maxPolarAngleDeg = 102, layerOpacity = 0.61f, waveSpeed = 1.35f, waveCount = 3.3f, streakSpeed = 4, streakTilingU = 25, streakTilingV = 2.1f, vertexWaveAmp = 0.032f, phaseOffset = 0.68f, topFadeStart = 0.28f, topFadeEnd = 0.62f }
+    };
+    [ContextMenu("重置三层为星铁预设")]
+    void ResetLayers()
+    {
+#if UNITY_EDITOR
+        Undo.RecordObject(this,"重置气浪");
+#endif
+        layers = Preset();
+        dirty = true;
+    }
+    const HideFlags Flags = HideFlags.HideAndDontSave;
+    readonly MeshRenderer[] shells = new MeshRenderer[3];
+    readonly Mesh[] meshes = new Mesh[3];
+    readonly Material[] materials = new Material[3];
+    readonly Vector4[] shapes = new Vector4[3];
+    static readonly string[] Names = { "Inner_StreamShell","Mid_WaveShell","Outer_PeelSkirt" };
+    static readonly int Flow = Shader.PropertyToID("_Flow");
+    Texture2D boundNoiseMap;
+    bool dirty = true, shown;
+    double startTime, previewStart;
+    CloudEyeScreenSpaceMeteor meteor;
+    void OnValidate() => dirty = true;
+    void OnEnable()
+    {
+        // 旧组件只补齐新增的淡出范围，保留各层已调好的参数。
+        LayerConfig[] defaults = null;
+        for (int i = 0; layers != null && i < layers.Length && i < 3; i++)
+        {
+            LayerConfig c = layers[i];
+            if (c == null || c.topFadeEnd > 0) continue;
+            defaults ??= Preset();
+            c.topFadeStart = defaults[i].topFadeStart;
+            c.topFadeEnd = defaults[i].topFadeEnd;
+        }
+        meteor = GetComponent<CloudEyeScreenSpaceMeteor>();
+        meteor.vaporShell = this;
+        if (!vaporShader) vaporShader = Shader.Find("0YZLibrary/MeteorReentryVapor");
+#if UNITY_EDITOR
+        previewStart = EditorApplication.timeSinceStartup;
+        EditorApplication.update += AnimatePreview;
+#endif
+        dirty = true;
+    }
+#if UNITY_EDITOR
+    void AnimatePreview()
+    {
+        if (Application.isPlaying || !enableVapor || !previewInEditor || !meteor || !meteor.enabled) return;
+        EditorApplication.QueuePlayerLoopUpdate();
+        SceneView.RepaintAll();
+    }
+#endif
+    static void Release(Object obj)
+    {
+        if (!obj) return;
+        if (Application.isPlaying) Destroy(obj);
+        else DestroyImmediate(obj);
+    }
+    void OnDisable()
+    {
+#if UNITY_EDITOR
+        EditorApplication.update -= AnimatePreview;
+#endif
+        if (meteor && meteor.vaporShell == this) meteor.vaporShell = null;
+        Hide();
+        for (int i = 0; i < 3; i++)
+        {
+            if (shells[i]) Release(shells[i].gameObject);
+            Release(meshes[i]);
+            Release(materials[i]);
+            shells[i] = null;
+            meshes[i] = null;
+            materials[i] = null;
+        }
+    }
+    internal void Hide()
+    {
+        if (!shown) return;
+        shown = false;
+        foreach (var shell in shells) if (shell) shell.enabled = false;
+    }
+    public void SyncTransformAndState(CloudEyeScreenSpaceMeteor source)
+    {
+        bool preview = !Application.isPlaying && previewInEditor;
+        if (!enableVapor || (!preview && !source.IsStage2Active) || !source.enabled || globalOpacity <= 0 || !vaporShader)
+        {
+            Hide();
+            return;
+        }
+        double now = Time.timeAsDouble;
+#if UNITY_EDITOR
+        if (!Application.isPlaying) now = EditorApplication.timeSinceStartup;
+#endif
+        if (!shown) startTime = now;
+        shown = true;
+        float age = preview ? (float)(now - previewStart) : source.Stage2Age ?? (float)(now - startTime);
+        float fade = preview || stage2FadeInDuration <= 0 ? 1 : Mathf.SmoothStep(0,1,age / stage2FadeInDuration);
+        Texture2D noiseMap = vaporNoiseMap ? vaporNoiseMap : Texture2D.grayTexture;
+        if (boundNoiseMap != noiseMap) dirty = true;
+        Quaternion rotation = Quaternion.Euler(airflowTiltEuler);
+        Vector3 scale = Vector3.one * source.CurrentWorldRadius, center = source.CurrentWorldCenter;
+        for (int i = 0; i < 3; i++)
+        {
+            LayerConfig c = layers != null && i < layers.Length ? layers[i] : null;
+            if (c == null)
+            {
+                if (shells[i]) shells[i].enabled = false;
+                continue;
+            }
+            if (!shells[i])
+            {
+                // 独立场景根节点，陨石的子级包围盒和显隐遍历都不会包含气浪。
+                var go = new GameObject(Names[i]) { hideFlags = Flags, layer = gameObject.layer };
+                if (go.scene != gameObject.scene) SceneManager.MoveGameObjectToScene(go,gameObject.scene);
+                meshes[i] = new Mesh { name = Names[i], hideFlags = Flags };
+                go.AddComponent<MeshFilter>().sharedMesh = meshes[i];
+                shells[i] = go.AddComponent<MeshRenderer>();
+                shells[i].shadowCastingMode = ShadowCastingMode.Off;
+                shells[i].receiveShadows = false;
+                shells[i].lightProbeUsage = LightProbeUsage.Off;
+                shells[i].reflectionProbeUsage = ReflectionProbeUsage.Off;
+                materials[i] = new Material(vaporShader) { hideFlags = Flags, renderQueue = 3001 + i };
+                shells[i].sharedMaterial = materials[i];
+                shapes[i] = Vector4.zero;
+                dirty = true;
+            }
+            var mat = materials[i];
+            if (dirty)
+            {
+                Vector4 shape = new Vector4(c.radiusScale,c.flareAmount,c.flarePower,c.maxPolarAngleDeg);
+                if (shape != shapes[i]) BuildMesh(meshes[i],c);
+                shapes[i] = shape;
+                mat.SetVector("_Wave",new Vector4(c.waveCount,c.waveSpeed,c.vertexWaveAmp,c.phaseOffset));
+                mat.SetVector("_Streak",new Vector4(Mathf.Max(1,Mathf.Round(c.streakTilingU)),c.streakTilingV,c.streakSpeed,i));
+                mat.SetVector("_Core",new Vector4(bottomCoreHeight,bottomCoreStrength,fresnelPower,fresnelStrength));
+                mat.SetVector("_Style",new Vector4(1 - centerTransparency,frontCloudOcclusion,frontCloudPenetration,0));
+                mat.SetTexture("_VaporNoiseMap",noiseMap);
+                mat.SetFloat("_WaveNoiseTilingU",waveNoiseTilingU);
+                mat.SetFloat("_WaveNoiseTilingV",waveNoiseTilingV);
+                mat.SetFloat("_WaveDistort",waveDistort);
+                mat.SetFloat("_StreakWarp",streakWarp);
+                mat.SetColor("_MainColor",mainColor);
+                mat.SetColor("_ShadowTint",shadowTint);
+                mat.SetColor("_BottomCoreColor",bottomCoreColor);
+                mat.SetColor("_WarmEdgeTint",warmEdgeTint);
+            }
+            shells[i].enabled = c.enabled && fade * c.layerOpacity > 0;
+            if (!shells[i].enabled) continue;
+            Transform tr = shells[i].transform;
+            tr.SetPositionAndRotation(center,rotation);
+            tr.localScale = scale;
+            float fadeStart = Mathf.Min(c.topFadeStart,c.topFadeEnd - 0.01f);
+            mat.SetVector(Flow,new Vector4(age * flowSpeed,fade * globalOpacity * c.layerOpacity,fadeStart,c.topFadeEnd));
+        }
+        boundNoiseMap = noiseMap;
+        dirty = false;
+    }
+    //--------------------从南极向上展开，按径向导数修正外翻法线--------------------
+    static void BuildMesh(Mesh mesh,LayerConfig c)
+    {
+        const int U = 64, V = 28, stride = U + 1;
+        var pos = new Vector3[stride * (V + 1)];
+        var normals = new Vector3[pos.Length];
+        var uv = new Vector2[pos.Length];
+        var indices = new int[U * (2 * V - 1) * 3];
+        float angle = c.maxPolarAngleDeg * Mathf.Deg2Rad;
+        int k = 0;
+        for (int j = 0; j <= V; j++)
+        {
+            float v = (float)j / V, s = Mathf.Sin(v * angle), y = -Mathf.Cos(v * angle);
+            float r = c.radiusScale + c.flareAmount * Mathf.Pow(v,c.flarePower);
+            float dr = j == 0 ? 0 : c.flareAmount * c.flarePower * Mathf.Pow(v,c.flarePower - 1) / angle;
+            for (int i = 0; i <= U; i++)
+            {
+                int a = j * stride + i, b = a - stride;
+                float phi = (i % U) * (2 * Mathf.PI / U);
+                Vector3 radial = new Vector3(Mathf.Cos(phi),0,Mathf.Sin(phi));
+                Vector3 n = radial * s + Vector3.up * y;
+                pos[a] = r * n;
+                normals[a] = (r * n - dr * (Vector3.up * s - radial * y)).normalized;
+                uv[a] = new Vector2((float)i / U,v);
+                if (j == 0 || i == 0) continue;
+                indices[k++] = b; indices[k++] = a - 1; indices[k++] = a;
+                if (j == 1) continue;
+                indices[k++] = b; indices[k++] = b - 1; indices[k++] = a - 1;
+            }
+        }
+        mesh.vertices = pos;
+        mesh.normals = normals;
+        mesh.uv = uv;
+        mesh.triangles = indices;
+        var bounds = mesh.bounds;
+        bounds.size *= 1.25f;
+        mesh.bounds = bounds;
+    }
+}

@@ -855,6 +855,9 @@ for(int iteration = 0;iteration < 64;iteration++)
             {
                 float4 positionCS : SV_POSITION;
                 float2 uv : TEXCOORD0;
+                nointerpolation float2 lightOffset : TEXCOORD1;
+                nointerpolation half3 baseColor : TEXCOORD2;
+                nointerpolation half3 highlightColor : TEXCOORD3;
             };
 
             NoiseLightingVaryings NoiseLightingVert(NoiseLightingAttributes v)
@@ -862,29 +865,23 @@ for(int iteration = 0;iteration < 64;iteration++)
                 NoiseLightingVaryings o;
                 o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
                 o.uv = v.uv;
+                half3 specularColor = _SpecularColor.rgb * ((1.0 + _SpecularIntensity) * _SpecularIntensity);
+                half baseLumaScale = saturate(dot(max(_NoiseBaseColor.rgb,0.0h),half3(0.299h,0.587h,0.114h)) * 2.0h);
+                o.baseColor = _NoiseBaseColor.rgb * 0.5;
+                o.highlightColor = specularColor * (0.5h * baseLumaScale);
+                float2 sunXZ = -_SunDir.xz;
+                o.lightOffset = sunXZ / max(length(sunXZ),0.0001) * 0.3;
                 return o;
             }
 
             half4 NoiseLightingFrag(NoiseLightingVaryings i) : SV_Target
             {
-                //给已经处理好的噪声加上“雾颜色”和“太阳方向伪高光”，生成最终给 Ray March 用的噪声纹理。
-                //非线性增强。低强度：变化小 高强度 : 增长更明显
-                half3 specularColor = _SpecularColor.rgb * ((1.0 + _SpecularIntensity) * _SpecularIntensity);
-                half3 baseColor = _NoiseBaseColor.rgb * 0.5; //基础雾颜色 乘0.5是因为不希望基础颜色过亮。
-                // 高光随基础雾色亮度收敛，避免把雾色拉暗/拉黑时仍被亮白高光顶成灰白
-                half baseLumaScale = saturate(dot(max(_NoiseBaseColor.rgb, 0.0h), half3(0.299h, 0.587h, 0.114h)) * 2.0h);
-                half3 highlightColor = specularColor * (0.5h * baseLumaScale);//高光颜色减半并随雾底色压暗
-                float2 sunXZ = -_SunDir.xz;//取太阳方向在水平面（XZ平面）上的投影，并反转方向，让它指向太阳。
-                float sunXZLength = max(length(sunXZ),0.0001);
-                //沿太阳方向移动一点距离，去看看附近密度。
-                float2 lightOffset = sunXZ / sunXZLength * 0.3;//归一化,*0.3 是为了控制采样距离
-                
                 half density = SAMPLE_TEXTURE2D(_NoiseInputTex,sampler_NoiseInputTex,i.uv).r;
                 //沿太阳方向读取邻居密度
-                half neighbourDensity = SAMPLE_TEXTURE2D(_NoiseInputTex,sampler_NoiseInputTex,i.uv + lightOffset).r;
+                half neighbourDensity = SAMPLE_TEXTURE2D(_NoiseInputTex,sampler_NoiseInputTex,i.uv + i.lightOffset).r;
                 //根据密度差值决定是云的内部还是云边
                 half edgeLight = saturate((density - neighbourDensity) * _SpecularThreshold);
-                half3 finalColor = baseColor + highlightColor * edgeLight;
+                half3 finalColor = i.baseColor + i.highlightColor * edgeLight;
                 return half4(finalColor,density);
             }
             ENDHLSL

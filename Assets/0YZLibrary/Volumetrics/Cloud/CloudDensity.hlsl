@@ -27,12 +27,6 @@ float Remap0To1(float value,float oldMin,float oldMax)//原范围 oldMin ~ oldMa
             {
                 return saturate((value-oldMin)/max(oldMax-oldMin,0.0001));
             }
-float GetCloudHeight01(float3 positionWS,float3 sphereCenter,float innerRadius,float outerRadius)
-            {
-                float distanceToCenter=length(positionWS-sphereCenter);//当前采样点距离星球球心多远
-                float height01=saturate((distanceToCenter-innerRadius)/max(outerRadius-innerRadius,0.0001));//当前点处于云底0~云顶1的哪个高度
-                return height01;
-            }
 float GradientStep(float height01,float4 gradient)
             {
                 //x:Bottom Shape y:Mid Shape z:Top Shape w:Top Layer
@@ -49,10 +43,14 @@ float4 GetHeightGradient(float cloudType)
                 //把三套 float4 高度参数，按照三个权重混合成一套新的 float4 gradient。
                 return stratoGradient*stratoWeight+cumulusGradient*cumulusWeight+nimbusGradient*nimbusWeight;
             }
-float CloudTypeShaping(float3 positionWS,float distanceToCenter,float innerRadius,float outerRadius,float cloudType)
+float CloudTypeShaping(float3 positionWS,float distanceToCenter,float innerRadius,float outerRadius,float height01,float cloudType)
             {
                 //根据底部偏移计算出当前点在云层中的归一化值
-                float variableHeight01=GetVariableCloudHeight01(positionWS,distanceToCenter,innerRadius,outerRadius);
+                #if defined(ENVIRO_VARIABLE_BOTTOM)
+                float variableHeight01 = GetVariableCloudHeight01(positionWS,distanceToCenter,innerRadius,outerRadius);
+                #else
+                float variableHeight01 = height01; // 固定云底复用当前步高度
+                #endif
                 float4 gradient=GetHeightGradient(cloudType);//得到当前点是什么云
                 return GradientStep(variableHeight01,gradient);//得到当前的云的遮罩,这个遮罩中间强,两头弱
             }
@@ -141,7 +139,7 @@ float SampleNormalCloudDensityPrecomp(float3 positionWS,float distanceToCenter,
                 float shapedCloud = baseCloud * verticalShape;
                 if (_CloudsCoverageSettings.z > 0.0001)
                 {
-                    float cloudTypeMask = CloudTypeShaping(positionWS,distanceToCenter,innerRadius,outerRadius,saturate(weather.g+0.05));//g表示cloudtype
+                    float cloudTypeMask = CloudTypeShaping(positionWS,distanceToCenter,innerRadius,outerRadius,height01,saturate(weather.g+0.05));//g表示cloudtype
                     shapedCloud *= lerp(1.0,cloudTypeMask,_CloudsCoverageSettings.z);//控制云类型高度塑形对基础云的影响强度，0=不使用，1=完全使用
                 }
                 if (abs(_CloudsShape1.w) > 0.0001 && height01 > 0.899)
@@ -174,16 +172,19 @@ float SampleNormalCloudDensityPrecomp(float3 positionWS,float distanceToCenter,
                     //curl（复用主循环已知相机距离或延迟求距）
                     float distanceToCamera = cameraDistance >= 0.0 ? cameraDistance : distance(positionWS,_CameraPosition);
                     float curlFade=saturate(1.0-distanceToCamera*(1.0/30000.0));//Curl只在距离相机三万米内逐渐生效
-                    float curlMip=detailMipBias*0.5;
-                    float2 curlXZ=_CurlNoise.SampleLevel(sampler_CurlNoise,detailUV.xz*3.0,curlMip).rb;//从XZ平面采样一次Curl
-                    float2 curlXY=_CurlNoise.SampleLevel(sampler_CurlNoise,detailUV.xy*3.0,curlMip).rb;//从XY平面再采样一次Curl
-                    float2 curl=pow(saturate(lerp(curlXZ,curlXY,0.5)),0.15);//混合两个方向，减弱单一平面投影的痕迹
-                    // 中上部塔云大幅收敛卷曲扭动，保持饱满圆润的雕塑花菜块面，避免顶部被扯成碎棉絮
-                    float heightCurl = saturate(pow(1.0-height01,lerp(0.5,1.45,saturate(towerStrength))));
-                    float curlStrength=_CloudsLightingExtended.y*curlFade*heightCurl;
-                    curl*=curlStrength;
-                    detailUV.xz+=curl;//横向扭曲细节噪声坐标
-                    detailUV.y+=curl.y*0.5;//垂直方向只使用一半扰动，避免云层上下变化过强
+                    [branch] if (curlFade > 0.0 && _CloudsLightingExtended.y != 0.0)
+                    {
+                        float curlMip=detailMipBias*0.5;
+                        float2 curlXZ=_CurlNoise.SampleLevel(sampler_CurlNoise,detailUV.xz*3.0,curlMip).rb;//从XZ平面采样一次Curl
+                        float2 curlXY=_CurlNoise.SampleLevel(sampler_CurlNoise,detailUV.xy*3.0,curlMip).rb;//从XY平面再采样一次Curl
+                        float2 curl=pow(saturate(lerp(curlXZ,curlXY,0.5)),0.15);//混合两个方向，减弱单一平面投影的痕迹
+                        // 中上部塔云大幅收敛卷曲扭动，保持饱满圆润的雕塑花菜块面，避免顶部被扯成碎棉絮
+                        float heightCurl = saturate(pow(1.0-height01,lerp(0.5,1.45,saturate(towerStrength))));
+                        float curlStrength=_CloudsLightingExtended.y*curlFade*heightCurl;
+                        curl*=curlStrength;
+                        detailUV.xz+=curl;//横向扭曲细节噪声坐标
+                        detailUV.y+=curl.y*0.5;//垂直方向只使用一半扰动，避免云层上下变化过强
+                    }
                     detailUV.y+=_CloudsAnimation.z;//让细节噪声产生垂直方向的流动
                     // float3 detailNoise = SAMPLE_TEXTURE3D_LOD(_DetailNoise,sampler_DetailNoise,detailUV,0);
                     float3 detailNoise=_DetailNoise.SampleLevel(sampler_DetailNoise,detailUV,detailMip).rgb * detailNoiseStrength;
@@ -234,7 +235,7 @@ float SampleNormalCloudDensityFastPrecomp(float3 positionWS,float3 sphereCenter,
     float verticalShape = CloudVerticalShaping(height01,_CloudsShape1.x,_CloudsShape1.y,_CloudsShape1.z,_CloudsCoverageSettings.w);
     float shapedCloud = baseCloud * verticalShape;
     if (_CloudsCoverageSettings.z > 0.0001)
-        shapedCloud *= lerp(1.0,CloudTypeShaping(positionWS,distanceToCenter,innerRadius,outerRadius,saturate(weather.g + 0.05)),_CloudsCoverageSettings.z);
+        shapedCloud *= lerp(1.0,CloudTypeShaping(positionWS,distanceToCenter,innerRadius,outerRadius,height01,saturate(weather.g + 0.05)),_CloudsCoverageSettings.z);
     if (abs(_CloudsShape1.w) > 0.0001 && height01 > 0.899)
         shapedCloud += CloudTopLayer(height01,baseCloud,_CloudsShape1.w);
     float towerStrength = max(_CloudsTowerSettings.x,0.0);
@@ -267,6 +268,7 @@ float SampleNormalCloudDensityFast(float3 positionWS,float3 sphereCenter,float i
     return SampleNormalCloudDensityFastPrecomp(positionWS,sphereCenter,innerRadius,outerRadius,rcp(max(outerRadius - innerRadius,0.0001)),ComputeNormalWindDir2D(),sampleMip);
 }
 
+#if defined(SUPERSTORM_ENABLED)
 // 破云开洞立体塑形：用「4 圈无缝递进螺旋云台 + 低频平滑大云卷 + 柔和羽化边」替代直筒烟囱
 // 仅在 eyeBreach > 0 时调用，常态未炸开紫旋涡零影响；所有角向相位系数均为整数，保证 360° 严格无缝
 void ApplySuperstormBreachTerraces(
@@ -319,7 +321,6 @@ void ApplySuperstormBreachTerraces(
                   * lerp(1.0, holeOpen, eyeBreach);
 }
 
-#if defined(SUPERSTORM_ENABLED)
 float4 _SuperstormSpiralShape; // x 内圈缝宽，y 外圈缝宽，z 云带断续度，w 云块破碎度
 float _SuperstormOuterCloudAmount;
 float _SuperstormCoverageBias; // 独立风暴云覆盖率偏移（-0.6..0.6，0=默认，完全解耦普通云覆盖率）
@@ -516,15 +517,19 @@ float SampleSuperstormRingNoise(
         // 破洞内壁用更宽舒的大尺度 Curl 湍流拉出丝带状卷曲云丝（直接复用主循环已知相机距离）
         float distanceToCamera = pre.cameraDistance >= 0.0 ? pre.cameraDistance : distance(positionWS, _CameraPosition);
         float curlFade = saturate(1.0 - distanceToCamera * (1.0 / 50000.0));
-        float curlMip = detailMipBias * 0.5;
-        float curlFreq = lerp(2.4, 1.15, breachWallFlow);
-        float2 curlXZ = _CurlNoise.SampleLevel(sampler_CurlNoise, detailUV.xz * curlFreq, curlMip).rb;
-        float2 curlXY = _CurlNoise.SampleLevel(sampler_CurlNoise, detailUV.xy * curlFreq, curlMip).rb;
-        float2 curl = (lerp(curlXZ, curlXY, 0.5) * 2.0 - 1.0);
-        float curlAmp = _CloudsLightingExtended.y * curlFade * lerp(0.03, 0.09, undersideMask * bottomRaggedness);
-        curlAmp = lerp(curlAmp, max(curlAmp, 0.085 * curlFade), breachWallFlow);
-        detailUV.xz += curl * curlAmp;
-        detailUV.y += curl.y * curlAmp * 0.4 + _CloudsAnimation.z;
+        [branch] if (curlFade > 0.0)
+        {
+            float curlMip = detailMipBias * 0.5;
+            float curlFreq = lerp(2.4, 1.15, breachWallFlow);
+            float2 curlXZ = _CurlNoise.SampleLevel(sampler_CurlNoise, detailUV.xz * curlFreq, curlMip).rb;
+            float2 curlXY = _CurlNoise.SampleLevel(sampler_CurlNoise, detailUV.xy * curlFreq, curlMip).rb;
+            float2 curl = (lerp(curlXZ, curlXY, 0.5) * 2.0 - 1.0);
+            float curlAmp = _CloudsLightingExtended.y * curlFade * lerp(0.03, 0.09, undersideMask * bottomRaggedness);
+            curlAmp = lerp(curlAmp, max(curlAmp, 0.085 * curlFade), breachWallFlow);
+            detailUV.xz += curl * curlAmp;
+            detailUV.y += curl.y * curlAmp * 0.4 + _CloudsAnimation.z;
+        }
+        else detailUV.y += _CloudsAnimation.z;
 
         float3 detailNoise = _DetailNoise.SampleLevel(sampler_DetailNoise, detailUV, detailMip).rgb * detailNoiseStrength;
         float highFreqFBM = detailNoise.r * 0.625 + detailNoise.g * 0.25 + detailNoise.b * 0.125;
@@ -794,9 +799,7 @@ float SampleSuperstormDensityFastPrecomp(float3 positionWS,float3 sphereCenter,f
     float logR = log2(rSafe);
     float rPow72 = exp2(logR * 0.72);
     float ringCoord = (rNorm >= 1.0) ? 5.0 : (rPow72 * 5.0); // 复用 exp2(logR*0.72) 消除重复 pow
-    int fastIdx0 = 0, fastIdx1 = 0;
-    float fastOverlap = GetSuperstormRingBlend(ringCoord,fastIdx0,fastIdx1);
-    int ringIdx = (fastOverlap >= 0.5) ? fastIdx1 : fastIdx0; // 取消高频随机环哈希抖动，消除光照与侧向雕光白噪声斑点
+    int ringIdx = (int)floor(ringCoord) + (frac(ringCoord) >= 0.5 ? 1 : 0); // 对称过渡的中点为 0.5。
     float ringSpeed = GetSuperstormRingSpeedByIndex(ringIdx,_SuperstormRingSpeedsA,_SuperstormRingSpeedsB);
     float bandSpeed = GetSuperstormBandSpeed(ringSpeed,_SuperstormRingSpeedsB.y,_SuperstormFlow.z);
     float ringAngle = _SuperstormParams2.x * bandSpeed;
@@ -1048,26 +1051,6 @@ float SampleCloudDensityFastPrecomp(
 #endif
 }
 
-float SampleCloudDensityFast(float3 positionWS,float3 sphereCenter,float innerRadius,float outerRadius,float mipOffset,float lodMip)
-{
-    float invCloudThickness = rcp(max(outerRadius - innerRadius,1.0));
-    float2 normalWindDir2D = ComputeNormalWindDir2D();
-#if defined(SUPERSTORM_ENABLED)
-    float stormRadius = max(_SuperstormParams0.z,100.0);
-    float invStormRadius = rcp(stormRadius);
-    float stormBlend = saturate(_SuperstormParams0.w);
-    float stormMaxR = max(_SuperstormOuterSkirt.z,1.25);
-    return SampleCloudDensityFastPrecomp(
-        positionWS,sphereCenter,innerRadius,outerRadius,invCloudThickness,normalWindDir2D,
-        ComputeStormWindDir2D(),stormRadius,invStormRadius,stormBlend,stormMaxR,_SuperstormFlow.x * invStormRadius,max(1.0,22000.0 * invStormRadius),true,
-        mipOffset,lodMip);
-#else
-    return SampleCloudDensityFastPrecomp(
-        positionWS,sphereCenter,innerRadius,outerRadius,invCloudThickness,normalWindDir2D,
-        mipOffset,lodMip);
-#endif
-}
-
 float SampleCloudDensityPrecomp(
     float3 positionWS,float3 sphereCenter,float centerDist,
     float innerRadius,float outerRadius,float invCloudThickness,
@@ -1118,13 +1101,13 @@ float SampleCloudDensityPrecomp(
             float rPow72 = exp2(logR * 0.72);
             float ringCoord = (rNorm >= 1.0) ? 5.0 : (rPow72 * 5.0);
             int idx0 = 0, idx1 = 0;
-            float overlapW = GetSuperstormRingBlend(ringCoord,idx0,idx1);
+            float overlapW = 0.0;
             if (_SuperstormRingSpeedsB.z <= 0.5)
             {
                 float jitterHash = frac(sin(dot(positionWS.xz,float2(12.9898,78.233))) * 43758.5453) - 0.5;
                 idx0 = (int)clamp(round(ringCoord + jitterHash * 0.45),0.0,5.0);
-                overlapW = 0.0;
             }
+            else overlapW = GetSuperstormRingBlend(ringCoord,idx0,idx1);
             // 空区跳跃探测与深层 88% 已遮挡步长仅采样主环，直接省去 40% 重叠区的双环重复采样
             if (!useDetailNoise)
             {

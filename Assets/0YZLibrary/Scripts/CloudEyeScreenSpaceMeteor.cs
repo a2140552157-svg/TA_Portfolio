@@ -13,6 +13,10 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
 {
     private const string TargetSceneName = "Overview Scene Normal";
     private const string TargetMeteorName = "陨石";
+    private static readonly int Stage2HeightId = Shader.PropertyToID("_Stage2MeteorHeight");
+    private static readonly int Stage2ScreenId = Shader.PropertyToID("_Stage2MeteorScreen");
+    private MaterialPropertyBlock heightBlock;
+    private bool heightApplied;
 
     public struct TimelineControlState
     {
@@ -106,6 +110,40 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
     private Vector3 lastValidSkyDirection = Vector3.up;
     private UnityEngine.Object timelineOwner;
     private TimelineControlState timelineControl;
+    [System.NonSerialized] internal MeteorReentryVaporShell vaporShell;
+    public bool IsStage2Active => timelineControl.active && timelineControl.visible && timelineControl.useStage2Override;
+    public Vector3 CurrentWorldCenter => transform.TransformPoint(cachedLocalBounds.center);
+    public float CurrentWorldRadius
+    {
+        get
+        {
+            Vector3 s = transform.lossyScale;
+            return cachedMeshDiameter * 0.5f * Mathf.Max(Mathf.Abs(s.x),Mathf.Max(Mathf.Abs(s.y),Mathf.Abs(s.z)));
+        }
+    }
+    internal float? Stage2Age
+    {
+        get
+        {
+            if (!(timelineOwner is BurstSequenceController seq) || !seq || seq.giantMeteor == null) return null;
+            var cut = seq.cameraCutPullback;
+            float start = seq.giantMeteor.stage2SyncWithCameraCut && cut != null && cut.enabled ? cut.startTime : seq.giantMeteor.stage2SwitchTime;
+            return Mathf.Max(0,seq.currentTime - start);
+        }
+    }
+    private void EnsureVaporShell()
+    {
+        if (!this || !isActiveAndEnabled || hasParticleSystem || gameObject.scene.name != TargetSceneName || transform.parent || name != TargetMeteorName || GetComponent<MeteorReentryVaporShell>()) return;
+#if UNITY_EDITOR
+        if (!Application.isPlaying)
+        {
+            if (!UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode)
+                UnityEditor.Undo.AddComponent<MeteorReentryVaporShell>(gameObject);
+            return;
+        }
+#endif
+        gameObject.AddComponent<MeteorReentryVaporShell>();
+    }
 
     public void SetTimelineControl(UnityEngine.Object owner, TimelineControlState state)
     {
@@ -170,6 +208,11 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
     private void OnEnable()
     {
         hasParticleSystem = GetComponent<ParticleSystem>() != null;
+#if UNITY_EDITOR
+        if (!Application.isPlaying) UnityEditor.EditorApplication.delayCall += EnsureVaporShell;
+        else
+#endif
+            EnsureVaporShell();
         RefreshCachedBoundsAndRenderers();
         RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
         RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
@@ -178,7 +221,12 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
 
     private void OnDisable()
     {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.delayCall -= EnsureVaporShell;
+#endif
+        if (vaporShell) vaporShell.Hide();
         RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+        SetHeightMask(false);
         CloudExerRendererFeatureV3.ClearSkyMeteorComposite(this);
     }
 
@@ -211,6 +259,7 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
 
     public void RefreshCachedBoundsAndRenderers()
     {
+        SetHeightMask(false);
         cachedRenderers = GetComponentsInChildren<Renderer>(includeInactive: true);
         hasLocalBounds = TryComputeMeshLocalBounds(out cachedLocalBounds);
         if (hasLocalBounds)
@@ -231,13 +280,19 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
     public void ApplyScreenSpacePlacement(bool forceRefreshBounds = false)
     {
         if (hasParticleSystem) return;
+        bool shadeBottom = IsStage2Active;
+        if (!shadeBottom) SetHeightMask(false);
         if (forceRefreshBounds || !hasLocalBounds || cachedRenderers == null)
         {
             RefreshCachedBoundsAndRenderers();
         }
 
         Camera cam = ResolveGameCamera();
-        if (cam == null) return;
+        if (cam == null)
+        {
+            if (vaporShell) vaporShell.SyncTransformAndState(this);
+            return;
+        }
 
         // 1. 优先响应 Burst Timeline 外部轨道接管；否则按组件自身设置运行
         float ratioScaleMul = 1f;
@@ -250,6 +305,7 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
             if (!visible)
             {
                 CloudExerRendererFeatureV3.ClearSkyMeteorComposite(this);
+                if (vaporShell) vaporShell.SyncTransformAndState(this);
                 return;
             }
 
@@ -266,6 +322,7 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
             if (!visible)
             {
                 CloudExerRendererFeatureV3.ClearSkyMeteorComposite(this);
+                if (vaporShell) vaporShell.SyncTransformAndState(this);
                 return;
             }
 
@@ -386,6 +443,30 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
             transform.position = targetPos;
         }
 
+        if (shadeBottom)
+        {
+            // 用陨石球体上下切线估算可见范围，仰拍时画面下沿与世界最低点不同。
+            Vector3 center = cam.transform.InverseTransformDirection(targetWorldCenter - camPos);
+            float radius = targetWorldDiameter * 0.5f;
+            float top, bottom;
+            if (cam.orthographic)
+            {
+                top = 0.5f + (center.y + radius) / (2f * cam.orthographicSize);
+                bottom = 0.5f + (center.y - radius) / (2f * cam.orthographicSize);
+            }
+            else
+            {
+                float angle = Mathf.Atan2(center.y,center.z);
+                float arc = Mathf.Asin(Mathf.Clamp01(radius / Mathf.Max(0.0001f,new Vector2(center.y,center.z).magnitude)));
+                float halfFov = cam.fieldOfView * 0.5f * Mathf.Deg2Rad;
+                float scale = 0.5f / Mathf.Tan(halfFov);
+                top = 0.5f + Mathf.Tan(Mathf.Clamp(angle + arc,-halfFov,halfFov)) * scale;
+                bottom = 0.5f + Mathf.Tan(Mathf.Clamp(angle - arc,-halfFov,halfFov)) * scale;
+            }
+            top = Mathf.Clamp01(top);
+            SetHeightMask(true,new Vector4(top,1f / Mathf.Max(top - Mathf.Clamp01(bottom),0.0001f),0f,0f));
+        }
+
         // 5. 将巨型陨石实时世界包围球同步给体积云合成 Pass，使前景云层与洞口金光能真实盖在陨石前方
         if (embedBehindClouds)
         {
@@ -424,6 +505,28 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
         {
             CloudExerRendererFeatureV3.ClearSkyMeteorComposite(this);
         }
+        if (vaporShell) vaporShell.SyncTransformAndState(this);
+    }
+
+    private void SetHeightMask(bool active,Vector4 screen = default)
+    {
+        if ((!active && !heightApplied) || cachedRenderers == null) return;
+        heightBlock ??= new MaterialPropertyBlock();
+        foreach (Renderer r in cachedRenderers)
+        {
+            if (r == null) continue;
+            r.GetPropertyBlock(heightBlock);
+            Vector4 previous = heightBlock.GetVector(Stage2HeightId);
+            if (!active && previous.z == 0f) continue;
+            Bounds bounds = r.bounds;
+            float hadOverrides = previous.z > 0f ? previous.w : (heightBlock.isEmpty ? 0f : 1f);
+            Vector4 height = new Vector4(bounds.min.y,1f / Mathf.Max(bounds.size.y,0.0001f),1f,hadOverrides);
+            if (active && previous == height && heightBlock.GetVector(Stage2ScreenId) == screen) continue;
+            heightBlock.SetVector(Stage2ScreenId,screen);
+            heightBlock.SetVector(Stage2HeightId,active ? height : Vector4.zero);
+            r.SetPropertyBlock(active || hadOverrides > 0f ? heightBlock : null);
+        }
+        heightApplied = active;
     }
 
     private void SetRenderersVisible(bool visible)

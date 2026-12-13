@@ -38,6 +38,11 @@ Shader "Hidden/CloudShadow"
                 float4 positionCS : SV_POSITION;
                 nointerpolation float3 lightDir : TEXCOORD0; // 整帧常量迁至顶点
                 nointerpolation float4 radii : TEXCOORD1; // x: innerRadius, y: outerRadius, z: shadowInnerRadius, w: shadowOuterRadius
+                nointerpolation float4 sampleParams : TEXCOORD2; // xy 普通云风向，z 云厚倒数，w 密度指数
+                #if defined(SUPERSTORM_ENABLED)
+                nointerpolation float4 stormParams : TEXCOORD3; // 半径、半径倒数、混合权重、外缘
+                nointerpolation float4 stormFlow : TEXCOORD4; // xy 风向，z 向心偏移，w 噪声缩放
+                #endif
             };
             Varyings Vert(Attributes v)
             {
@@ -46,9 +51,14 @@ Shader "Hidden/CloudShadow"
                 o.lightDir = normalize(_LightDir);
                 float innerRadius = _CloudsParameter.w + _CloudsParameter.x;
                 float outerRadius = _CloudsParameter.w + _CloudsParameter.y;
+                o.sampleParams = float4(ComputeNormalWindDir2D(),rcp(max(outerRadius - innerRadius,1.0)),max(_CloudDensityScale.z,0.0001));
                 float shadowInnerRadius = innerRadius;
                 float shadowOuterRadius = outerRadius;
                 #if defined(SUPERSTORM_ENABLED)
+                float stormRadius = max(_SuperstormParams0.z,100.0);
+                float invStormRadius = rcp(stormRadius);
+                o.stormParams = float4(stormRadius,invStormRadius,saturate(_SuperstormParams0.w),max(_SuperstormOuterSkirt.z,1.25));
+                o.stormFlow = float4(ComputeStormWindDir2D(),_SuperstormFlow.x * invStormRadius,max(1.0,22000.0 * invStormRadius));
                 float stormInnerRadius = _SuperstormHeightParams.w > 0.5 ? (_CloudsParameter.w + _SuperstormHeightParams.x) : innerRadius;
                 float stormOuterRadius = _SuperstormHeightParams.w > 0.5 ? (_CloudsParameter.w + _SuperstormHeightParams.y) : outerRadius;
                 float stormDroopBottomR = max(_CloudsParameter.w + 100.0, stormInnerRadius - max(_SuperstormParams1.y, 0.0) * saturate(_SuperstormParams0.w));
@@ -90,8 +100,12 @@ Shader "Hidden/CloudShadow"
                 {
                     float t = startDistance + (index + 0.5) * stepLength;
                     float3 samplePositionWS = origin + direction * t;
-                    float density = SampleCloudDensityFast(samplePositionWS,_CloudSphereCenter.xyz,innerRadius,outerRadius,0.5,1.5);
-                    float opticalDensity = pow(max(density * _CloudDensityScale.x,0.0),max(_CloudDensityScale.z,0.0001));
+                    float density = SampleCloudDensityFastPrecomp(samplePositionWS,_CloudSphereCenter.xyz,innerRadius,outerRadius,i.sampleParams.z,i.sampleParams.xy,
+                        #if defined(SUPERSTORM_ENABLED)
+                        i.stormFlow.xy,i.stormParams.x,i.stormParams.y,i.stormParams.z,i.stormParams.w,i.stormFlow.z,i.stormFlow.w,true,
+                        #endif
+                        0.5,1.5);
+                    float opticalDensity = pow(max(density * _CloudDensityScale.x,0.0),i.sampleParams.w);
                     opticalDepth += opticalDensity * stepLength * max(_Extinction,0.0);
                     if(opticalDepth > 9.21) break; //透射率小于约0.0001，停止后续采样
                 }

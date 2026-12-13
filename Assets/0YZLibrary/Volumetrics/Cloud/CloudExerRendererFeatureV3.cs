@@ -620,6 +620,10 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
         private Vector3 lightningOffsetNormalized = new Vector3(0.28f, 0.28f, 0.12f);
         private Vector4 currentProjectionExtents;
         private Matrix4x4 currentCameraTransform;
+        // 每次相机渲染由 Raymarch 写入，后续重投影、合成与雾保护共用。
+        private Vector4 currentStormParams, currentStormHeight, currentStormLighting, currentStormSeamless;
+        private Vector4 currentStormFogProtect;
+        private float currentStormMaxR;
         private Vector4 cachedWeatherParametersA, cachedWeatherParametersB;
         private Vector3 cachedWeatherWind;
         private Material cachedWeatherMaterial;
@@ -692,12 +696,11 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             return Mathf.Clamp01(GetEffectiveSuperstormBlend() / 0.35f);
         }
 
-        private Vector2 GetEffectiveSuperstormCenterXZ()
+        private Vector2 GetEffectiveSuperstormCenterXZ(float stormBottom,float stormTop)
         {
             if (ActiveSuperstormPulse.active && ActiveSuperstormPulse.alignCenterToSkyDir && ActiveSuperstormPulse.alignSkyDir.sqrMagnitude > 1e-4f)
             {
                 // 将巨型陨石的天空视线方向精准投射到风暴洞口中下层平面，使风暴圆环与陨石严格同心对齐
-                GetEffectiveSuperstormHeightBounds(settings.bottomCloudHeight, settings.topCloudHeight, out float stormBottom, out float stormTop);
                 float anchorY = stormBottom + Mathf.Max(1f, stormTop - stormBottom) * 0.16f;
                 Vector3 dir = ActiveSuperstormPulse.alignSkyDir.normalized;
                 float deltaY = Mathf.Max(anchorY - ActiveSuperstormPulse.alignOriginWS.y, 1000f);
@@ -831,17 +834,18 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             #else
                         RenderTargetIdentifier cameraColorTarget=renderer.cameraColorTarget;
             #endif
+            Matrix4x4 cameraToWorld = cam.cameraToWorldMatrix;
             SetDepthShader(renderingData);
             cmd.BeginSample("Cloud Depth");
             int depthPass = GetEffectiveDownsampling() > 1 ? 0 : 1;
-            CustomBlit(cmd,cam.cameraToWorldMatrix,Texture2D.blackTexture,resources.downsampledDepth,depthMat,depthPass); // 深度通过 _CameraDepthTexture 读取。
+            CustomBlit(cmd,cameraToWorld,Texture2D.blackTexture,resources.downsampledDepth,depthMat,depthPass); // 深度通过 _CameraDepthTexture 读取。
             cmd.EndSample("Cloud Depth");
 
-            SetRaymarchShader(cam,resources);
+            SetRaymarchShader(cam,resources,cameraToWorld);
             RenderCloudShadow(cmd,cam,resources);
 
             cmd.BeginSample("Cloud Raymarch");
-            CustomBlit(cmd,cam.cameraToWorldMatrix,Texture2D.blackTexture,resources.cloudBuffer,raymarchMat,0);
+            CustomBlit(cmd,cameraToWorld,Texture2D.blackTexture,resources.cloudBuffer,raymarchMat,0);
             cmd.EndSample("Cloud Raymarch");
 
             RenderTexture cloudTexture=resources.cloudBuffer;
@@ -855,7 +859,7 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
                     cmd.Blit(resources.cloudBuffer,resources.historyBuffers[resources.historyIndex]);
                 }
                 SetReprojectShader(cam,resources);
-                CustomBlit(cmd,cam.cameraToWorldMatrix,resources.historyBuffers[resources.historyIndex],resources.historyBuffers[resources.historyIndex^1],reprojectMat,0);
+                CustomBlit(cmd,cameraToWorld,resources.historyBuffers[resources.historyIndex],resources.historyBuffers[resources.historyIndex^1],reprojectMat,0);
                 cmd.EndSample("Cloud Reproject");
                 cloudTexture=resources.historyBuffers[resources.historyIndex^1];
             }
@@ -867,29 +871,19 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             }
             cmd.SetGlobalTexture("_CloudTex_LSPP",cloudTexture);//把完成重投影的云数据交给LSPP与体积雾
             cmd.SetGlobalFloat("_CloudDistanceScale_LSPP",resources.cloudDistanceScale);
-            if (IsSuperstormActive())
-            {
-                Vector2 rawCenterXZ = GetEffectiveSuperstormCenterXZ();
-                float stormOuterRadiusWorld = GetEffectiveSuperstormRadius() * GetEffectiveSuperstormMaxRNorm();
-                float stormColorBlend = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(GetEffectiveSuperstormBlend() / 0.35f));
-                cmd.SetGlobalVector("_CloudStormFogProtect", new Vector4(rawCenterXZ.x, rawCenterXZ.y, stormOuterRadiusWorld, stormColorBlend));
-            }
-            else
-            {
-                cmd.SetGlobalVector("_CloudStormFogProtect", Vector4.zero);
-            }
-            SetBlendShader(cam,resources,cloudTexture);
+            cmd.SetGlobalVector("_CloudStormFogProtect",currentStormFogProtect);
+            SetBlendShader(cam,resources,cloudTexture,cmd);
             CoreUtils.SetKeyword(blendMat,"CLOUD_BLEND_OPAQUE_TEXTURE",useOpaqueTexture);
             cmd.BeginSample("Cloud Blend");
 #if UNITY_2022_3_OR_NEWER
             if(useOpaqueTexture)
             {
                 CoreUtils.SetRenderTarget(cmd,renderer.cameraColorTargetHandle,renderer.cameraDepthTargetHandle);
-                cmd.DrawMesh(RenderingUtils.fullscreenMesh,cam.cameraToWorldMatrix,blendMat,0,0);
+                cmd.DrawMesh(RenderingUtils.fullscreenMesh,cameraToWorld,blendMat,0,0);
             }
             else
 #endif
-                CustomBlit(cmd,cam.cameraToWorldMatrix,cameraColorTarget,resources.blendBuffer,blendMat,0);
+                CustomBlit(cmd,cameraToWorld,cameraColorTarget,resources.blendBuffer,blendMat,0);
             cmd.EndSample("Cloud Blend");
 
             if(!useOpaqueTexture)
@@ -1167,7 +1161,7 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             depthMat.SetVector("_CameraDepthTexture_TexelSize",new Vector4(1f/Mathf.Max(1,width),1f/Mathf.Max(1,height),width,height));
         }
 
-        private void SetRaymarchShader(Camera cam,CameraResources resources)
+        private void SetRaymarchShader(Camera cam,CameraResources resources,Matrix4x4 cameraToWorld)
         {
             raymarchMat.EnableKeyword("ENVIROURP");
             if(settings.variableBottomNoise) raymarchMat.EnableKeyword("ENVIRO_VARIABLE_BOTTOM");
@@ -1187,7 +1181,7 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             raymarchMat.SetTexture("_BlueNoise",settings.blueNoise);
             raymarchMat.SetTexture("_DownsampledDepth",resources.downsampledDepth);
             raymarchMat.SetMatrix("_InverseProjection",cam.projectionMatrix.inverse);
-            raymarchMat.SetMatrix("_InverseRotation",cam.cameraToWorldMatrix);
+            raymarchMat.SetMatrix("_InverseRotation",cameraToWorld);
             Vector3 worldOffset=settings.cloudScrollOffset;
             raymarchMat.SetVector("_CameraPosition",cam.transform.position-worldOffset);
             raymarchMat.SetVector("_WorldOffset",worldOffset);
@@ -1317,21 +1311,23 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             {
                 mat.DisableKeyword("SUPERSTORM_ENABLED");
                 mat.SetVector("_SuperstormHeightParams", new Vector4(bottomCloudHeight, topCloudHeight, 1f / normalThickness, 0f));
+                currentStormFogProtect = Vector4.zero;
                 ActiveSuperstormTelemetry = default;
                 return;
             }
             mat.EnableKeyword("SUPERSTORM_ENABLED");
-            Vector2 rawCenterXZ = GetEffectiveSuperstormCenterXZ();
+            GetEffectiveSuperstormHeightBounds(bottomCloudHeight,topCloudHeight,out float stormBottom,out float stormTop);
+            Vector2 rawCenterXZ = GetEffectiveSuperstormCenterXZ(stormBottom,stormTop);
             Vector2 centerXZ = rawCenterXZ - new Vector2(worldOffset.x, worldOffset.z);
             float radius = GetEffectiveSuperstormRadius();
             float blend = GetEffectiveSuperstormBlend();
-            GetEffectiveSuperstormHeightBounds(bottomCloudHeight, topCloudHeight, out float stormBottom, out float stormTop);
             float thickness = Mathf.Max(1f, stormTop - stormBottom);
-            mat.SetVector("_SuperstormHeightParams", new Vector4(
+            currentStormHeight = new Vector4(
                 stormBottom,
                 stormTop,
                 1f / thickness,
-                superstorm.overrideBottomCloudHeight ? 1f : 0f));
+                superstorm.overrideBottomCloudHeight ? 1f : 0f);
+            mat.SetVector("_SuperstormHeightParams",currentStormHeight);
 
             bool hasPulse = ActiveSuperstormPulse.active;
             float effectiveEyeRatio = superstorm.eyeRadiusRatio + (hasPulse ? ActiveSuperstormPulse.eyeRadiusBoost : 0f);
@@ -1349,7 +1345,8 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
                 eyeOpenAmount = eyeOpenAmount
             };
 
-            mat.SetVector("_SuperstormParams0", new Vector4(centerXZ.x, centerXZ.y, radius, blend));
+            currentStormParams = new Vector4(centerXZ.x,centerXZ.y,radius,blend);
+            mat.SetVector("_SuperstormParams0",currentStormParams);
             mat.SetVector("_SuperstormParams1", new Vector4(
                 Mathf.Clamp(effectiveEyeRatio, 0.04f, 0.92f),
                 effectiveFunnelDroop,
@@ -1365,9 +1362,11 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             mat.SetFloat("_SuperstormCoverageBias",Mathf.Clamp(superstorm.coverageOffset, -0.6f, 0.6f));
             float outerSkirtAmount = Mathf.Clamp(superstorm.outerSkirtAmount, 0f, 2f);
             float outerSkirtSpread = GetEffectiveOuterSkirtSpread();
-            float stormMaxRNorm = GetEffectiveSuperstormMaxRNorm();
-            mat.SetVector("_SuperstormOuterSkirt", new Vector4(outerSkirtAmount, outerSkirtSpread, stormMaxRNorm, eyeOpenAmount));
-            mat.SetVector("_SuperstormSeamlessParams", GetSuperstormSeamlessParams());
+            currentStormMaxR = GetEffectiveSuperstormMaxRNorm();
+            currentStormFogProtect = new Vector4(rawCenterXZ.x,rawCenterXZ.y,radius * currentStormMaxR,Mathf.SmoothStep(0f,1f,Mathf.Clamp01(blend / 0.35f)));
+            currentStormSeamless = GetSuperstormSeamlessParams();
+            mat.SetVector("_SuperstormOuterSkirt", new Vector4(outerSkirtAmount, outerSkirtSpread, currentStormMaxR, eyeOpenAmount));
+            mat.SetVector("_SuperstormSeamlessParams",currentStormSeamless);
             mat.SetFloat("_SuperstormSkipNormal", (hasPulse && ActiveSuperstormPulse.skipNormalClouds) ? 1f : 0f);
             mat.SetVector(SuperstormFlowId,superstormFlow);
             mat.SetVector(SuperstormOuterFlowId,superstormOuterFlow);
@@ -1377,11 +1376,12 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
                 superstorm.outerRingSpeeds.y,
                 superstorm.smoothRingBlending ? 1f : 0f,
                 superstormDeltaSwirlTime));
-            mat.SetVector("_SuperstormLighting0", new Vector4(
+            currentStormLighting = new Vector4(
                 Mathf.Max(0f, superstorm.attenuationBoost),
                 Mathf.Clamp(superstorm.ambientBoostHeight, 0.05f, 1f),
                 Mathf.Max(0f, superstorm.ambientBoostStrength),
-                Mathf.Clamp(superstorm.glowFalloffPower, 0.5f, 16f)));
+                Mathf.Clamp(superstorm.glowFalloffPower, 0.5f, 16f));
+            mat.SetVector("_SuperstormLighting0",currentStormLighting);
             mat.SetVector("_SuperstormGlowParams", new Vector4(
                 Mathf.Clamp(superstorm.glowRadiusRatio, 0.05f, 1.5f),
                 Mathf.Clamp(superstorm.glowHeight01, 0.02f, 0.95f),
@@ -1436,9 +1436,8 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             {
                 reprojectMat.EnableKeyword("SUPERSTORM_ENABLED");
                 Vector3 worldOffset = settings.cloudScrollOffset;
-                Vector2 centerXZ = GetEffectiveSuperstormCenterXZ() - new Vector2(worldOffset.x, worldOffset.z);
                 reprojectMat.SetVector("_WorldOffset", worldOffset);
-                reprojectMat.SetVector("_SuperstormParams0", new Vector4(centerXZ.x, centerXZ.y, GetEffectiveSuperstormRadius(), GetEffectiveSuperstormBlend()));
+                reprojectMat.SetVector("_SuperstormParams0",currentStormParams);
                 reprojectMat.SetVector(SuperstormFlowId,superstormFlow);
                 reprojectMat.SetVector(SuperstormOuterFlowId,superstormOuterFlow);
                 reprojectMat.SetVector("_SuperstormRingSpeedsA", superstorm.innerRingSpeeds);
@@ -1454,7 +1453,7 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             }
         }
 
-        private void SetBlendShader(Camera cam,CameraResources resources,RenderTexture cloudTexture)
+        private void SetBlendShader(Camera cam,CameraResources resources,RenderTexture cloudTexture,CommandBuffer cmd)
         {
             blendMat.EnableKeyword("ENVIROURP");
             SetDepthBlendingKeyword(blendMat);
@@ -1504,9 +1503,7 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
             Color coreLinear = settings.darkPurpleCoreColor.linear;
             Color mistLinear = settings.darkPurpleMistColor.linear;
             // 周边普通云浓郁染色仅在超级风暴存在期间生效，随风暴成型度平滑淡入淡出，无风暴时完整还原正常普通云
-            float stormActiveNormalWeight = IsSuperstormActive()
-                ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(GetEffectiveSuperstormBlend() / 0.35f))
-                : 0f;
+            float stormActiveNormalWeight = currentStormFogProtect.w;
             blendMat.SetVector("_NormalCloudPurpleCore", new Vector4(
                 coreLinear.r,
                 coreLinear.g,
@@ -1518,7 +1515,7 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
                 mistLinear.b,
                 Mathf.Clamp(settings.darkPurpleMistIntensity, 0f, 1.5f)));
             float stormOuterExtent = IsSuperstormActive()
-                ? GetEffectiveSuperstormMaxRNorm()
+                ? currentStormMaxR
                 : 1.25f;
             blendMat.SetVector("_NormalCloudPurpleParams", new Vector4(
                 Mathf.Clamp(settings.darkPurpleReliefBoost, 0f, 3f),
@@ -1534,7 +1531,9 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
                 Mathf.Clamp(settings.darkPurpleNearStartRatio, 0.4f, 1.8f),
                 Mathf.Max(settings.darkPurpleDepthFarDistance, 10000f),
                 0f, 0f));
-            if (ActiveSkyMeteor.active && ActiveSkyMeteor.worldRadius > 0.001f)
+            Vector4 frontPlaneVec = Vector4.zero;
+            bool hasMeteor = ActiveSkyMeteor.active && ActiveSkyMeteor.worldRadius > 0.001f;
+            if (hasMeteor)
             {
                 blendMat.SetVector("_SkyMeteorBounds", new Vector4(
                     ActiveSkyMeteor.worldCenter.x,
@@ -1554,37 +1553,27 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
                     float effStormR = Mathf.Max(GetEffectiveSuperstormRadius(), 500f);
                     float cutoffMeters = ActiveSkyMeteor.frontCutoffRatio * effStormR;
                     float featherMeters = Mathf.Max(Mathf.Clamp(ActiveSkyMeteor.frontFeatherRatio, 0.04f, 0.8f) * effStormR, 400f);
-                    blendMat.SetVector("_SkyMeteorFrontPlane", new Vector4(fwdXZ.x, fwdXZ.y, cutoffMeters, featherMeters));
+                    frontPlaneVec = new Vector4(fwdXZ.x,fwdXZ.y,cutoffMeters,featherMeters);
                 }
-                else
-                {
-                    blendMat.SetVector("_SkyMeteorFrontPlane", Vector4.zero);
-                }
+
             }
             else
             {
                 blendMat.SetVector("_SkyMeteorBounds", Vector4.zero);
                 blendMat.SetVector("_SkyMeteorParams", Vector4.zero);
-                blendMat.SetVector("_SkyMeteorFrontPlane", Vector4.zero);
             }
-            if (IsSuperstormActive())
+            blendMat.SetVector("_SkyMeteorFrontPlane",frontPlaneVec);
+            bool stormActive = IsSuperstormActive();
+            cmd.SetGlobalVector("_CloudMeteorOccParams_LSPP",new Vector4(hasMeteor ? Mathf.Clamp01(ActiveSkyMeteor.cloudOcclusionStrength) : 0,0,0,hasMeteor && ActiveSkyMeteor.frontOnlyMode ? 1 : 0));
+            cmd.SetGlobalVector("_CloudMeteorStormCenter_LSPP",new Vector4(currentStormParams.x,currentStormParams.y,currentStormParams.z,stormActive ? 1 : 0));
+            cmd.SetGlobalVector("_CloudMeteorFrontPlane_LSPP",frontPlaneVec);
+            cmd.SetGlobalVector("_CloudWorldOffset_LSPP",settings.cloudScrollOffset);
+            if (stormActive)
             {
                 blendMat.EnableKeyword("SUPERSTORM_ENABLED");
-                GetEffectiveSuperstormHeightBounds(bottomCloudHeight, topCloudHeight, out float stormBottomBlend, out float stormTopBlend);
-                float stormThicknessBlend = Mathf.Max(1f, stormTopBlend - stormBottomBlend);
-                blendMat.SetVector("_SuperstormHeightParams", new Vector4(
-                    stormBottomBlend,
-                    stormTopBlend,
-                    1f / stormThicknessBlend,
-                    superstorm.overrideBottomCloudHeight ? 1f : 0f));
-                Vector3 worldOffset = settings.cloudScrollOffset;
-                Vector2 centerXZ = GetEffectiveSuperstormCenterXZ() - new Vector2(worldOffset.x, worldOffset.z);
-                blendMat.SetVector("_SuperstormParams0", new Vector4(centerXZ.x, centerXZ.y, GetEffectiveSuperstormRadius(), GetEffectiveSuperstormBlend()));
-                blendMat.SetVector("_SuperstormLighting0", new Vector4(
-                    Mathf.Max(0f, superstorm.attenuationBoost),
-                    Mathf.Clamp(superstorm.ambientBoostHeight, 0.05f, 1f),
-                    Mathf.Max(0f, superstorm.ambientBoostStrength),
-                    Mathf.Clamp(superstorm.glowFalloffPower, 0.5f, 16f)));
+                blendMat.SetVector("_SuperstormHeightParams",currentStormHeight);
+                blendMat.SetVector("_SuperstormParams0",currentStormParams);
+                blendMat.SetVector("_SuperstormLighting0",currentStormLighting);
                 Color effectiveGlowColor = superstorm.glowColor;
                 Color effectiveGlowCoreColor = superstorm.glowCoreColor;
                 if (ActiveSuperstormPulse.active && ActiveSuperstormPulse.glowColorBlend > 0.001f)
@@ -1622,7 +1611,7 @@ public class CloudExerRendererFeatureV3 : ScriptableRendererFeature
                     Mathf.Clamp(superstorm.stormRidgeContrast, 0.5f, 3f),
                     breachGlowBlend,
                     breachEyeOpen));
-                blendMat.SetVector("_SuperstormSeamlessParams", GetSuperstormSeamlessParams());
+                blendMat.SetVector("_SuperstormSeamlessParams",currentStormSeamless);
             }
             else
             {

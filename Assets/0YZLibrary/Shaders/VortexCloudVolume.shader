@@ -148,6 +148,8 @@ Shader "Custom/URP/VortexCloudVolume"
             {
                 float4 positionCS : SV_POSITION;
                 float3 posWS      : TEXCOORD0;
+                nointerpolation float3 cameraOS : TEXCOORD1;
+                nointerpolation float3 meteorOS : TEXCOORD2;
             };
 
             Varyings Vert(Attributes v)
@@ -155,6 +157,8 @@ Shader "Custom/URP/VortexCloudVolume"
                 Varyings o;
                 o.posWS = TransformObjectToWorld(v.positionOS);
                 o.positionCS = TransformWorldToHClip(o.posWS);
+                o.cameraOS = mul(unity_WorldToObject,float4(GetCameraPositionWS(),1.0)).xyz;
+                o.meteorOS = mul(unity_WorldToObject,float4(_MeteorLightPos.xyz,1.0)).xyz;
                 return o;
             }
 
@@ -289,6 +293,7 @@ Shader "Custom/URP/VortexCloudVolume"
             {
                 if (_PurpleMistStrength <= 0.005 || _PurpleMistCoverage <= 0.002) return 0.0;
 
+                if (r >= 0.495 || abs(p.z) >= 0.495) return 0.0; // 外缘遮罩为零，跳过 3D 噪声采样
                 float3 mistQ = q * _PurpleMistDensity + float3(_PurpleMistSeed * 0.37, _PurpleMistSeed * 0.61, _PurpleMistSeed * 0.23);
                 float4 mn = SampleNormalizedBase3D(mistQ);
 
@@ -327,7 +332,7 @@ Shader "Custom/URP/VortexCloudVolume"
                 float3 rdWS = normalize(i.posWS - roWS);
 
                 // 变换到局部单位盒空间进行 Raymarch，任意缩放旋转物体都能保持精准比例与零畸变
-                float3 roOS = mul(unity_WorldToObject, float4(roWS, 1.0)).xyz;
+                float3 roOS = i.cameraOS;
                 float3 rdOSRaw = mul((float3x3)unity_WorldToObject, rdWS);
                 float wsToOs = length(rdOSRaw);
                 float3 rdOS = rdOSRaw / max(wsToOs, 1e-6);
@@ -366,7 +371,6 @@ Shader "Custom/URP/VortexCloudVolume"
                 // 预计算洞心主光源与动态陨石局部坐标
                 float3 coreLightOS = float3(0.0, 0.0, _CoreLightZ);
                 bool hasMeteor = (_MeteorLightPos.w > 0.5 && _MeteorLightIntensity > 0.002);
-                float3 meteorOS = hasMeteor ? mul(unity_WorldToObject, float4(_MeteorLightPos.xyz, 1.0)).xyz : float3(0, 1000, 0);
 
                 float3 accumLight = 0.0;
                 float transmittance = 1.0;
@@ -428,7 +432,7 @@ Shader "Custom/URP/VortexCloudVolume"
                             mAtt *= mAtt;
                             if (mAtt > 0.002)
                             {
-                                float mShadow = LightMarchMeteor(p, meteorOS);
+                                float mShadow = LightMarchMeteor(p,i.meteorOS);
                                 cloudCol += _MeteorLightColor.rgb * (mAtt * mShadow * _MeteorLightIntensity);
                             }
                         }

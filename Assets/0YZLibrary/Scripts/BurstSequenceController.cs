@@ -2749,7 +2749,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         public Vector3 forward;
         public Vector3 right;
         public Vector3 up;
-        public float fov;
+        public float tanHalfFov;
         public float aspect;
         public bool ortho;
         public float orthoSize;
@@ -2760,7 +2760,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             Vector3 pos = origin + forward * depth;
             if (hasCamera && useViewportAnchor)
             {
-                float halfH = ortho ? orthoSize : Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad) * depth;
+                float halfH = ortho ? orthoSize : tanHalfFov * depth;
                 float halfW = halfH * aspect;
                 float ndcX = (vp.x - 0.5f) * 2f;
                 float ndcY = (vp.y - 0.5f) * 2f;
@@ -2779,7 +2779,6 @@ public sealed class BurstSequenceController : MonoBehaviour
             forward = Vector3.up,
             right = Vector3.right,
             up = Vector3.forward,
-            fov = 60f,
             aspect = 16f / 9f,
             ortho = false,
             orthoSize = 5f,
@@ -2798,11 +2797,11 @@ public sealed class BurstSequenceController : MonoBehaviour
         basis.forward = camTf.forward;
         basis.right = camTf.right;
         basis.up = camTf.up;
-        basis.fov = cam.fieldOfView;
         basis.aspect = Mathf.Max(cam.aspect, 0.1f);
         basis.ortho = cam.orthographic;
         basis.orthoSize = cam.orthographicSize;
         basis.hasCamera = true;
+        float fov = cam.fieldOfView;
 
         if (cameraRecoil != null && cameraRecoil.enabled && cameraRecoil.holdAtEnd)
         {
@@ -2821,9 +2820,10 @@ public sealed class BurstSequenceController : MonoBehaviour
             }
             basis.origin += backDir * (cameraRecoil.recoilDistance * endDisp);
 
-            if (!basis.ortho) basis.fov = cameraRecoil.EvaluateFov(1f,endDisp);
+            if (!basis.ortho) fov = cameraRecoil.EvaluateFov(1f,endDisp);
         }
 
+        if (!basis.ortho) basis.tanHalfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
         return basis;
     }
 
@@ -3427,7 +3427,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                 Vector3 viewOffset = cutPosition - basis.origin;
                 if (!basis.ortho) viewOffset *= depth / Mathf.Max(Vector3.Dot(viewOffset,basis.forward),0.01f);
                 Vector3 travel = slot.rainTo - (basis.origin + viewOffset);
-                float halfHeight = basis.ortho ? basis.orthoSize : depth * Mathf.Tan(basis.fov * 0.5f * Mathf.Deg2Rad);
+                float halfHeight = basis.ortho ? basis.orthoSize : depth * basis.tanHalfFov;
                 float side = Vector3.Dot(viewOffset,basis.right) / Mathf.Max(halfHeight * basis.aspect,0.001f);
                 float tilt = rain.maxTilt * Mathf.Clamp01(Mathf.Abs(side) * 1.5f);
                 float maxDrift = Mathf.Max(0f,-Vector3.Dot(travel,basis.up)) * Mathf.Tan(tilt * Mathf.Deg2Rad);
@@ -3569,7 +3569,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             FixedCameraBasis basis = new FixedCameraBasis
             {
                 origin = rainCameraEnd, forward = rotation * Vector3.forward, right = rotation * Vector3.right, up = rotation * Vector3.up,
-                fov = cameraCutPullback.targetFov, aspect = Mathf.Max(0.1f,camera.aspect), ortho = camera.orthographic,
+                tanHalfFov = Mathf.Tan(cameraCutPullback.targetFov * 0.5f * Mathf.Deg2Rad), aspect = Mathf.Max(0.1f,camera.aspect), ortho = camera.orthographic,
                 orthoSize = camera.orthographicSize, hasCamera = true
             };
             FixedCameraBasis startBasis = basis;
@@ -3577,7 +3577,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             startBasis.forward = startRot * Vector3.forward;
             startBasis.right = startRot * Vector3.right;
             startBasis.up = startRot * Vector3.up;
-            startBasis.fov = startFov;
+            startBasis.tanHalfFov = Mathf.Tan(startFov * 0.5f * Mathf.Deg2Rad);
             PrepareStage2Rain(basis,startBasis,firstSlot,start,end);
         }
 
@@ -3705,6 +3705,8 @@ public sealed class BurstSequenceController : MonoBehaviour
         float staggerMax = Mathf.Clamp(meteorSwarm.staggerSpread, 0f, 0.75f);
         float spread = Mathf.Max(0.5f, meteorSwarm.outwardSpread);
         int seed = meteorSwarm.randomSeed;
+        AnimationCurve diveCurve = meteorSwarm.diveProgressCurve;
+        bool hasDiveCurve = diveCurve != null && diveCurve.length > 0;
 
         for (int i = 0; i < count; i++)
         {
@@ -3727,9 +3729,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             float localSpan = Mathf.Max(end - localStart, 0.05f);
             float localU = Mathf.Clamp01((timeSec - localStart) / localSpan);
             float localAgeSec = Mathf.Max(0f, timeSec - localStart);
-            float diveT = (meteorSwarm.diveProgressCurve != null && meteorSwarm.diveProgressCurve.length > 0)
-                ? Mathf.Clamp01(meteorSwarm.diveProgressCurve.Evaluate(localU))
-                : localU;
+            float diveT = hasDiveCurve ? Mathf.Clamp01(diveCurve.Evaluate(localU)) : localU;
 
             // 分层环形均匀分布 + 确定性抖动（0 弧度=正上方 12 点，自动避开顶部主角 YHSmoke）
             float jitter = (SwarmHash01(seed, i, 1) - 0.5f) * 0.70f * sectorStep;

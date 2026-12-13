@@ -218,32 +218,32 @@ PrefabInstance:
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.x
-      value: 20292.943
+      value: 11924.583
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.y
-      value: 20292.943
+      value: 11924.583
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.z
-      value: 20292.943
+      value: 11924.583
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.x
-      value: 170.87567
+      value: 290.33182
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.y
-      value: 319.2
+      value: 127.0453
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.z
-      value: 18.399664
+      value: -174.88857
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
@@ -308,6 +308,10 @@ PrefabInstance:
         type: 3}
       insertIndex: -1
       addedObject: {fileID: 1900812125}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
+        type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1900812129}
   m_SourcePrefab: {fileID: 100100000, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca, type: 3}
 --- !u!1 &190519739
 GameObject:
@@ -768,7 +772,7 @@ Transform:
   m_GameObject: {fileID: 322285744}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 170.88, y: 0, z: 18.3999}
+  m_LocalPosition: {x: 159.37971, y: 0, z: 39.26677}
   m_LocalScale: {x: 500, y: 100, z: 500}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -992,7 +996,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &523333026
 Transform:
   m_ObjectHideFlags: 0
@@ -1701,11 +1705,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   totalDuration: 5.0699997
-  currentTime: 4.329047
+  currentTime: 4.0299997
   playbackSpeed: 1
   playOnEnable: 1
   loop: 1
-  previewLoopRange: 1
+  previewLoopRange: 0
   previewRange: {x: 3.05, y: 5.0699997}
   hideOnComplete: 0
   stageCutTime: 1.18
@@ -2603,6 +2607,7 @@ MonoBehaviour:
       m_RotationOrder: 4
     recoilDistance: 6.5
     fovKick: 12
+    maxFov: 75
     fovReturnDecay: 0
     pitchKick: 2.6
   cameraBumpySway:
@@ -2675,11 +2680,17 @@ MonoBehaviour:
   cameraCutPullback:
     enabled: 1
     startTime: 3.05
-    endTime: 5.0699997
+    endTime: 3.58
     targetCamera: {fileID: 0}
     previewInEditMode: 1
     holdAtEnd: 1
     drawSceneArcGizmo: 1
+    lockEndPose: 1
+    endPosition: {x: 159.3814, y: -37.2285, z: 39.2736}
+    endEuler: {x: -27.356, y: 148.555, z: 0.405}
+    liftDegrees: 5.2
+    pitchReturnSeconds: 0.688
+    pullbackBoost: 2.1
     inheritRecoilStartPosition: 1
     startOffset: {x: 0, y: 0, z: 0}
     cutPitchDegrees: -27.5
@@ -2734,9 +2745,9 @@ MonoBehaviour:
       m_PreInfinity: 2
       m_PostInfinity: 2
       m_RotationOrder: 4
-    whipPitchKick: 0
-    whipRollKick: 0
-    whipImpulsePeakSec: 0.075
+    whipPitchKick: -1.13
+    whipRollKick: 1
+    whipImpulsePeakSec: 0.054
     inheritStartFov: 1
     startFov: 72
     targetFov: 90
@@ -3084,7 +3095,7 @@ MonoBehaviour:
         count: 43
         depth: {x: 250, y: 400}
         top: 1.053
-        bottom: 0.446
+        bottom: 0.556
         scale: 0.711
         radius: 1.67
         stretch: 5.85
@@ -3092,7 +3103,7 @@ MonoBehaviour:
         count: 82
         depth: {x: 450, y: 700}
         top: 1.1
-        bottom: 0.291
+        bottom: 0.576
         scale: 0.33
         radius: 2.28
         stretch: 8
@@ -3113,7 +3124,7 @@ MonoBehaviour:
       hasNearXZJitter: 1
       simpleMidRain: 0
       closeCount: 9
-      closeRatio: 0.532
+      closeRatio: 0.474
       fragments: 1
       fragmentLife: 1.05
       fragmentSpeed: 1
@@ -3166,6 +3177,60 @@ MonoBehaviour:
       m_RotationOrder: 4
     alignMeteorForward: 1
     rockSpinSpeed: {x: 24, y: 42, z: -18}
+  stage2Rain:
+    enabled: 0
+    previewInEditMode: 1
+    simulateParticlesInEditMode: 1
+    templateOverride: {fileID: 0}
+    rainSmokeSource: {fileID: 1214685754}
+    settings:
+      near:
+        count: 16
+        depth: {x: 150, y: 220}
+        top: 1
+        bottom: 0.408
+        scale: 0.349
+        radius: 4.42
+        stretch: 1.23
+      mid:
+        count: 43
+        depth: {x: 250, y: 400}
+        top: 1.053
+        bottom: 0.556
+        scale: 0.711
+        radius: 1.67
+        stretch: 5.85
+      far:
+        count: 82
+        depth: {x: 450, y: 700}
+        top: 1.1
+        bottom: 0.576
+        scale: 0.33
+        radius: 2.28
+        stretch: 8
+      seed: 42
+      halfWidth: 0.5
+      maxTilt: 25.1
+      foregroundScale: 0.131
+      heightJitter: 2
+      lead: {x: 0.38, y: 1.15}
+      initialSpeed: {x: 0.46, y: 0.69}
+      sizeRange: {x: 0.82, y: 1.92}
+      brightness: 1.536
+      smokeWidth: 1.23
+      smokeLifetime: 3
+      scatter: 1
+      fireDuration: 1.55
+      nearXZJitter: {x: 0.0335, y: 0.36900002}
+      hasNearXZJitter: 1
+      simpleMidRain: 0
+      closeCount: 9
+      closeRatio: 0.474
+      fragments: 1
+      fragmentLife: 1.05
+      fragmentSpeed: 1
+      fragmentNoise: 1.89
+      fragmentTrail: 0.939
   giantMeteor:
     enabled: 1
     startTime: 1.1
@@ -3220,8 +3285,8 @@ MonoBehaviour:
     stage2SyncWithCameraCut: 1
     stage2SwitchTime: 3.05
     stage2ElevationDeg: 30.3
-    stage2LiftDegrees: 54.9
-    stage2AngularRadiusDeg: 36.9
+    stage2LiftDegrees: 20.2
+    stage2AngularRadiusDeg: 28.58
     stage2YawOffsetDeg: 0
     stage2DescentDegrees: 1
     stage2ScaleGrowth: 0.5
@@ -3361,8 +3426,8 @@ MonoBehaviour:
     filmGrainStrength: 0.028
   giantMeteorDescentPost:
     enabled: 1
-    startTime: 3.06
-    endTime: 5.0699997
+    startTime: 3.05
+    endTime: 5.0599995
     previewInEditMode: 1
     followMeteorCenter: 0
     intensityCurve:
@@ -4405,7 +4470,7 @@ Camera:
     height: 1
   near clip plane: 0.3
   far clip plane: 1000
-  field of view: 89.94727
+  field of view: 68.554054
   orthographic: 0
   orthographic size: 5
   m_Depth: -1
@@ -4431,13 +4496,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1797391186}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.17685844, y: 0.7139973, z: 0.64854956, w: 0.19573577}
-  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.3999}
+  m_LocalRotation: {x: -0.17685294, y: 0.713992, z: 0.64855427, w: 0.19574426}
+  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.398293}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: -0.001, y: 270.549, z: 0}
+  m_LocalEulerAnglesHint: {x: -84.479, y: 148.603, z: 0.809}
 --- !u!114 &1797391192
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -9640,6 +9705,87 @@ MonoBehaviour:
   cloudOcclusionStrength: 1
   glowWrapStrength: 1.32
   aerialHazeStrength: 0.24
+--- !u!114 &1900812129
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1900812121}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d504a0235b614d2a857bd4d7fbfc6e59, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  enableVapor: 1
+  previewInEditor: 1
+  stage2FadeInDuration: 0.18
+  globalOpacity: 0.444
+  flowSpeed: 1
+  airflowTiltEuler: {x: 0, y: 0, z: 0}
+  frontCloudOcclusion: 1
+  frontCloudPenetration: 0.18
+  mainColor: {r: 2.851895, g: 2.851895, b: 2.851895, a: 1}
+  shadowTint: {r: 1, g: 0.45798585, b: 0.2358489, a: 1}
+  bottomCoreColor: {r: 5.1799965, g: 0.41679212, b: 0, a: 1}
+  warmEdgeTint: {r: 2.4031413, g: 1.6873338, b: 1.45851, a: 1}
+  bottomCoreHeight: 0.356
+  bottomCoreStrength: 1.57
+  fresnelPower: 3.04
+  fresnelStrength: 1.77
+  centerTransparency: 0.581
+  vaporNoiseMap: {fileID: 2800000, guid: b98ce7daed7eeb24abc077e623fe94d1, type: 3}
+  waveNoiseTilingU: 2
+  waveNoiseTilingV: 1
+  waveDistort: 1
+  streakWarp: 1
+  layers:
+  - enabled: 1
+    radiusScale: 1.018
+    flareAmount: 0.025
+    flarePower: 2.2
+    maxPolarAngleDeg: 118
+    layerOpacity: 0.66
+    waveSpeed: 3
+    waveCount: 4
+    streakSpeed: 4.8
+    streakTilingU: 28
+    streakTilingV: 2.4
+    vertexWaveAmp: 0.006
+    phaseOffset: 0
+    topFadeStart: 0
+    topFadeEnd: 1
+  - enabled: 1
+    radiusScale: 1.021
+    flareAmount: 0.289
+    flarePower: 2.36
+    maxPolarAngleDeg: 165
+    layerOpacity: 0.433
+    waveSpeed: 1.62
+    waveCount: 4.79
+    streakSpeed: 10.26
+    streakTilingU: 3.28
+    streakTilingV: 2.92
+    vertexWaveAmp: 0.022
+    phaseOffset: 0.32
+    topFadeStart: 0.23
+    topFadeEnd: 0.45
+  - enabled: 1
+    radiusScale: 1.049
+    flareAmount: 0.415
+    flarePower: 1.46
+    maxPolarAngleDeg: 165
+    layerOpacity: 0.364
+    waveSpeed: 3
+    waveCount: 5.13
+    streakSpeed: 4
+    streakTilingU: 3
+    streakTilingV: 3
+    vertexWaveAmp: 0.0071
+    phaseOffset: 0.68
+    topFadeStart: 0.28
+    topFadeEnd: 0.397
+  vaporShader: {fileID: 4800000, guid: 9b9b3a38ccce4b9d89125313312edd0f, type: 3}
 --- !u!23 &1914885493 stripped
 MeshRenderer:
   m_CorrespondingSourceObject: {fileID: -7635826562936255635, guid: a0710b28c8c90fc4aa10cd818cc7f824,

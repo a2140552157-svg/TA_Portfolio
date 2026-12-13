@@ -143,7 +143,8 @@ Shader "DayNight/AdvancedDayNightSky"
             {
                 float4 positionCS  :SV_POSITION;//传给光栅化阶段的裁剪空间位置
                 float3 directionWS :TEXCOORD0;//当前天空像素对应的世界空间方向
-                float2 sunUV       :TEXCOORD1;//sunUV 就是每个天空像素采样太阳贴图的位置
+                nointerpolation float3 sunDir : TEXCOORD1;
+                nointerpolation float3 moonDir : TEXCOORD6;
                 float2 moonUV      :TEXCOORD2;
                 float2 moonGlowUV  :TEXCOORD3;
                 float3 starDirection :TEXCOORD4;
@@ -211,25 +212,19 @@ Shader "DayNight/AdvancedDayNightSky"
                 Varyings o;//创建顶点着色器输出
                 o.positionCS=TransformObjectToHClip(v.positionOS.xyz);//把天空盒顶点转换到裁剪空间
                 o.directionWS=TransformObjectToWorldDir(v.positionOS.xyz);//把天空盒顶点方向转换到世界空间
-                //把“太阳周围这一小块天空”展开成一个 2D UV 平面，用来贴太阳圆盘纹理。
-                float3 sundir=normalize(_SunDir);
-                float3 referenceAxis=abs(sundir.y)>0.99?float3(0,0,1):float3(0,-1,0);
-                float3 sunRight=normalize(cross(sundir,referenceAxis));
-                float3 sunUp=normalize(cross(sundir,sunRight));
-                float3 skyDirection = normalize(o.directionWS);//当前像素在世界空间中的方向
-                //skyDirection 在太阳的“右方向”上有多少分量？    当前天空像素在太阳的“上方向”有多少分量？
-                o.sunUV = float2(dot(sunRight,skyDirection),dot(sunUp,skyDirection)) * (21 - _SunScale) + 0.5;
-                
+                o.sunDir = normalize(_SunDir.xyz);
+                float3 skyDirection = normalize(o.directionWS);
                 //计算月亮uv
-                float3 moonDir = normalize(_MoonDir.xyz);//月亮的方向信息
-                float3 packageMoonForward = - moonDir;//由月亮指向物体
+                o.moonDir = normalize(_MoonDir.xyz);//月亮的方向信息
+                float3 packageMoonForward = -o.moonDir;//由月亮指向物体
                 float3 referenceAxisMoon = abs(packageMoonForward.y) > 0.999? float3(0,0,1) : float3(0,-1,0);//防0判断
                 float3 moonRight = normalize(cross(packageMoonForward,referenceAxisMoon));//前方和下方叉乘得到右方 //得到月亮的右向量
                 float3 moonUp = normalize(cross(packageMoonForward,moonRight));//前向和左右向叉乘得到上方 //得到月亮的上向量
                 //skyDirection : 当前天空像素对应的世界空间观察方向
                 //当前天空像素方向在月亮的右方向上有多少分量       当前天空像素方向在月亮的“上方向”有多少分量？
-                o.moonUV = float2(dot(moonRight,skyDirection),dot(moonUp,skyDirection)) * (20.7 - _MoonScale) + 0.5;
-                o.moonGlowUV = float2(dot(moonRight,skyDirection),dot(moonUp,skyDirection))*(16 - _MoonScale) + 0.5;
+                float2 moonPlane = float2(dot(moonRight,skyDirection),dot(moonUp,skyDirection));
+                o.moonUV = moonPlane * (20.7 - _MoonScale) + 0.5;
+                o.moonGlowUV = moonPlane * (16 - _MoonScale) + 0.5;
                 
                 //把当前天空像素的世界空间方向转换到Stars局部空间，用于旋转真正的星星和银河Cubemap
                 o.starDirection=mul((float3x3)_StarsMatrix,skyDirection);
@@ -243,10 +238,10 @@ Shader "DayNight/AdvancedDayNightSky"
             {
                 //viewDir.xyz// → 判断你朝太阳还是背太阳
                 float3 viewDir=normalize(i.directionWS);//当前像素在天空中的观察方向
-                float3 sunDir=normalize(_SunDir.xyz);//从场景指向太阳的方向
+                float eyeCos = dot(i.sunDir,viewDir);
                 
                 //-sunDir代表太阳对面的天空
-                float frontBackFactor=smoothstep(0.0,2.0,saturate(dot(-sunDir,viewDir)));//计算当前视线有多背向太阳
+                float frontBackFactor=smoothstep(0.0,2.0,saturate(-eyeCos));//计算当前视线有多背向太阳
                 float3 frontBack0 = lerp(_FrontColor0.rgb, _BackColor0.rgb, frontBackFactor);
                 float3 frontBack1 = lerp(_FrontColor1.rgb, _BackColor1.rgb, frontBackFactor);
                 float3 frontBack2 = lerp(_FrontColor2.rgb, _BackColor2.rgb, frontBackFactor);
@@ -260,25 +255,18 @@ Shader "DayNight/AdvancedDayNightSky"
                 skyColor*=_Intensity;
                     
                 // 下一步的 Mie 散射会插入在这里
-                float eyeCos = dot(sunDir,viewDir);
-                float fade = saturate(dot(sunDir,viewDir));//视线和太阳方向的夹角
+                float fade = saturate(eyeCos);//视线和太阳方向的夹角
                 float mie = Mie(eyeCos,0.45) *_MieScatteringIntensity * fade;//计算相位函数,并叠加强度值和渐变
                 skyColor += mie * skyColor * _SunScatteringColor.rgb;//在原天空颜色上增加太阳方向散射。
                 
                  skyColor = pow(skyColor * _SkyColorTint.rgb,_SkyColorExponent);
-                //太阳位于视线正面时显示,位于天空球背面时隐藏
-                float4 sunTex = SAMPLE_TEXTURE2D(_SunTex,sampler_SunTex,i.sunUV);
-                float3 sunDisk = sunTex.rgb * fade * sunTex.a;
-                // skyColor += sunDisk * _SunDiscColor.rgb  * 10 * _SunIntensity;
-                
                 //星星默认完全显示
                 float starsBehindMoon=1.0;
                 float3 finalMoon=0.0;
                 float3 finalMoonGlow=0.0;
                 if(_EnableMoon>0.5)
                 {
-                    float3 moonDir=normalize(_MoonDir.xyz);
-                    float hideBackMoon=saturate(dot(moonDir,viewDir));//月亮渐隐遮罩
+                    float hideBackMoon=saturate(dot(i.moonDir,viewDir));//月亮渐隐遮罩
                     float4 moonTexture=SAMPLE_TEXTURE2D(_MoonTex,sampler_MoonTex,i.moonUV)*hideBackMoon;//采样月亮纹理
                     
                     //把月亮贴图Alpha强化成“月亮实际占据区域”遮罩，
