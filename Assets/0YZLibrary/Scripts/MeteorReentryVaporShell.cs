@@ -74,6 +74,24 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
     readonly Material[] materials = new Material[3];
     readonly Vector4[] shapes = new Vector4[3];
     static readonly string[] Names = { "Inner_StreamShell","Mid_WaveShell","Outer_PeelSkirt" };
+    const int U = 64, V = 28;
+    readonly float[] fadeStarts = new float[3];
+    readonly Vector2[] fadeRanges = new Vector2[3];
+    Vector3 cachedTilt;
+    Quaternion rotation = Quaternion.identity;
+    static readonly int WaveId = Shader.PropertyToID("_Wave");
+    static readonly int StreakId = Shader.PropertyToID("_Streak");
+    static readonly int CoreId = Shader.PropertyToID("_Core");
+    static readonly int StyleId = Shader.PropertyToID("_Style");
+    static readonly int VaporNoiseMapId = Shader.PropertyToID("_VaporNoiseMap");
+    static readonly int WaveNoiseTilingUId = Shader.PropertyToID("_WaveNoiseTilingU");
+    static readonly int WaveNoiseTilingVId = Shader.PropertyToID("_WaveNoiseTilingV");
+    static readonly int WaveDistortId = Shader.PropertyToID("_WaveDistort");
+    static readonly int StreakWarpId = Shader.PropertyToID("_StreakWarp");
+    static readonly int MainColorId = Shader.PropertyToID("_MainColor");
+    static readonly int ShadowTintId = Shader.PropertyToID("_ShadowTint");
+    static readonly int BottomCoreColorId = Shader.PropertyToID("_BottomCoreColor");
+    static readonly int WarmEdgeTintId = Shader.PropertyToID("_WarmEdgeTint");
     static readonly int Flow = Shader.PropertyToID("_Flow");
     Texture2D boundNoiseMap;
     bool dirty = true, shown;
@@ -104,7 +122,7 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
 #if UNITY_EDITOR
     void AnimatePreview()
     {
-        if (Application.isPlaying || !enableVapor || !previewInEditor || !meteor || !meteor.enabled) return;
+        if (Application.isPlaying || !enableVapor || !previewInEditor || !meteor || !meteor.enabled || !meteor.enableStage2MeteorVfx) return;
         EditorApplication.QueuePlayerLoopUpdate();
         SceneView.RepaintAll();
     }
@@ -141,7 +159,7 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
     public void SyncTransformAndState(CloudEyeScreenSpaceMeteor source)
     {
         bool preview = !Application.isPlaying && previewInEditor;
-        if (!enableVapor || (!preview && !source.IsStage2Active) || !source.enabled || globalOpacity <= 0 || !vaporShader)
+        if (!source.enableStage2MeteorVfx || !enableVapor || (!preview && !source.IsStage2Active) || !source.enabled || globalOpacity <= 0 || !vaporShader)
         {
             Hide();
             return;
@@ -156,7 +174,11 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
         float fade = preview || stage2FadeInDuration <= 0 ? 1 : Mathf.SmoothStep(0,1,age / stage2FadeInDuration);
         Texture2D noiseMap = vaporNoiseMap ? vaporNoiseMap : Texture2D.grayTexture;
         if (boundNoiseMap != noiseMap) dirty = true;
-        Quaternion rotation = Quaternion.Euler(airflowTiltEuler);
+        if (dirty || !cachedTilt.Equals(airflowTiltEuler))
+        {
+            cachedTilt = airflowTiltEuler;
+            rotation = Quaternion.Euler(cachedTilt);
+        }
         Vector3 scale = Vector3.one * source.CurrentWorldRadius, center = source.CurrentWorldCenter;
         for (int i = 0; i < 3; i++)
         {
@@ -184,32 +206,45 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
                 dirty = true;
             }
             var mat = materials[i];
-            if (dirty)
+            Vector2 range = new Vector2(c.topFadeStart,c.topFadeEnd);
+            bool fadeChanged = !fadeRanges[i].Equals(range);
+            if (dirty || fadeChanged)
             {
+                fadeRanges[i] = range;
+                fadeStarts[i] = Mathf.Min(range.x,range.y - 0.01f);
                 Vector4 shape = new Vector4(c.radiusScale,c.flareAmount,c.flarePower,c.maxPolarAngleDeg);
                 if (shape != shapes[i]) BuildMesh(meshes[i],c);
+                // 索引按高度逐行排列。保留跨过淡出终点的整行，避免改变下方三角形的插值。
+                Mesh mesh = meshes[i];
+                int rows = Mathf.CeilToInt(Mathf.Clamp(range.y,0.01f,1f) * V);
+                SubMeshDescriptor sub = mesh.GetSubMesh(0);
+                int count = U * (2 * rows - 1) * 3;
+                if (sub.indexCount != count)
+                {
+                    sub.indexCount = count;
+                    mesh.SetSubMesh(0,sub,MeshUpdateFlags.DontRecalculateBounds);
+                }
                 shapes[i] = shape;
-                mat.SetVector("_Wave",new Vector4(c.waveCount,c.waveSpeed,c.vertexWaveAmp,c.phaseOffset));
-                mat.SetVector("_Streak",new Vector4(Mathf.Max(1,Mathf.Round(c.streakTilingU)),c.streakTilingV,c.streakSpeed,i));
-                mat.SetVector("_Core",new Vector4(bottomCoreHeight,bottomCoreStrength,fresnelPower,fresnelStrength));
-                mat.SetVector("_Style",new Vector4(1 - centerTransparency,frontCloudOcclusion,frontCloudPenetration,0));
-                mat.SetTexture("_VaporNoiseMap",noiseMap);
-                mat.SetFloat("_WaveNoiseTilingU",waveNoiseTilingU);
-                mat.SetFloat("_WaveNoiseTilingV",waveNoiseTilingV);
-                mat.SetFloat("_WaveDistort",waveDistort);
-                mat.SetFloat("_StreakWarp",streakWarp);
-                mat.SetColor("_MainColor",mainColor);
-                mat.SetColor("_ShadowTint",shadowTint);
-                mat.SetColor("_BottomCoreColor",bottomCoreColor);
-                mat.SetColor("_WarmEdgeTint",warmEdgeTint);
+                mat.SetVector(WaveId,new Vector4(c.waveCount,c.waveSpeed,c.vertexWaveAmp,c.phaseOffset));
+                mat.SetVector(StreakId,new Vector4(Mathf.Max(1,Mathf.Round(c.streakTilingU)),c.streakTilingV,c.streakSpeed,0.19f + i * 0.045f));
+                mat.SetVector(CoreId,new Vector4(bottomCoreHeight,bottomCoreStrength,fresnelPower,fresnelStrength));
+                mat.SetVector(StyleId,new Vector4(1 - centerTransparency,frontCloudOcclusion,frontCloudPenetration,i == 1 ? 0.35f : 0.7f));
+                mat.SetTexture(VaporNoiseMapId,noiseMap);
+                mat.SetFloat(WaveNoiseTilingUId,waveNoiseTilingU);
+                mat.SetFloat(WaveNoiseTilingVId,waveNoiseTilingV);
+                mat.SetFloat(WaveDistortId,waveDistort);
+                mat.SetFloat(StreakWarpId,streakWarp);
+                mat.SetColor(MainColorId,mainColor);
+                mat.SetColor(ShadowTintId,shadowTint);
+                mat.SetColor(BottomCoreColorId,bottomCoreColor);
+                mat.SetColor(WarmEdgeTintId,warmEdgeTint);
             }
             shells[i].enabled = c.enabled && fade * c.layerOpacity > 0;
             if (!shells[i].enabled) continue;
             Transform tr = shells[i].transform;
             tr.SetPositionAndRotation(center,rotation);
             tr.localScale = scale;
-            float fadeStart = Mathf.Min(c.topFadeStart,c.topFadeEnd - 0.01f);
-            mat.SetVector(Flow,new Vector4(age * flowSpeed,fade * globalOpacity * c.layerOpacity,fadeStart,c.topFadeEnd));
+            mat.SetVector(Flow,new Vector4(age * flowSpeed,fade * globalOpacity * c.layerOpacity,fadeStarts[i],c.topFadeEnd));
         }
         boundNoiseMap = noiseMap;
         dirty = false;
@@ -217,7 +252,7 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
     //--------------------从南极向上展开，按径向导数修正外翻法线--------------------
     static void BuildMesh(Mesh mesh,LayerConfig c)
     {
-        const int U = 64, V = 28, stride = U + 1;
+        const int stride = U + 1;
         var pos = new Vector3[stride * (V + 1)];
         var normals = new Vector3[pos.Length];
         var uv = new Vector2[pos.Length];

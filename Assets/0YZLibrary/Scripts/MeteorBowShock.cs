@@ -37,6 +37,7 @@ public sealed class MeteorBowShock : MonoBehaviour
     [Range(10f, 2000f)] public float lod2Distance = 70f;
     [Range(0f, 2000f)] public float cullDistance = 160f;
     [Range(-1, 2)] public int forceLodPreview = -1;
+    internal Vector4 rainTint = Vector4.one;
     internal bool detailedMidRain; // 第二镜中景保留 LOD1 网格，单独开启火焰扰动
 
     [Header("联动父级 YHSmoke 浓烟粒子统一距离 LOD")]
@@ -57,6 +58,7 @@ public sealed class MeteorBowShock : MonoBehaviour
     private static readonly int IdUseExternalPhase = Shader.PropertyToID("_UseExternalPhase");
     private static readonly int IdDynamicStrength = Shader.PropertyToID("_DynamicStrength");
     private static readonly int IdDynamicStretch = Shader.PropertyToID("_DynamicStretch");
+    private static readonly int IdRainTint = Shader.PropertyToID("_RainTint");
     private static readonly int IdLodParams = Shader.PropertyToID("_LodParams");
 
     private const float TeleportGuardSqr = 15f * 15f;
@@ -369,6 +371,7 @@ public sealed class MeteorBowShock : MonoBehaviour
         mpb.SetFloat(IdDynamicStrength, dynStrength);
         mpb.SetFloat(IdDynamicStretch, dynStretch);
         mpb.SetVector(IdLodParams, ComputeLodParamsVector());
+        mpb.SetVector(IdRainTint, rainTint);
         meshRenderer.SetPropertyBlock(mpb);
         propertyBlockActive = true;
     }
@@ -525,6 +528,7 @@ public sealed class MeteorBowShock : MonoBehaviour
                 if (mpb == null) mpb = new MaterialPropertyBlock();
                 mpb.Clear();
                 mpb.SetVector(IdLodParams, lodParams);
+                mpb.SetVector(IdRainTint, rainTint);
                 meshRenderer.SetPropertyBlock(mpb);
                 propertyBlockActive = true;
                 lastUploadedLodParams = lodParams;

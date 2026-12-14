@@ -44,6 +44,7 @@ Shader "Custom/URP/MeteorBowShock"
         _DynamicStretch("动态尾流拉长系数 (脚本驱动)", Range(0.6, 1.8)) = 1.0
         [HideInInspector]_FlowPhase("积分相位 (防调速跳变)", Float) = 0
         [HideInInspector]_UseExternalPhase("启用外部相位", Float) = 0
+        [HideInInspector]_RainTint("陨石雨空气透视", Vector) = (1,1,1,1)
         [HideInInspector]_LodParams("LOD 参数 (脚本同步)", Vector) = (35, 70, 160, -1)
     }
 
@@ -122,6 +123,7 @@ Shader "Custom/URP/MeteorBowShock"
                 UNITY_DEFINE_INSTANCED_PROP(float, _FlowPhase)
                 UNITY_DEFINE_INSTANCED_PROP(float, _UseExternalPhase)
                 UNITY_DEFINE_INSTANCED_PROP(float4, _LodParams)
+                UNITY_DEFINE_INSTANCED_PROP(float4, _RainTint)
             UNITY_INSTANCING_BUFFER_END(Props)
 
             struct Attributes
@@ -289,7 +291,13 @@ Shader "Custom/URP/MeteorBowShock"
                 o.uvPacked    = float4(turbUV, baseStreakUV);
                 o.maskCfg     = half4(signedNdotV, fresnelPow, erodeBias, vertWeight);
                 o.flowCfg     = half4(noseSmooth, effectiveDistort, nosePresence, invSoft2);
-                o.colorAlpha  = half4(baseCol, alphaScale);
+                half4 rainTint = UNITY_ACCESS_INSTANCED_PROP(Props, _RainTint);
+                if (rainTint.a < 1.0h)
+                {
+                    float screenY = 0.5 + 0.5 * _ProjectionParams.x * o.positionCS.y / max(o.positionCS.w,0.001);
+                    rainTint *= 1.0 - smoothstep(0.76,1.02,screenY); // 尾端已由 tailEndTaper 收束
+                }
+                o.colorAlpha = half4(baseCol,alphaScale) * rainTint;
                 o.depthAndArc = float4(eyeDepth, (float)(1.0h + noseArcTerm * 0.45h), (float)(noseArcTerm * 0.55h), invSoftFade);
                 o.lodData     = half4((half)lodTier, fade01, fade12, 0.0h);
                 return o;
@@ -318,8 +326,8 @@ Shader "Custom/URP/MeteorBowShock"
 
                 [branch] if (lodTier >= 1.5h)
                 {
-                    half aluWave  = 0.5h + 0.5h * (half)sin(frac(i.uvPacked.z) * TWO_PI);
-                    half aluField = 0.46h + 0.12h * aluWave;
+                    half aluWave  = 0.5h + 0.5h * (half)sin(frac(i.uvPacked.w) * TWO_PI);
+                    half aluField = 0.58h + 0.08h * aluWave;
                     half erodeU   = saturate(aluField * i.flowCfg.w + i.maskCfg.z);
                     tailMask      = erodeU * erodeU * (3.0h - 2.0h * erodeU);
 
@@ -347,17 +355,16 @@ Shader "Custom/URP/MeteorBowShock"
                     half rawStreak = SAMPLE_TEXTURE2D(_StreakTex, sampler_StreakTex, streakUV).r;
                     half sampledShaped = pow(max(rawStreak, 1e-4h), (half)_StreakContrast);
 
-                    half blendedRaw = rawStreak;
+                    half wispField = turbG * 0.55h + rawStreak * 0.45h;
                     streakShaped    = sampledShaped;
                     // fade12 为逐物体常量：近景 LOD0 与 LOD1 前 78% 区间统一分支跳过无意义的 sin 与 lerp
                     [branch] if (fade12 > 0.0001h)
                     {
-                        half aluWave = 0.5h + 0.5h * (half)sin(frac(i.uvPacked.z) * TWO_PI);
-                        blendedRaw   = lerp(rawStreak, 0.38h + 0.24h * aluWave, fade12);
+                        half aluWave = 0.5h + 0.5h * (half)sin(frac(i.uvPacked.w) * TWO_PI);
+                        wispField    = lerp(wispField, 0.58h + 0.08h * aluWave, fade12);
                         streakShaped = lerp(sampledShaped, 0.16h + 0.14h * aluWave, fade12);
                     }
 
-                    half wispField = turbG * 0.55h + blendedRaw * 0.45h;
                     half erodeU    = saturate(wispField * i.flowCfg.w + i.maskCfg.z);
                     tailMask       = erodeU * erodeU * (3.0h - 2.0h * erodeU);
 

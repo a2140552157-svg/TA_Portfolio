@@ -218,32 +218,32 @@ PrefabInstance:
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.x
-      value: 11924.583
+      value: 11924.589
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.y
-      value: 11924.583
+      value: 11924.589
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.z
-      value: 11924.583
+      value: 11924.589
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.x
-      value: 290.33182
+      value: 290.34314
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.y
-      value: 127.0453
+      value: 127.04882
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.z
-      value: -174.88857
+      value: -174.8795
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
@@ -772,7 +772,7 @@ Transform:
   m_GameObject: {fileID: 322285744}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 159.37971, y: 0, z: 39.26677}
+  m_LocalPosition: {x: 159.39105, y: 0, z: 39.27584}
   m_LocalScale: {x: 500, y: 100, z: 500}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1705,7 +1705,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   totalDuration: 5.0699997
-  currentTime: 4.0299997
+  currentTime: 4.13
   playbackSpeed: 1
   playOnEnable: 1
   loop: 1
@@ -3178,9 +3178,12 @@ MonoBehaviour:
     alignMeteorForward: 1
     rockSpinSpeed: {x: 24, y: 42, z: -18}
   stage2Rain:
-    enabled: 0
+    enabled: 1
     previewInEditMode: 1
     simulateParticlesInEditMode: 1
+    customTiming: 0
+    startTime: 0
+    endTime: 0
     templateOverride: {fileID: 0}
     rainSmokeSource: {fileID: 1214685754}
     settings:
@@ -3285,7 +3288,7 @@ MonoBehaviour:
     stage2SyncWithCameraCut: 1
     stage2SwitchTime: 3.05
     stage2ElevationDeg: 30.3
-    stage2LiftDegrees: 20.2
+    stage2LiftDegrees: 56
     stage2AngularRadiusDeg: 28.58
     stage2YawOffsetDeg: 0
     stage2DescentDegrees: 1
@@ -4359,7 +4362,6 @@ GameObject:
   - component: {fileID: 1797391190}
   - component: {fileID: 1797391189}
   - component: {fileID: 1797391188}
-  - component: {fileID: 1797391187}
   - component: {fileID: 1797391192}
   m_Layer: 0
   m_Name: Main Camera
@@ -4368,23 +4370,6 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &1797391187
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1797391186}
-  m_Enabled: 0
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 618b0e3f6c65dd247a4a016150006c57, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  m_LookSpeedController: 120
-  m_LookSpeedMouse: 4
-  m_MoveSpeed: 10
-  m_MoveSpeedIncrement: 2.5
-  m_Turbo: 10
 --- !u!114 &1797391188
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4496,8 +4481,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1797391186}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.17685294, y: 0.713992, z: 0.64855427, w: 0.19574426}
-  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.398293}
+  m_LocalRotation: {x: -0.17685328, y: 0.7139921, z: 0.6485542, w: 0.195744}
+  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.40092}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -9705,6 +9690,7 @@ MonoBehaviour:
   cloudOcclusionStrength: 1
   glowWrapStrength: 1.32
   aerialHazeStrength: 0.24
+  enableStage2MeteorVfx: 0
 --- !u!114 &1900812129
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -9720,7 +9706,7 @@ MonoBehaviour:
   enableVapor: 1
   previewInEditor: 1
   stage2FadeInDuration: 0.18
-  globalOpacity: 0.444
+  globalOpacity: 0.456
   flowSpeed: 1
   airflowTiltEuler: {x: 0, y: 0, z: 0}
   frontCloudOcclusion: 1
@@ -9731,9 +9717,9 @@ MonoBehaviour:
   warmEdgeTint: {r: 2.4031413, g: 1.6873338, b: 1.45851, a: 1}
   bottomCoreHeight: 0.356
   bottomCoreStrength: 1.57
-  fresnelPower: 3.04
-  fresnelStrength: 1.77
-  centerTransparency: 0.581
+  fresnelPower: 6
+  fresnelStrength: 3.98
+  centerTransparency: 0.715
   vaporNoiseMap: {fileID: 2800000, guid: b98ce7daed7eeb24abc077e623fe94d1, type: 3}
   waveNoiseTilingU: 2
   waveNoiseTilingV: 1

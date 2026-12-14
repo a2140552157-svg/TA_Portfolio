@@ -14,6 +14,7 @@ Shader "Practice/SmokeSilhouette"
         _DetailFadeEnd("远景细节淡出结束",Float) = 55
         [HDR]_Emission_Color("火光颜色",Color) = (135.58704,0,0,0)
         [Space(15)]
+        [HideInInspector]_RainTint("陨石雨空气透视",Vector) = (1,1,1,1)
         [HideInInspector]_FireAgeScale("火光年龄系数",Float) = 3
         [Header(Tail Softening Over Age)]
         _TailSoftenStart("烟尾柔散起始寿命",Range(0,0.9)) = 0.25
@@ -55,6 +56,7 @@ Shader "Practice/SmokeSilhouette"
             CBUFFER_START(UnityPerMaterial)
             half4 _SmokeColor;
             float4 _Emission_Color;
+            float4 _RainTint;
             float _Roughness, _Metallic, _FireAgeScale;
             float _DetailFadeStart, _DetailFadeEnd;
             float _TailSoftenStart, _TailMipBlur, _TailNormalFlatten, _TailAlphaSoften;
@@ -142,6 +144,13 @@ Shader "Practice/SmokeSilhouette"
                 fireColor = LinearToSRGB(fireColor);
                 #endif
                 o.fireRGB = fireColor * fireWeight;
+                if (_RainTint.a < 1.0)
+                {
+                    float screenY = 0.5 + 0.5 * _ProjectionParams.x * o.positionCS.y / max(o.positionCS.w,0.001);
+                    o.fade.x *= _RainTint.a * (1.0 - smoothstep(0.67,1.0,screenY));
+                    o.fireRGB *= _RainTint.rgb / _RainTint.a;
+                    o.color.rgb *= _RainTint.rgb;
+                }
                 #if !defined(_SMOKE_SPECULAR)
                 o.ambientSH = SampleSH(normalize(o.normalWS));
                 #endif

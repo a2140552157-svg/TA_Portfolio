@@ -57,6 +57,26 @@ Material:
     - _AOStrength: 0.495
     - _BottomEmissionScale: 2
     - _BottomTintStrength: 2
+    - _CollarBackIntensity: 0
+    - _CollarBackOffsetDeg: 7.5
+    - _CollarBandDeg: 1
+    - _CollarCharDeg: 20
+    - _CollarCharStrength: 1
+    - _CollarClumping: 1
+    - _CollarEdgeIntensity: 4
+    - _CollarEdgeRange: 0.29
+    - _CollarEndDeg: 40
+    - _CollarIntensity: 0
+    - _CollarLengthScale: 0.184
+    - _CollarLobeRollSpeed: 0.14
+    - _CollarMacroAmpDeg: 3.7
+    - _CollarMacroTilingU: 16
+    - _CollarRingCount: 2
+    - _CollarSpikeAmpDeg: 1.6
+    - _CollarSpikeSpeed: 1.96
+    - _CollarSpikeTilingU: 21.6
+    - _CollarStartDeg: 40
+    - _CollarTravelSpeed: 0.515
     - _DisplacementMidLevel: 0.879
     - _DisplacementStrength: 0
     - _EmissionFadeEnd: 0
@@ -66,7 +86,7 @@ Material:
     - _FireRingCharWidth: 0.22
     - _FireRingCoreWidth: 0.0293
     - _FireRingHeight: 0
-    - _FireRingIntensity: 0.86
+    - _FireRingIntensity: 0
     - _FireRingMacroAmp: 0.048
     - _FireRingMacroSpeed: 0.34
     - _FireRingMacroTilingU: 1
@@ -95,6 +115,9 @@ Material:
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
     - _BottomTint: {r: 1, g: 0.16015242, b: 0.13521993, a: 1}
+    - _CollarCharColor: {r: 0.044999972, g: 0.01, b: 0.005, a: 1}
+    - _CollarCoreColor: {r: 0.7490197, g: 0.28394005, b: 0, a: 1}
+    - _CollarEdgeColor: {r: 22.854822, g: 0, b: 0.06823256, a: 1}
     - _EmissionColor: {r: 1.6142806, g: 0, b: 0, a: 1}
     - _FireRingCharColor: {r: 0.059999965, g: 0.018, b: 0.01, a: 1}
     - _FireRingCoreColor: {r: 5.726564, g: 1.1708045, b: 1.0984908, a: 1}

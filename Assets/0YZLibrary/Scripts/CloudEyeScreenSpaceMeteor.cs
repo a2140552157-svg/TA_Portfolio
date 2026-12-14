@@ -101,6 +101,9 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
     [InspectorName("高空暖雾空气透视"), Range(0f, 0.85f)]
     public float aerialHazeStrength = 0.24f;
 
+    [InspectorName("启用第二境陨石火焰与汽波特效")]
+    public bool enableStage2MeteorVfx = true;
+
     private Camera cachedFallbackCam;
     private Renderer[] cachedRenderers;
     private Bounds cachedLocalBounds;
@@ -464,7 +467,8 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
                 bottom = 0.5f + Mathf.Tan(Mathf.Clamp(angle - arc,-halfFov,halfFov)) * scale;
             }
             top = Mathf.Clamp01(top);
-            SetHeightMask(true,new Vector4(top,1f / Mathf.Max(top - Mathf.Clamp01(bottom),0.0001f),0f,0f));
+            float invSpan = 1f / Mathf.Max(top - Mathf.Clamp01(bottom),0.0001f);
+            SetHeightMask(true,new Vector4(top,invSpan,enableStage2MeteorVfx ? 1f : 0f,0f));
         }
 
         // 5. 将巨型陨石实时世界包围球同步给体积云合成 Pass，使前景云层与洞口金光能真实盖在陨石前方
