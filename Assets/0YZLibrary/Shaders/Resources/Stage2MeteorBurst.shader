@@ -2,12 +2,18 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
 {
     Properties
     {
-        [NoScaleOffset] _ShapesTex ("爆炸形状（R冲击环 B火舌）", 2D) = "black" {}
-        [NoScaleOffset] _VioletTex ("电离紫光贴图（G 通道）", 2D) = "black" {}
+        [NoScaleOffset] _ShapesTex ("爆炸形状（R冲击环 G电离紫光 B火舌 A横向爆闪）", 2D) = "black" {}
         [NoScaleOffset] _DomeFireTex ("Dome Fire Cells (Seamless)", 2D) = "gray" {}
-        [NoScaleOffset] _FlareTex ("Anamorphic Flare", 2D) = "black" {}
         [NoScaleOffset] _NoiseTex ("Noise RGB (R:Warp G:Streak B:Dissolve)", 2D) = "gray" {}
         [HideInInspector] _BurstData("Time Seed Brightness Debris", Vector) = (0,0,1,1)
+        [HideInInspector] _WaveControls("波体亮度 高光 转色开始 转色结束", Vector) = (1,1,0.08,0.50)
+        [HideInInspector] _WaveStart("初爆色", Vector) = (7.2,5.4,0.02,1)
+        [HideInInspector] _WaveMiddle("中段色", Vector) = (7.6,2.6,0.01,1)
+        [HideInInspector] _WaveEnd("消散色", Vector) = (5.8,0.92,0.005,1)
+        [HideInInspector] _WaveCore("贴地核心色", Vector) = (13.5,11.2,1.8,1)
+        [HideInInspector] _WaveSpot("火焰斑块色", Vector) = (3.4,0.38,0.005,1)
+        [HideInInspector] _WaveRimStart("初爆边缘色", Vector) = (8.5,6.2,0.05,1)
+        [HideInInspector] _WaveRimEnd("消散边缘色", Vector) = (4.2,0.85,0.01,1)
         [HideInInspector] _BurstDome("双层穹顶", Vector) = (0.82,0.90,1.28,1)
         [HideInInspector] _BurstFlow("噪声与拉丝", Vector) = (1,1,1,0.23)
         [HideInInspector] _BurstCrater("地面裂坑", Vector) = (1.55,2.8,0.58,1.35)
@@ -33,19 +39,18 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             TEXTURE2D(_ShapesTex);
             SAMPLER(sampler_ShapesTex);
-            TEXTURE2D(_VioletTex);
-            SAMPLER(sampler_VioletTex);
             TEXTURE2D(_DomeFireTex);
             SAMPLER(sampler_DomeFireTex);
-            TEXTURE2D(_FlareTex);
-            SAMPLER(sampler_FlareTex);
             TEXTURE2D(_NoiseTex);
             SAMPLER(sampler_NoiseTex);
             CBUFFER_START(UnityPerMaterial)
                 float4 _BurstData;
                 float4 _BurstCrater; // 半径倍率、留存秒数、坑底暗度、熔岩亮度
+                float4 _WaveControls, _WaveStart, _WaveMiddle, _WaveEnd;
+                float4 _WaveCore, _WaveSpot, _WaveRimStart, _WaveRimEnd;
                 float4 _BurstDome, _BurstFlow, _BurstRing, _BurstFlash;
                 float4 _VioletShape, _VioletTiming;
                 float4 _CloseFace; // 启用、辉光倍率、吞没起点、退光进度
@@ -202,6 +207,11 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 o.pos = o.tint.a > 0.001h || id >= 3 ? TransformObjectToHClip(p) : float4(0,0,0,1);
                 return o;
             }
+            half4 SampleImpactShapes(float2 uv)
+            {
+                return SAMPLE_TEXTURE2D(_ShapesTex,sampler_ShapesTex,uv);
+            }
+
             half4 Frag(Varyings i) : SV_Target
             {
                 half w = i.tint.a;
@@ -254,7 +264,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     float2 ringUV = uv * 0.5 + 0.5;
                     half cell = SAMPLE_TEXTURE2D(_DomeFireTex,sampler_DomeFireTex,ringUV * 1.6 - _BurstData.x * 0.28).r;
                     ringUV += uv * ((cell - 0.5) * 0.025 * _BurstRing.w);
-                    half ringMask = SAMPLE_TEXTURE2D(_ShapesTex,sampler_ShapesTex,ringUV).r;
+                    half ringMask = SampleImpactShapes(ringUV).r;
                     half erosion = smoothstep(0.28,0.69,_BurstData.x);
                     half intact = 1 - smoothstep(0.65 * cell,0.65 * cell + 0.35,erosion);
                     half wake = smoothstep(0.66 - _BurstRing.y,0.66,r);
@@ -295,22 +305,25 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     }
                     half core = smoothstep(0.14,0.95,uv.x);
                     half mask = saturate(core + skirt);
-                    half cool = saturate(smoothstep(0.08,0.50,t) * 1.15 + (1 - uv.x) * 0.22 + height * 0.06 - skirt * 0.30);
+                    half cool = saturate(smoothstep(_WaveControls.z,_WaveControls.w,t) * 1.15 + (1 - uv.x) * 0.22 + height * 0.06 - skirt * 0.30);
                     half hotCore = saturate(skirt * core);
-                    half3 yellow = lerp(half3(7.2,5.4,0.02),half3(13.5,11.2,1.8),hotCore * hotCore);
-                    col = lerp(yellow,half3(7.6,2.6,0.01),smoothstep(0,0.5,cool));
-                    col = lerp(col,half3(5.8,0.92,0.005),smoothstep(0.5,1,cool));
+                    half3 yellow = lerp(_WaveStart.rgb,_WaveCore.rgb,hotCore * hotCore);
+                    col = lerp(yellow,_WaveMiddle.rgb,smoothstep(0,0.5,cool));
+                    col = lerp(col,_WaveEnd.rgb,smoothstep(0.5,1,cool));
                     half spots = (1 - smoothstep(0.25,0.55,cloud)) * smoothstep(0.12,0.36,t);
-                    col = lerp(col,half3(3.4,0.38,0.005),spots * 0.65);
-                    col += lerp(half3(8.5,6.2,0.05),half3(4.2,0.85,0.01),cool) * (rim * rim + skirt + 0.42 * strands);
+                    col = lerp(col,_WaveSpot.rgb,spots * 0.65);
+                    col += lerp(_WaveRimStart.rgb,_WaveRimEnd.rgb,cool) * (rim * rim + skirt + 0.42 * strands) * _WaveControls.y;
                     half opacity = saturate(lerp(0.68,0.96,mask) * _BurstDome.y * w) * saturate(_BurstData.z);
-                    return half4(col * (0.42 + mask * 0.58) * w * _BurstData.z,opacity);
+                    return half4(col * (0.42 + mask * 0.58) * w * _BurstData.z * _WaveControls.x,opacity);
                 }
                 else if (id < 2.5)
                 {
                     float r2 = dot(uv,uv);
                     float glow = exp2(-6 * (3.8 * uv.x * uv.x + uv.y * uv.y));
-                    half flare = SAMPLE_TEXTURE2D(_FlareTex,sampler_FlareTex,uv * 0.5 + 0.5).r;
+                    half flare = SampleImpactShapes(uv * 0.5 + 0.5).a;
+                    #if !defined(UNITY_COLORSPACE_GAMMA)
+                        flare = SRGBToLinear(flare); // 原横向爆闪按 sRGB 导入，A 通道不会自动解码
+                    #endif
                     col = (half3(13,9.8,1.4) * glow * glow + half3(6.8,3.6,0.02) * glow) * _BurstFlash.y + half3(9,6.4,0.12) * flare * _BurstFlash.z;
                     w *= 1 - smoothstep(0.65,1,r2);
                 }
@@ -325,13 +338,13 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 else if (id < 2.95)
                 {
                     float2 glowUV = float2(uv.x * 0.5 + 0.5,uv.y * 0.84 + 0.16);
-                    half g = SAMPLE_TEXTURE2D(_VioletTex,sampler_VioletTex,glowUV).g;
+                    half g = SampleImpactShapes(glowUV).g;
                     w *= g * smoothstep(0,0.08,uv.y);
                     col = lerp(half3(1.45,1.05,4.8),half3(4.8,4.2,8.6),smoothstep(0.22,0.85,g));
                 }
                 else if (id < 43)
                 {
-                    half s = SAMPLE_TEXTURE2D(_ShapesTex,sampler_ShapesTex,uv * 0.5 + 0.5).b;
+                    half s = SampleImpactShapes(uv * 0.5 + 0.5).b;
                     col = lerp(half3(6.2,1.15,0.01),half3(11,8.6,0.85),smoothstep(0.28,0.82,s));
                     w *= _BurstFlash.w * s;
                 }

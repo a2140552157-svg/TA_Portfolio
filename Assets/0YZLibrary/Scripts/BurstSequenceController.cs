@@ -597,8 +597,28 @@ public sealed class BurstSequenceController : MonoBehaviour
     }
 
     [Serializable]
+    public struct ImpactWaveStyle
+    {
+        public Color waveStart, waveMiddle, waveEnd, waveCore;
+        public Color waveSpot, waveRimStart, waveRimEnd;
+        public float brightness, rimBrightness, coolStart, coolEnd;
+        public static ImpactWaveStyle Default => new ImpactWaveStyle
+        {
+            brightness = 1f, rimBrightness = 1f, coolStart = 0.08f, coolEnd = 0.50f,
+            waveStart = new Color(7.2f,5.4f,0.02f),
+            waveMiddle = new Color(7.6f,2.6f,0.01f),
+            waveEnd = new Color(5.8f,0.92f,0.005f),
+            waveCore = new Color(13.5f,11.2f,1.8f),
+            waveSpot = new Color(3.4f,0.38f,0.005f),
+            waveRimStart = new Color(8.5f,6.2f,0.05f),
+            waveRimEnd = new Color(4.2f,0.85f,0.01f),
+        };
+    }
+
+    [Serializable]
     public struct ImpactBurstStyle
     {
+        public ImpactWaveStyle wave;
         public float domeHeight, domeOpacity, shellRadius, shellBrightness;
         public float warp, streak, scroll, dissolve;
         public float ringRadius, ringWidth, ringBrightness, ringWarp;
@@ -608,6 +628,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         public Vector3 violetTiming; // 扩张结束、淡出开始、淡出结束（爆炸进度）
         public static ImpactBurstStyle Default => new ImpactBurstStyle
         {
+            wave = ImpactWaveStyle.Default,
             domeHeight = 0.82f, domeOpacity = 0.90f, shellRadius = 1.28f, shellBrightness = 1f,
             warp = 1f, streak = 1f, scroll = 1f, dissolve = 0.32f,
             craterRadius = 1.55f, craterDuration = 2.8f, craterDarkness = 0.58f, craterGlow = 1.35f,
@@ -663,20 +684,22 @@ public sealed class BurstSequenceController : MonoBehaviour
     public sealed class Stage2RainTrack
     {
         public Transform impactGround;
-        public Texture2D impactBurstNoise, impactBurstShapes, impactBurstDomeFire, impactBurstFlare;
-        public Texture2D impactBurstViolet;
+        public Texture2D impactBurstNoise, impactBurstShapes, impactBurstDomeFire;
 #if UNITY_EDITOR
         public void EnsureImpactBurstNoise()
         {
             const string alpha = "Assets/0YZLibrary/Textures/Alpha/";
-            if (impactBurstShapes == null) impactBurstShapes = AssetDatabase.LoadAssetAtPath<Texture2D>(alpha + "T_Impact_Shapes_RGB_512.png");
-            if (impactBurstViolet == null) impactBurstViolet = AssetDatabase.LoadAssetAtPath<Texture2D>(alpha + "T_Impact_Shapes_RGB_512 (1).png");
+            if (impactBurstShapes == null || impactBurstShapes.name == "T_Impact_Shapes_RGB_512" || impactBurstShapes.name == "T_Impact_Shapes_RGB_512 (1)")
+                impactBurstShapes = AssetDatabase.LoadAssetAtPath<Texture2D>(alpha + "T_Impact_Shapes_RGBA_512.png");
             if (impactBurstDomeFire == null) impactBurstDomeFire = AssetDatabase.LoadAssetAtPath<Texture2D>(alpha + "T_Impact_DomeFire_512.png");
-            if (impactBurstFlare == null) impactBurstFlare = AssetDatabase.LoadAssetAtPath<Texture2D>(alpha + "T_AnamorphicStreak.png");
             if (impactBurstNoise == null) impactBurstNoise = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/0YZLibrary/Textures/Noise/StormNoise_RGB_256.png");
         }
 #endif
         public Stage2ImpactSettings impact = Stage2ImpactSettings.Default;
+        public float impactStartTime, impactEndTime;
+        public bool impactPreview, impactSimulate;
+        [HideInInspector] public bool impactTrackInitialized;
+        public int ImpactCount => Mathf.Clamp(impact.nearCount,0,settings.near.count) + Mathf.Clamp(impact.midCount,0,settings.mid.count);
         [HideInInspector] public bool impactDefaultsV2Applied;
         [HideInInspector] public bool burstRadiusMigrated;
         public int Total => settings.Total;
@@ -685,6 +708,13 @@ public sealed class BurstSequenceController : MonoBehaviour
         public float startTime, endTime;
         public Transform templateOverride, rainSmokeSource;
         public Stage2RainSettings settings;
+    }
+
+    public void GetStage2ImpactRange(out float start,out float end)
+    {
+        var track = Stage2Rain;
+        start = Mathf.Clamp(track.impactStartTime,0f,totalDuration - 0.03f);
+        end = Mathf.Clamp(track.impactEndTime,start + 0.03f,totalDuration);
     }
 
     public void GetStage2RainRange(out float start,out float end)
@@ -1421,6 +1451,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             }
             if (stage2Rain.impact.burstStyle.domeHeight <= 0f) stage2Rain.impact.burstStyle = ImpactBurstStyle.Default;
             ref var style = ref stage2Rain.impact.burstStyle;
+            if (style.wave.coolEnd <= 0f) style.wave = ImpactWaveStyle.Default;
             if (style.craterRadius == 0f && style.craterDuration == 0f && style.craterDarkness == 0f && style.craterGlow == 0f)
             {
                 var defaults = ImpactBurstStyle.Default;
@@ -1480,18 +1511,30 @@ public sealed class BurstSequenceController : MonoBehaviour
             }
             if (stage2Rain.settings.farTintBrightness <= 0f) stage2Rain.settings.farTintBrightness = 1f;
             if (stage2Rain.settings.rainWidthScale <= 0f) stage2Rain.settings.rainWidthScale = 1f;
-            if (stage2Rain.settings.foregroundScale > 0f) return stage2Rain; // 已保存的倍率最小为 0.05，关闭轨道或清空数量不会触发迁移。
-            stage2Rain.settings = meteorSwarm?.Rain ?? Stage2RainSettings.Default;
-            stage2Rain.settings.farTintBrightness = stage2Rain.settings.rainWidthScale = 1f;
-            stage2Rain.settings.midSmoke = true;
-            stage2Rain.settings.midSmokeWidth = Stage2RainSettings.Default.midSmokeWidth;
-            if (meteorSwarm != null)
+            if (stage2Rain.settings.foregroundScale <= 0f)
             {
-                stage2Rain.enabled = meteorSwarm.rainAfterCut;
-                stage2Rain.templateOverride = meteorSwarm.templateOverride;
-                stage2Rain.rainSmokeSource = meteorSwarm.rainSmokeSource;
-                stage2Rain.previewInEditMode = meteorSwarm.previewInEditMode;
-                stage2Rain.simulateParticlesInEditMode = meteorSwarm.simulateParticlesInEditMode;
+                stage2Rain.settings = meteorSwarm?.Rain ?? Stage2RainSettings.Default;
+                stage2Rain.settings.farTintBrightness = stage2Rain.settings.rainWidthScale = 1f;
+                stage2Rain.settings.midSmoke = true;
+                stage2Rain.settings.midSmokeWidth = Stage2RainSettings.Default.midSmokeWidth;
+                if (meteorSwarm != null)
+                {
+                    stage2Rain.enabled = meteorSwarm.rainAfterCut;
+                    stage2Rain.templateOverride = meteorSwarm.templateOverride;
+                    stage2Rain.rainSmokeSource = meteorSwarm.rainSmokeSource;
+                    stage2Rain.previewInEditMode = meteorSwarm.previewInEditMode;
+                    stage2Rain.simulateParticlesInEditMode = meteorSwarm.simulateParticlesInEditMode;
+                }
+            }
+            if (!stage2Rain.impactTrackInitialized)
+            {
+                // 仅在旧轨道首次拆分时复制时间和预览开关，后续两条轨道各自计时。
+                stage2Rain.impactStartTime = stage2Rain.customTiming ? stage2Rain.startTime : cameraCutPullback?.startTime ?? 0f;
+                stage2Rain.impactEndTime = stage2Rain.customTiming ? stage2Rain.endTime : totalDuration;
+                stage2Rain.impact.enabled &= stage2Rain.enabled;
+                stage2Rain.impactPreview = stage2Rain.previewInEditMode;
+                stage2Rain.impactSimulate = stage2Rain.simulateParticlesInEditMode;
+                stage2Rain.impactTrackInitialized = true;
             }
             return stage2Rain;
         }
@@ -1589,7 +1632,7 @@ public sealed class BurstSequenceController : MonoBehaviour
     private float preparedGroundY;
     private GameObject swarmPoolRoot;
     private bool stage2RainPrepared;
-    private float preparedRainStart, preparedRainEnd;
+    private float preparedRainStart, preparedRainEnd, preparedImpactStart, preparedImpactEnd;
     private Transform rainForeground, rainClose, rainMid, rainFar;
     private readonly Dictionary<Material,Material> rainSmokeMaterials = new Dictionary<Material,Material>();
     private static readonly int FireAgeScaleId = Shader.PropertyToID("_FireAgeScale");
@@ -1650,7 +1693,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             }
             isPlayingRuntime = playOnEnable;
             if (playOnEnable) currentTime = PlaybackStart;
-            int rainCount = GetStage2RainCount();
+            int rainCount = GetStage2RainCount(out _,out _);
             if (rainCount > 0) EnsureLayeredSwarmPool(GetSwarmCount(),rainCount);
             lastEvaluatedTime = float.NaN;
             Evaluate(currentTime);
@@ -3570,15 +3613,20 @@ public sealed class BurstSequenceController : MonoBehaviour
         return Mathf.Clamp(meteorSwarm.meteorCount,1,24);
     }
 
-    private int GetStage2RainCount()
+    private int GetStage2RainCount(out bool rain,out bool impacts)
     {
         var track = Stage2Rain;
-        if (!track.enabled || cameraCutPullback == null || !cameraCutPullback.enabled) return 0;
-        if (!Application.isPlaying && (!previewInEditMode || !track.previewInEditMode)) return 0;
+        rain = impacts = false;
+        if (cameraCutPullback == null || !cameraCutPullback.enabled) return 0;
+        bool playing = Application.isPlaying;
+        if (!playing && !previewInEditMode) return 0;
+        rain = track.enabled && (playing || track.previewInEditMode);
+        impacts = track.impact.enabled && (playing || track.impactPreview) && track.ImpactCount > 0;
+        if (!rain && !impacts) return 0;
         return track.Total;
     }
 
-    private void PrepareStage2Rain(FixedCameraBasis basis,FixedCameraBasis startBasis,int firstSlot,float start,float end)
+    private void PrepareStage2Rain(FixedCameraBasis basis,FixedCameraBasis startBasis,int firstSlot,float start,float end,float impactStart,float impactEnd)
     {
         HideAllSwarmSlots();
         Stage2RainSettings rain = Stage2Rain.settings;
@@ -3593,8 +3641,9 @@ public sealed class BurstSequenceController : MonoBehaviour
         if (rainClose != null) rainClose.localScale = Vector3.one * rain.closeRatio;
         foreach (Material mat in rainSmokeMaterials.Values) mat.SetFloat(FireAgeScaleId,3f / rain.fireDuration);
         var cfg = Stage2Rain.impact;
-        int nearHits = cfg.enabled ? Mathf.Clamp(cfg.nearCount,0,rain.near.count) : 0;
-        int midHits = cfg.enabled ? Mathf.Clamp(cfg.midCount,0,rain.mid.count) : 0;
+        // 砸地槽位固定保留，静音砸地轨时不把这些陨石变成背景雨。
+        int nearHits = Mathf.Clamp(cfg.nearCount,0,rain.near.count);
+        int midHits = Mathf.Clamp(cfg.midCount,0,rain.mid.count);
         var meteor = !basis.ortho && giantMeteor != null && giantMeteor.enabled && giantMeteor.stage2OverrideEnabled ? ResolveGiantMeteor() : null;
         float giantDepth = meteor != null ? meteor.placementDistance : 0f;
         float horizon = basis.ortho ? 0f : Mathf.Clamp01(0.5f - basis.forward.y / Mathf.Max(0.001f,2f * basis.up.y * basis.tanHalfFov));
@@ -3778,15 +3827,15 @@ public sealed class BurstSequenceController : MonoBehaviour
             rainImpactGroup = new GameObject("RainImpactGroup") { hideFlags = HideFlags.HideAndDontSave }.transform;
             rainImpactGroup.SetParent(swarmPoolRoot.transform,false);
         }
-        float first = start + Mathf.Max(0f,cfg.startOffset);
+        float first = impactStart + Mathf.Max(0f,cfg.startOffset);
         if (nearHits + midHits > 0 && cfg.burstEnabled && cfg.burstFireEnabled) PrepareBurstFire();
         float burstLead = cfg.burstEnabled ? 0.06f + (cfg.burstFireEnabled ? cfg.burstDuration * BurstFireDelay : 0f) : 0f;
-        bool syncToRain = cfg.spawnDuration <= 0.001f;
-        float spawnSpan = syncToRain ? Mathf.Max(0f,end - first) : cfg.spawnDuration;
+        bool fillImpactClip = cfg.spawnDuration <= 0.001f;
+        float spawnSpan = fillImpactClip ? Mathf.Max(0f,impactEnd - first) : cfg.spawnDuration;
         float minFall = Mathf.Max(0.05f,cfg.fallDurationRange.x);
         bool stagger = cfg.midImpactLead > 0f && midHits > 0;
-        float cut = Mathf.Max(start,cameraCutPullback.startTime);
-        float latest = Mathf.Max(cut,end - minFall - burstLead);
+        float cut = impactStart;
+        float latest = Mathf.Max(cut,impactEnd - minFall - burstLead);
         float reserve = Mathf.Min((latest - cut) * 0.5f,Mathf.Max(minFall,cfg.fallDurationRange.y)); // 极大提前量也给同层陨石留出错峰时间
         float midLead = Mathf.Clamp(cfg.midImpactLead,0f,latest - cut - reserve);
         float midFirst = Mathf.Clamp(first - midLead,cut,latest - midLead);
@@ -3796,7 +3845,6 @@ public sealed class BurstSequenceController : MonoBehaviour
         for (int layer = 0; layer < 2; layer++)
         {
             int hits = layer == 0 ? nearHits : midHits;
-            if (stagger && end - cut < minFall) continue;
             float layerFirst = layer == 0 ? midFirst + midLead : midFirst;
             float layerLast = latest - (layer == 1 && nearHits > 0 ? midLead : 0f);
             int columns = layer == 0 ? rain.near.count : rain.mid.count;
@@ -3820,19 +3868,19 @@ public sealed class BurstSequenceController : MonoBehaviour
                 if (stagger)
                 {
                     if (order == 0) { phase = 0f; duration = minFall; } // 两层首颗下落时长一致，随机时长不会抵消先后差
-                    else if (syncToRain && order == hits - 1) phase = 1f;
+                    else if (fillImpactClip && order == hits - 1) phase = 1f;
                     float available = Mathf.Max(0f,layerLast - layerFirst);
                     duration = Mathf.Min(duration,minFall + available);
                     float span = Mathf.Max(0f,available - (duration - minFall));
-                    slot.rainStartTime = layerFirst + phase * (syncToRain ? span : Mathf.Min(span,spawnSpan));
+                    slot.rainStartTime = layerFirst + phase * (fillImpactClip ? span : Mathf.Min(span,spawnSpan));
                     slot.rainEndTime = slot.rainStartTime + duration;
                 }
-                else if (syncToRain)
+                else if (fillImpactClip)
                 {
                     duration = Mathf.Min(duration,spawnSpan);
                     if (order == 0 && (layer == 0 || nearHits == 0)) phase = 0f;
                     else if (order == hits - 1 && (layer == 1 || midHits == 0)) phase = 1f;
-                    float lastHit = end - Mathf.Clamp(spawnSpan - duration,0f,burstLead);
+                    float lastHit = impactEnd - Mathf.Clamp(spawnSpan - duration,0f,burstLead);
                     slot.rainStartTime = Mathf.Lerp(first,lastHit - duration,phase);
                     slot.rainEndTime = Mathf.Min(lastHit,slot.rainStartTime + duration);
                 }
@@ -4014,10 +4062,17 @@ public sealed class BurstSequenceController : MonoBehaviour
             var textures = Stage2Rain;
             burstMaterial.SetTexture("_NoiseTex",textures.impactBurstNoise != null ? textures.impactBurstNoise : Texture2D.grayTexture);
             burstMaterial.SetTexture("_ShapesTex",textures.impactBurstShapes != null ? textures.impactBurstShapes : Texture2D.blackTexture);
-            burstMaterial.SetTexture("_VioletTex",textures.impactBurstViolet != null ? textures.impactBurstViolet : Texture2D.blackTexture);
             burstMaterial.SetTexture("_DomeFireTex",textures.impactBurstDomeFire != null ? textures.impactBurstDomeFire : Texture2D.grayTexture);
-            burstMaterial.SetTexture("_FlareTex",textures.impactBurstFlare != null ? textures.impactBurstFlare : Texture2D.blackTexture);
             var style = cfg.burstStyle;
+            var wave = style.wave;
+            burstMaterial.SetVector("_WaveControls",new Vector4(wave.brightness,wave.rimBrightness,wave.coolStart,wave.coolEnd));
+            burstMaterial.SetVector("_WaveStart",wave.waveStart);
+            burstMaterial.SetVector("_WaveMiddle",wave.waveMiddle);
+            burstMaterial.SetVector("_WaveEnd",wave.waveEnd);
+            burstMaterial.SetVector("_WaveCore",wave.waveCore);
+            burstMaterial.SetVector("_WaveSpot",wave.waveSpot);
+            burstMaterial.SetVector("_WaveRimStart",wave.waveRimStart);
+            burstMaterial.SetVector("_WaveRimEnd",wave.waveRimEnd);
             burstMaterial.SetVector("_BurstDome",new Vector4(style.domeHeight,style.domeOpacity,style.shellRadius,style.shellBrightness));
             burstMaterial.SetVector("_BurstFlow",new Vector4(style.warp,style.streak,style.scroll,style.dissolve));
             burstMaterial.SetVector("_BurstCrater",new Vector4(style.craterRadius,style.craterDuration,style.craterDarkness,style.craterGlow));
@@ -4025,7 +4080,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             burstMaterial.SetFloat("_BurstViolet",cfg.burstViolet);
             burstMaterial.SetVector("_VioletShape",style.violetShape);
             burstMaterial.SetVector("_VioletTiming",style.violetTiming);
-            burstMaterial.SetVector("_BurstFlash",new Vector4(style.flashTime,style.flashStrength,style.flare,style.spark));
+            burstMaterial.SetVector("_BurstFlash",new Vector4(style.flashTime,style.flashStrength,textures.impactBurstShapes != null ? style.flare : 0f,style.spark));
         }
         stage2RainPrepared = true;
         preparedRainSeed = rain.seed;
@@ -4382,10 +4437,10 @@ public sealed class BurstSequenceController : MonoBehaviour
         }
     }
 
-    private void EvaluateStage2Rain(float timeSec,float start,float end,int firstSlot,int count,ref SwarmLodStats stats)
+    private void EvaluateStage2Rain(float timeSec,float start,float end,float impactStart,float impactEnd,bool rainActive,bool impactActive,int firstSlot,int count,ref SwarmLodStats stats)
     {
         var track = Stage2Rain;
-        if (!stage2RainPrepared || preparedRainSeed != track.settings.seed || preparedRainStart != start || preparedRainEnd != end || (impactPlane != null && preparedGroundY != impactPlane.position.y))
+        if (!stage2RainPrepared || preparedRainSeed != track.settings.seed || preparedRainStart != start || preparedRainEnd != end || preparedImpactStart != impactStart || preparedImpactEnd != impactEnd || (impactPlane != null && preparedGroundY != impactPlane.position.y))
         {
             if (!TryGetCutPullbackControlPoints(out Camera camera,out rainCameraStart,out rainCameraControl,out rainCameraEnd,out Quaternion startRot,out Quaternion rotation,out float startFov)) return;
             FixedCameraBasis basis = new FixedCameraBasis
@@ -4400,7 +4455,9 @@ public sealed class BurstSequenceController : MonoBehaviour
             startBasis.right = startRot * Vector3.right;
             startBasis.up = startRot * Vector3.up;
             startBasis.tanHalfFov = Mathf.Tan(startFov * 0.5f * Mathf.Deg2Rad);
-            PrepareStage2Rain(basis,startBasis,firstSlot,start,end);
+            PrepareStage2Rain(basis,startBasis,firstSlot,start,end,impactStart,impactEnd);
+            preparedImpactStart = impactStart;
+            preparedImpactEnd = impactEnd;
             preparedRainStart = start;
             preparedRainEnd = end;
         }
@@ -4411,7 +4468,8 @@ public sealed class BurstSequenceController : MonoBehaviour
         PositionRainForeground(cameraPos);
         bool playing = Application.isPlaying;
         var impact = track.impact;
-        bool useFire = burstFire != null && burstFire.gameObject.activeSelf && impact.burstEnabled && impact.burstFireEnabled;
+        bool useFire = impactActive && burstFire != null && burstFire.gameObject.activeSelf && impact.burstEnabled && impact.burstFireEnabled;
+        if (!useFire && burstFire != null && burstFireTime >= 0f) burstFire.Clear(false);
         float delta = timeSec - burstFireTime;
         bool rebuildFire = !playing || burstFireTime < 0f || delta < 0f || delta > 0.1f;
         int written = 0;
@@ -4422,11 +4480,19 @@ public sealed class BurstSequenceController : MonoBehaviour
         for (int i = firstSlot; i < firstSlot + count; i++)
         {
             SwarmSlot slot = swarmSlots[i];
+            if (!(slot.isImpact ? impactActive : rainActive))
+            {
+                if (slot.root.gameObject.activeSelf) slot.root.gameObject.SetActive(false);
+                if (slot.burst != null && slot.burst.enabled) slot.burst.enabled = false;
+                slot.burstFireEmitted = slot.wasVisibleInPlay = false;
+                slot.lastAgeInPlay = -1f;
+                continue;
+            }
             float age = timeSec - slot.rainStartTime;
             if (slot.isImpact && slot.burst != null)
             {
                 EvaluateImpactBurst(slot,timeSec - slot.rainEndTime,impact,i - firstSlot >= rainPoolNear);
-                if (useFire && (playing || track.simulateParticlesInEditMode))
+                if (useFire && (playing || track.impactSimulate))
                 {
                     float elapsed = timeSec - slot.rainEndTime - impact.burstDuration * BurstFireDelay;
                     if (elapsed >= 0f && elapsed < 0.72f && (rebuildFire || !slot.burstFireEmitted))
@@ -4469,7 +4535,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                     SetRainParticleSpace(slot,true);
                 }
                 if (resetImpact || hit != slot.impactHidden) SetImpactHidden(slot,hit);
-                if ((playing && resetImpact) || (!playing && track.simulateParticlesInEditMode && (resetImpact || age != slot.lastAgeInPlay)))
+                if ((playing && resetImpact) || (!playing && track.impactSimulate && (resetImpact || age != slot.lastAgeInPlay)))
                 {
                     foreach (var ps in slot.particles)
                     {
@@ -4515,7 +4581,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             AccumulateLodStat(ref stats,slot.bowShock);
         }
         if (useFire && rebuildFire) burstFire.SetParticles(burstFireBuffer,written);
-        burstFireTime = timeSec;
+        burstFireTime = useFire ? timeSec : -1f;
     }
 
     private void EvaluateMeteorSwarm(float timeSec)
@@ -4526,12 +4592,15 @@ public sealed class BurstSequenceController : MonoBehaviour
             AccumulateLodStat(ref stats, cachedMainBowShock);
         }
 
-        int count = GetSwarmCount(), rainCount = GetStage2RainCount();
+        int count = GetSwarmCount(), rainCount = GetStage2RainCount(out bool rainActive,out bool impactActive);
         GetStage2RainRange(out float rainStart,out float rainEnd);
-        if (rainCount > 0 && timeSec >= rainStart && timeSec <= rainEnd)
+        GetStage2ImpactRange(out float impactStart,out float impactEnd);
+        rainActive &= timeSec >= rainStart && timeSec <= rainEnd;
+        impactActive &= timeSec >= impactStart && timeSec <= impactEnd;
+        if (rainCount > 0 && (rainActive || impactActive))
         {
             EnsureLayeredSwarmPool(count,rainCount);
-            if (rainPoolCount > 0) EvaluateStage2Rain(timeSec,rainStart,rainEnd,rainPoolFirstSlot,rainPoolCount,ref stats);
+            if (rainPoolCount > 0) EvaluateStage2Rain(timeSec,rainStart,rainEnd,impactStart,impactEnd,rainActive,impactActive,rainPoolFirstSlot,rainPoolCount,ref stats);
             else HideAllSwarmSlots();
             lastSwarmLodStats = stats;
             return;

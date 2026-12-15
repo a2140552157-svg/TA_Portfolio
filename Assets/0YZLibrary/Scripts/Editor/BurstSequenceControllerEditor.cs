@@ -34,6 +34,7 @@ internal sealed class BurstTimelineGUI
     private const int CameraCutPullbackTrackIndex = -12;
     private const int GiantMeteorDescentPostTrackIndex = -13;
     private const int Stage2RainTrackIndex = -14;
+    private const int Stage2ImpactTrackIndex = -15;
 
     private DragMode dragMode = DragMode.None;
     private int draggingTrack = -1;
@@ -92,6 +93,7 @@ internal sealed class BurstTimelineGUI
             && selectedTrack != GiantMeteorDescentPostTrackIndex
             && selectedTrack != MeteorSwarmTrackIndex
             && selectedTrack != Stage2RainTrackIndex
+            && selectedTrack != Stage2ImpactTrackIndex
             && selectedTrack != CameraCutPullbackTrackIndex)
         {
             selectedTrack = Mathf.Clamp(selectedTrack, 0, ctrl.tracks.Count - 1);
@@ -309,7 +311,7 @@ internal sealed class BurstTimelineGUI
     private void DrawVisualTimeline(BurstSequenceController ctrl, bool isStandaloneWindow, System.Action repaint)
     {
         int count = ctrl.tracks.Count;
-        float totalH = RulerHeight + (count + 13) * RowHeight + PostDividerGap + 4f;
+        float totalH = RulerHeight + (count + 14) * RowHeight + PostDividerGap + 4f;
         Rect outerRect = GUILayoutUtility.GetRect(100f, totalH, GUILayout.ExpandWidth(true));
 
         float labelColW = isStandaloneWindow ? 190f : Mathf.Clamp(outerRect.width * 0.34f, 112f, 165f);
@@ -1513,12 +1515,20 @@ internal sealed class BurstTimelineGUI
             }
         }
 
-        //--------------------第二镜陨石雨--------------------
+        //--------------------第二镜陨石雨与砸地--------------------
+        for (int row = 0; row < 2; row++)
         {
             var track = ctrl.Stage2Rain;
-            float y = outerRect.y + RulerHeight + (count + 12) * RowHeight + PostDividerGap;
-            bool selected = selectedTrack == Stage2RainTrackIndex;
-            ctrl.GetStage2RainRange(out float start,out float end);
+            bool isImpact = row == 1;
+            int rowIndex = isImpact ? Stage2ImpactTrackIndex : Stage2RainTrackIndex;
+            string title = isImpact ? "第二镜陨石砸地" : "第二镜陨石雨";
+            int amount = isImpact ? track.ImpactCount : track.Total - track.ImpactCount;
+            bool rowEnabled = isImpact ? track.impact.enabled : track.enabled;
+            float y = outerRect.y + RulerHeight + (count + 12 + row) * RowHeight + PostDividerGap;
+            bool selected = selectedTrack == rowIndex;
+            float start, end;
+            if (isImpact) ctrl.GetStage2ImpactRange(out start,out end);
+            else ctrl.GetStage2RainRange(out start,out end);
             float x = timelineArea.x + start * pxPerSec;
             Rect lane = new Rect(timelineArea.x,y,timelineArea.width,RowHeight);
             Rect clip = new Rect(x,y + 3f,Mathf.Max(1f,(end - start) * pxPerSec),RowHeight - 6f);
@@ -1530,21 +1540,22 @@ internal sealed class BurstTimelineGUI
             EditorGUIUtility.AddCursorRect(new Rect(x + grip,clip.y,clip.width - grip * 2f,clip.height),MouseCursor.MoveArrow);
             if (e.type == EventType.Repaint)
             {
-                Color accent = new Color(1f,0.54f,0.22f);
+                Color accent = isImpact ? new Color(1f,0.76f,0.24f) : new Color(1f,0.54f,0.22f);
                 if (selected) EditorGUI.DrawRect(new Rect(outerRect.x,y,outerRect.width,RowHeight),new Color(0.32f,0.23f,0.18f));
                 EditorGUI.DrawRect(new Rect(outerRect.x + 25f,y + 10f,6f,8f),accent);
-                bool visible = track.enabled && ctrl.cameraCutPullback.enabled && track.Total > 0;
-                EditorGUI.DrawRect(clip,visible ? new Color(0.70f,0.32f,0.13f) : new Color(0.28f,0.26f,0.25f));
+                bool visible = rowEnabled && ctrl.cameraCutPullback.enabled && amount > 0;
+                EditorGUI.DrawRect(clip,visible ? (isImpact ? new Color(0.65f,0.43f,0.09f) : new Color(0.70f,0.32f,0.13f)) : new Color(0.28f,0.26f,0.25f));
                 if (selected) EditorGUI.DrawRect(new Rect(x,clip.y,clip.width,2f),accent);
                 EditorGUI.DrawRect(new Rect(x,clip.y,Mathf.Min(grip,3f),clip.height),accent);
                 EditorGUI.DrawRect(new Rect(clip.xMax - Mathf.Min(grip,3f),clip.y,Mathf.Min(grip,3f),clip.height),accent);
-                if (clip.width > 45f) GUI.Label(clip,clip.width > 135f ? $"  {start:0.00} - {end:0.00}s  ·  {track.Total} 颗" : $"  {track.Total} 颗",EditorStyles.miniBoldLabel);
+                if (clip.width > 45f) GUI.Label(clip,clip.width > 135f ? $"  {start:0.00} - {end:0.00}s  ·  {amount} 颗" : $"  {amount} 颗",EditorStyles.miniBoldLabel);
             }
-            bool enabled = GUI.Toggle(new Rect(outerRect.x + 4f,y + 6f,16f,16f),track.enabled,GUIContent.none);
-            if (enabled != track.enabled)
+            bool enabled = GUI.Toggle(new Rect(outerRect.x + 4f,y + 6f,16f,16f),rowEnabled,GUIContent.none);
+            if (enabled != rowEnabled)
             {
-                Undo.RecordObject(ctrl,"切换第二镜陨石雨");
-                track.enabled = enabled;
+                Undo.RecordObject(ctrl,"切换" + title);
+                if (isImpact) track.impact.enabled = enabled;
+                else track.enabled = enabled;
                 ctrl.RefreshStage2Rain();
                 ctrl.Evaluate(ctrl.currentTime);
                 EditorUtility.SetDirty(ctrl);
@@ -1553,14 +1564,14 @@ internal sealed class BurstTimelineGUI
                 repaint?.Invoke();
             }
             Rect name = new Rect(outerRect.x + 36f,y + 2f,labelColW - 36f,RowHeight - 4f);
-            if (GUI.Button(name,"第二镜陨石雨",selected ? EditorStyles.boldLabel : EditorStyles.miniLabel) || (e.type == EventType.MouseDown && e.button == 0 && lane.Contains(e.mousePosition)))
+            if (GUI.Button(name,title,selected ? EditorStyles.boldLabel : EditorStyles.miniLabel) || (e.type == EventType.MouseDown && e.button == 0 && lane.Contains(e.mousePosition)))
             {
-                selectedTrack = Stage2RainTrackIndex;
+                selectedTrack = rowIndex;
                 if (e.type == EventType.MouseDown)
                 {
-                    if (leftHandle.Contains(e.mousePosition)) BeginClipDrag(ctrl,Stage2RainTrackIndex,DragMode.ResizeLeft,e.mousePosition.x);
-                    else if (rightHandle.Contains(e.mousePosition)) BeginClipDrag(ctrl,Stage2RainTrackIndex,DragMode.ResizeRight,e.mousePosition.x);
-                    else if (clip.Contains(e.mousePosition)) BeginClipDrag(ctrl,Stage2RainTrackIndex,DragMode.MoveClip,e.mousePosition.x);
+                    if (leftHandle.Contains(e.mousePosition)) BeginClipDrag(ctrl,rowIndex,DragMode.ResizeLeft,e.mousePosition.x);
+                    else if (rightHandle.Contains(e.mousePosition)) BeginClipDrag(ctrl,rowIndex,DragMode.ResizeRight,e.mousePosition.x);
+                    else if (clip.Contains(e.mousePosition)) BeginClipDrag(ctrl,rowIndex,DragMode.MoveClip,e.mousePosition.x);
                     else
                     {
                         dragMode = DragMode.Playhead;
@@ -1590,7 +1601,7 @@ internal sealed class BurstTimelineGUI
                 {
                     ScrubPlayhead(ctrl, e.mousePosition.x, timelineArea, totalDur);
                 }
-                else if (draggingTrack == SpaceCollapseTrackIndex || draggingTrack == ImpactTrackIndex || draggingTrack == BlackHoleTrackIndex || draggingTrack == CameraRecoilTrackIndex || draggingTrack == MeteorEmergenceTrackIndex || draggingTrack == YHSmokeTrackIndex || draggingTrack == MeteorSwarmTrackIndex || draggingTrack == GiantMeteorTrackIndex || draggingTrack == CameraBumpySwayTrackIndex || draggingTrack == MeteorDescentPostTrackIndex || draggingTrack == GiantMeteorDescentPostTrackIndex || draggingTrack == CameraCutPullbackTrackIndex || draggingTrack == Stage2RainTrackIndex || (draggingTrack >= 0 && draggingTrack < ctrl.tracks.Count))
+                else if (draggingTrack == SpaceCollapseTrackIndex || draggingTrack == ImpactTrackIndex || draggingTrack == BlackHoleTrackIndex || draggingTrack == CameraRecoilTrackIndex || draggingTrack == MeteorEmergenceTrackIndex || draggingTrack == YHSmokeTrackIndex || draggingTrack == MeteorSwarmTrackIndex || draggingTrack == GiantMeteorTrackIndex || draggingTrack == CameraBumpySwayTrackIndex || draggingTrack == MeteorDescentPostTrackIndex || draggingTrack == GiantMeteorDescentPostTrackIndex || draggingTrack == CameraCutPullbackTrackIndex || draggingTrack == Stage2RainTrackIndex || draggingTrack == Stage2ImpactTrackIndex || (draggingTrack >= 0 && draggingTrack < ctrl.tracks.Count))
                 {
                     float deltaSec = (e.mousePosition.x - dragStartMouseX) / pxPerSec;
                     float snap = e.shift ? 0.05f : 0.01f;
@@ -1663,6 +1674,13 @@ internal sealed class BurstTimelineGUI
                         var post = draggingTrack == GiantMeteorDescentPostTrackIndex ? ctrl.giantMeteorDescentPost : ctrl.meteorDescentPost;
                         post.startTime = newStart;
                         post.endTime = newEnd;
+                    }
+                    else if (draggingTrack == Stage2ImpactTrackIndex)
+                    {
+                        Undo.RecordObject(ctrl,"调整第二镜陨石砸地时间");
+                        var track = ctrl.Stage2Rain;
+                        track.impactStartTime = newStart;
+                        track.impactEndTime = newEnd;
                     }
                     else if (draggingTrack == Stage2RainTrackIndex)
                     {
@@ -1756,6 +1774,11 @@ internal sealed class BurstTimelineGUI
         if (selectedTrack == YHSmokeTrackIndex)
         {
             DrawYHSmokeDetail(ctrl, repaint);
+            return;
+        }
+        if (selectedTrack == Stage2ImpactTrackIndex)
+        {
+            DrawStage2Impact(ctrl,repaint);
             return;
         }
         if (selectedTrack == Stage2RainTrackIndex)
@@ -2606,9 +2629,9 @@ internal sealed class BurstTimelineGUI
     }
 
     private bool showRainNear = true, showRainMid, showRainFar, showRainFragments = true;
-    private bool showRainMotion, showRainSmoke, showRainImpact;
+    private bool showRainMotion, showRainSmoke;
     private bool showBurstDome, showBurstFlow, showBurstRing, showBurstFlash;
-    private bool showBurstCrater;
+    private bool showBurstCrater, showBurstWave;
     private bool showBurstViolet = true;
 
     private void DrawBurstViolet(ref BurstSequenceController.Stage2ImpactSettings impact)
@@ -2639,6 +2662,23 @@ internal sealed class BurstTimelineGUI
 
     private void DrawBurstStyle(ref BurstSequenceController.ImpactBurstStyle style)
     {
+        showBurstWave = EditorGUILayout.Foldout(showBurstWave,"爆炸波调色",true);
+        if (showBurstWave)
+        {
+            ref var wave = ref style.wave;
+            wave.brightness = EditorGUILayout.Slider("波体亮度倍率",wave.brightness,0f,2f);
+            wave.rimBrightness = EditorGUILayout.Slider("边缘高光倍率",wave.rimBrightness,0f,2f);
+            wave.coolStart = EditorGUILayout.Slider("转色开始（进度）",wave.coolStart,0f,0.99f);
+            wave.coolEnd = EditorGUILayout.Slider("转色结束（进度）",wave.coolEnd,wave.coolStart + 0.01f,1f);
+            wave.waveStart = EditorGUILayout.ColorField(new GUIContent("初爆色（HDR）"),wave.waveStart,true,false,true);
+            wave.waveMiddle = EditorGUILayout.ColorField(new GUIContent("中段色（HDR）"),wave.waveMiddle,true,false,true);
+            wave.waveEnd = EditorGUILayout.ColorField(new GUIContent("消散色（HDR）"),wave.waveEnd,true,false,true);
+            wave.waveCore = EditorGUILayout.ColorField(new GUIContent("贴地核心色（HDR）"),wave.waveCore,true,false,true);
+            wave.waveSpot = EditorGUILayout.ColorField(new GUIContent("火焰斑块色（HDR）"),wave.waveSpot,true,false,true);
+            wave.waveRimStart = EditorGUILayout.ColorField(new GUIContent("初爆边缘色（HDR）"),wave.waveRimStart,true,false,true);
+            wave.waveRimEnd = EditorGUILayout.ColorField(new GUIContent("消散边缘色（HDR）"),wave.waveRimEnd,true,false,true);
+            if (GUILayout.Button("仅重置爆炸波调色")) wave = BurstSequenceController.ImpactWaveStyle.Default;
+        }
         showBurstDome = EditorGUILayout.Foldout(showBurstDome,"双层穹顶",true);
         if (showBurstDome)
         {
@@ -2704,16 +2744,12 @@ internal sealed class BurstTimelineGUI
         }
     }
 
-    private void DrawRainImpact(ref BurstSequenceController.Stage2ImpactSettings impact,ref Transform ground,ref Texture2D burstNoise,ref Texture2D shapes,ref Texture2D violetMap,ref Texture2D domeFire,ref Texture2D flare,BurstSequenceController.Stage2RainSettings rain)
+    private void DrawRainImpact(ref BurstSequenceController.Stage2ImpactSettings impact,ref Transform ground,ref Texture2D burstNoise,ref Texture2D shapes,ref Texture2D domeFire,BurstSequenceController.Stage2RainSettings rain)
     {
         impact.nearCount = Mathf.Clamp(impact.nearCount,0,rain.near.count);
         impact.midCount = Mathf.Clamp(impact.midCount,0,rain.mid.count);
-        int count = impact.enabled ? impact.nearCount + impact.midCount : 0;
-        showRainImpact = EditorGUILayout.Foldout(showRainImpact,$"从现有陨石雨中选取砸地 · {count} 颗",true);
-        if (!showRainImpact) return;
         using (new EditorGUI.IndentLevelScope())
         {
-            impact.enabled = EditorGUILayout.Toggle("启用砸地",impact.enabled);
             ground = (Transform)EditorGUILayout.ObjectField("落地平面（默认 Plane）",ground,typeof(Transform),true);
             impact.nearCount = EditorGUILayout.IntSlider("近景砸地数量",impact.nearCount,0,rain.near.count);
             impact.midCount = EditorGUILayout.IntSlider("中景砸地数量",impact.midCount,0,rain.mid.count);
@@ -2731,10 +2767,8 @@ internal sealed class BurstTimelineGUI
             if (impact.burstEnabled)
             {
                 burstNoise = (Texture2D)EditorGUILayout.ObjectField("爆炸噪声图（R扭曲 G拉丝 B溶解）",burstNoise,typeof(Texture2D),false);
-                shapes = (Texture2D)EditorGUILayout.ObjectField("爆炸形状（R冲击环 B火舌）",shapes,typeof(Texture2D),false);
-                violetMap = (Texture2D)EditorGUILayout.ObjectField("电离紫光贴图（G 通道）",violetMap,typeof(Texture2D),false);
+                shapes = (Texture2D)EditorGUILayout.ObjectField(new GUIContent("爆炸形状（RGBA）","R 冲击环，G 电离紫光，B 火舌，A 横向爆闪"),shapes,typeof(Texture2D),false);
                 domeFire = (Texture2D)EditorGUILayout.ObjectField("穹顶火焰斑块",domeFire,typeof(Texture2D),false);
-                flare = (Texture2D)EditorGUILayout.ObjectField("横向爆闪贴图",flare,typeof(Texture2D),false);
                 impact.burstRadius = EditorGUILayout.Slider("爆炸半径（米）",impact.burstRadius,1f,60f);
                 impact.closeFaceBurstCount = EditorGUILayout.IntSlider("贴脸爆炸数量",impact.closeFaceBurstCount,0,4);
                 using (new EditorGUI.DisabledScope(impact.closeFaceBurstCount == 0 || impact.nearCount == 0))
@@ -2785,14 +2819,62 @@ internal sealed class BurstTimelineGUI
         }
     }
 
+    private void DrawStage2Impact(BurstSequenceController ctrl,System.Action repaint)
+    {
+        var track = ctrl.Stage2Rain;
+        var impact = track.impact;
+        Transform ground = track.impactGround;
+        Texture2D burstNoise = track.impactBurstNoise, shapes = track.impactBurstShapes, domeFire = track.impactBurstDomeFire;
+        ctrl.GetStage2ImpactRange(out float start,out float end);
+        using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+        {
+            EditorGUI.BeginChangeCheck();
+            impact.enabled = EditorGUILayout.ToggleLeft($"第二镜陨石砸地 · {track.ImpactCount} 颗",impact.enabled,EditorStyles.boldLabel);
+            bool preview = EditorGUILayout.ToggleLeft("编辑模式预览砸地",track.impactPreview);
+            bool simulate = EditorGUILayout.ToggleLeft("预览砸地烟尾和溅火",track.impactSimulate);
+            start = Mathf.Clamp(EditorGUILayout.DelayedFloatField("开始时间（秒）",start),0f,ctrl.totalDuration - 0.03f);
+            end = Mathf.Clamp(EditorGUILayout.DelayedFloatField("结束时间（秒）",end),start + 0.03f,ctrl.totalDuration);
+            if (GUILayout.Button("对齐陨石雨时间（仅本次）"))
+            {
+                ctrl.GetStage2RainRange(out start,out end);
+                GUI.changed = true;
+            }
+            EditorGUILayout.LabelField("数量从近、中景总数中分配。片段结束时隐藏爆炸和裂坑。",EditorStyles.miniLabel);
+            DrawRainImpact(ref impact,ref ground,ref burstNoise,ref shapes,ref domeFire,track.settings);
+            if (GUILayout.Button("恢复砸地参数默认值"))
+            {
+                impact = BurstSequenceController.Stage2ImpactSettings.Default;
+                GUI.changed = true;
+            }
+            if (!EditorGUI.EndChangeCheck()) return;
+            bool sameTextures = burstNoise == track.impactBurstNoise && shapes == track.impactBurstShapes && domeFire == track.impactBurstDomeFire;
+            if (start == track.impactStartTime && end == track.impactEndTime && preview == track.impactPreview && simulate == track.impactSimulate &&
+                ground == track.impactGround && sameTextures && impact.Equals(track.impact)) return;
+            Undo.RecordObject(ctrl,"调整第二镜陨石砸地");
+            track.impactStartTime = start;
+            track.impactEndTime = end;
+            track.impactPreview = preview;
+            track.impactSimulate = simulate;
+            track.impactGround = ground;
+            track.impactBurstNoise = burstNoise;
+            track.impactBurstShapes = shapes;
+            track.impactBurstDomeFire = domeFire;
+            track.EnsureImpactBurstNoise();
+            track.impact = impact;
+            ctrl.RefreshStage2Rain();
+            ctrl.previewInEditMode = true;
+            ctrl.Evaluate(ctrl.currentTime);
+            EditorUtility.SetDirty(ctrl);
+            SceneView.RepaintAll();
+            EditorApplication.QueuePlayerLoopUpdate();
+            repaint?.Invoke();
+        }
+    }
+
     private void DrawStage2Rain(BurstSequenceController ctrl,System.Action repaint)
     {
         var track = ctrl.Stage2Rain;
         var rain = track.settings;
-        var impact = track.impact;
-        Transform ground = track.impactGround;
-        Texture2D burstNoise = track.impactBurstNoise, shapes = track.impactBurstShapes, domeFire = track.impactBurstDomeFire, flare = track.impactBurstFlare;
-        Texture2D violetMap = track.impactBurstViolet;
         ctrl.GetStage2RainRange(out float rainStart,out float rainEnd);
         bool customTiming = track.customTiming, timingChanged = false;
         Transform smoke = track.rainSmokeSource, template = track.templateOverride;
@@ -2800,7 +2882,7 @@ internal sealed class BurstTimelineGUI
         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
         {
             EditorGUI.BeginChangeCheck();
-            bool enabled = EditorGUILayout.ToggleLeft($"第二镜分层陨石雨  ·  共 {track.Total} 颗",track.enabled,EditorStyles.boldLabel);
+            bool enabled = EditorGUILayout.ToggleLeft($"第二镜陨石雨 · 背景 {track.Total - track.ImpactCount} 颗（含砸地共 {track.Total} 颗）",track.enabled,EditorStyles.boldLabel);
             if (enabled)
             {
                 using (new EditorGUILayout.HorizontalScope())
@@ -2814,10 +2896,9 @@ internal sealed class BurstTimelineGUI
                         SceneView.RepaintAll();
                         repaint?.Invoke();
                     }
-                    if (GUILayout.Button("恢复第二镜默认值"))
+                    if (GUILayout.Button("恢复陨石雨默认值"))
                     {
                         rain = BurstSequenceController.Stage2RainSettings.Default;
-                        impact = BurstSequenceController.Stage2ImpactSettings.Default;
                         GUI.changed = true;
                     }
                 }
@@ -2900,11 +2981,9 @@ internal sealed class BurstTimelineGUI
                         rain.fragmentTrail = EditorGUILayout.Slider("拖尾寿命占比",rain.fragmentTrail,0f,1f);
                     }
                 }
-                DrawRainImpact(ref impact,ref ground,ref burstNoise,ref shapes,ref violetMap,ref domeFire,ref flare,rain);
             }
             if (!EditorGUI.EndChangeCheck()) return;
-            bool sameTextures = burstNoise == track.impactBurstNoise && shapes == track.impactBurstShapes && violetMap == track.impactBurstViolet && domeFire == track.impactBurstDomeFire && flare == track.impactBurstFlare;
-            if (!timingChanged && ground == track.impactGround && sameTextures && impact.Equals(track.impact) && enabled == track.enabled && template == track.templateOverride && smoke == track.rainSmokeSource &&
+            if (!timingChanged && enabled == track.enabled && template == track.templateOverride && smoke == track.rainSmokeSource &&
                 preview == track.previewInEditMode && simulate == track.simulateParticlesInEditMode && rain.Equals(track.settings)) return;
             Undo.RecordObject(ctrl,"调整第二镜陨石雨");
             if (timingChanged)
@@ -2919,14 +2998,6 @@ internal sealed class BurstTimelineGUI
             track.simulateParticlesInEditMode = simulate;
             track.rainSmokeSource = smoke;
             track.settings = rain;
-            track.impactGround = ground;
-            track.impactBurstNoise = burstNoise;
-            track.impactBurstShapes = shapes;
-            track.impactBurstViolet = violetMap;
-            track.impactBurstDomeFire = domeFire;
-            track.impactBurstFlare = flare;
-            track.EnsureImpactBurstNoise();
-            track.impact = impact;
             ctrl.RefreshStage2Rain();
             ctrl.previewInEditMode = true;
             ctrl.Evaluate(ctrl.currentTime);
@@ -3945,6 +4016,10 @@ internal sealed class BurstTimelineGUI
             var post = trackIndex == GiantMeteorDescentPostTrackIndex ? ctrl.giantMeteorDescentPost : ctrl.meteorDescentPost;
             dragOrigStart = post.startTime;
             dragOrigEnd = post.endTime;
+        }
+        else if (trackIndex == Stage2ImpactTrackIndex)
+        {
+            ctrl.GetStage2ImpactRange(out dragOrigStart,out dragOrigEnd);
         }
         else if (trackIndex == Stage2RainTrackIndex)
         {
