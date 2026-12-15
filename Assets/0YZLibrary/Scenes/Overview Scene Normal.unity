@@ -218,32 +218,32 @@ PrefabInstance:
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.x
-      value: 11924.589
+      value: 19198.676
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.y
-      value: 11924.589
+      value: 19198.676
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.z
-      value: 11924.589
+      value: 19198.676
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.x
-      value: 290.34314
+      value: 171.81868
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.y
-      value: 127.04882
+      value: 313.21765
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.z
-      value: -174.8795
+      value: 18.709446
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
@@ -772,7 +772,7 @@ Transform:
   m_GameObject: {fileID: 322285744}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 159.39105, y: 0, z: 39.27584}
+  m_LocalPosition: {x: 171.85109, y: 0, z: 18.718908}
   m_LocalScale: {x: 500, y: 100, z: 500}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -952,7 +952,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 148815fed4fc0454fa63f55b3cadff65, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  particleCount: 611
+  particleCount: 1015
   randomSeed: 2093
   boundsSize: 36
 --- !u!33 &448648849
@@ -996,7 +996,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!4 &523333026
 Transform:
   m_ObjectHideFlags: 0
@@ -1157,7 +1157,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 148815fed4fc0454fa63f55b3cadff65, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  particleCount: 10
+  particleCount: 80
   randomSeed: 7777
   boundsSize: 36
 --- !u!33 &738231405
@@ -1705,7 +1705,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   totalDuration: 5.0699997
-  currentTime: 4.13
+  currentTime: 1.8962058
   playbackSpeed: 1
   playOnEnable: 1
   loop: 1
@@ -1859,7 +1859,7 @@ MonoBehaviour:
   - label: "4. \u80FD\u91CF\u66B4\u4E71\u6742\u7EBF\u7535\u5F27 (EnergyCrackles)"
     kind: 7
     targetRenderer: {fileID: 738231403}
-    enabled: 1
+    enabled: 0
     startTime: 0.01
     endTime: 1.01
     valueCurve:
@@ -2616,16 +2616,16 @@ MonoBehaviour:
     startTime: 1.65
     endTime: 4.8199997
     previewInEditMode: 1
-    overallStrength: 2
-    swayFrequency: 6.97
-    bumpFrequency: 7.2
-    potholeIntensity: 0.72
-    rollDegrees: 1.45
-    pitchDegrees: 1.25
-    yawDegrees: 0.8
-    verticalBounce: 0.085
-    lateralLurch: 0.065
-    noiseSeed: 37.5
+    overallStrength: 1.338
+    swayFrequency: 5.93
+    bumpFrequency: 5.43
+    potholeIntensity: 1.459
+    rollDegrees: 4.13
+    pitchDegrees: 2.84
+    yawDegrees: 0.38
+    verticalBounce: 0.828
+    lateralLurch: 0.354
+    noiseSeed: 53.2
     envelopeCurve:
       serializedVersion: 2
       m_Curve:
@@ -2639,14 +2639,14 @@ MonoBehaviour:
         inWeight: 0
         outWeight: 0
       - serializedVersion: 3
-        time: 0.1588889
-        value: 0.6083019
-        inSlope: 1.5235857
-        outSlope: 1.5235857
+        time: 0.1727778
+        value: 0.58566034
+        inSlope: 1.9841119
+        outSlope: 1.9841119
         tangentMode: 0
         weightedMode: 0
         inWeight: 0
-        outWeight: 0.3692308
+        outWeight: 0.31232882
       - serializedVersion: 3
         time: 0.37555555
         value: 0.9207547
@@ -2990,6 +2990,7 @@ MonoBehaviour:
     startViewport: {x: 0.49, y: 0.92}
     endViewportDelta: {x: 0.00999999, y: -0.57}
     overallScale: 3.8
+    templateScale: 2.8954043
     drivePlungeTrajectory: 1
     followMainCameraAxis: 1
     spawnDistance: 150
@@ -3123,6 +3124,10 @@ MonoBehaviour:
       nearXZJitter: {x: 0.0335, y: 0.36900002}
       hasNearXZJitter: 1
       simpleMidRain: 0
+      midSmoke: 0
+      midSmokeWidth: 0
+      farTintBrightness: 0
+      rainWidthScale: 0
       closeCount: 9
       closeRatio: 0.474
       fragments: 1
@@ -3178,57 +3183,131 @@ MonoBehaviour:
     alignMeteorForward: 1
     rockSpinSpeed: {x: 24, y: 42, z: -18}
   stage2Rain:
+    impactGround: {fileID: 0}
+    impactBurstNoise: {fileID: 2800000, guid: df8312320f4defc43847d17cda7f650f, type: 3}
+    impactBurstShapes: {fileID: 2800000, guid: ec53ed7172d4b544c9bbd552a9666892, type: 3}
+    impactBurstDomeFire: {fileID: 2800000, guid: 0dfeb9cfc7f12a44faea12841caad937,
+      type: 3}
+    impactBurstFlare: {fileID: 2800000, guid: e91c2362ba3534f4c967942e8f709cfb, type: 3}
+    impactBurstViolet: {fileID: 2800000, guid: ecf5fc8cdfd6625499940406ce000825, type: 3}
+    impact:
+      enabled: 1
+      nearCount: 14
+      midCount: 15
+      startOffset: 0
+      spawnDuration: 1.3
+      midImpactLead: 0.5
+      fallDurationRange: {x: 0.3, y: 0.5}
+      nearDistanceRatio: 0.65
+      trailFadeHold: 0.3
+      midDistanceRange: {x: 52, y: 220}
+      midFarScale: 2.2
+      burstEnabled: 1
+      burstFireEnabled: 1
+      burstViolet: 0.445
+      burstFireScale: 0.872
+      burstFireCount: 9
+      burstStyle:
+        domeHeight: 0.984
+        domeOpacity: 0.781
+        shellRadius: 1.304
+        shellBrightness: 1.01
+        warp: 3
+        streak: 3
+        scroll: 3.05
+        dissolve: 0.565
+        ringRadius: 2.558
+        ringWidth: 0.9
+        ringBrightness: 1.228
+        ringWarp: 2
+        craterRadius: 1.734
+        craterDuration: 2.416
+        craterDarkness: 0.518
+        craterGlow: 1.016
+        flashTime: 0.275
+        flashStrength: 1.585
+        flare: 2.894
+        spark: 4
+        violetShape: {x: 0.879, y: 0.51, z: 1.247, w: 1.631}
+        violetTiming: {x: 0.35, y: 0.479, z: 0.7755}
+      burstRadius: 7.61
+      burstDuration: 0.46
+      burstBrightness: 0.613
+      burstDebris: 2.043
+      penultimateFace:
+        forwardOffset: 5.9
+        sideOffset: 7.23
+        radiusScale: 0.987
+        glow: 0.77
+        triggerRatio: 0.55
+        fadeStart: 0.28
+      lastFace:
+        forwardOffset: 1.84
+        sideOffset: 0
+        radiusScale: 1.817
+        glow: 1
+        triggerRatio: 0.55
+        fadeStart: 0.28
+      closeFaceBurstCount: 2
+      closeFaceDistance: 7.5
+      closeFaceRadiusScale: 1.85
+    impactDefaultsV2Applied: 1
+    burstRadiusMigrated: 1
     enabled: 1
     previewInEditMode: 1
     simulateParticlesInEditMode: 1
-    customTiming: 0
-    startTime: 0
-    endTime: 0
+    customTiming: 1
+    startTime: 3.05
+    endTime: 5.0699997
     templateOverride: {fileID: 0}
     rainSmokeSource: {fileID: 1214685754}
     settings:
       near:
-        count: 16
+        count: 24
         depth: {x: 150, y: 220}
         top: 1
         bottom: 0.408
-        scale: 0.349
+        scale: 0.36
         radius: 4.42
         stretch: 1.23
       mid:
-        count: 43
+        count: 40
         depth: {x: 250, y: 400}
         top: 1.053
-        bottom: 0.556
-        scale: 0.711
-        radius: 1.67
-        stretch: 5.85
+        bottom: 0.638
+        scale: 0.409
+        radius: 6.64
+        stretch: 2.94
       far:
-        count: 82
+        count: 85
         depth: {x: 450, y: 700}
         top: 1.1
-        bottom: 0.576
-        scale: 0.33
-        radius: 2.28
-        stretch: 8
+        bottom: 0.654
+        scale: 0.5
+        radius: 3.34
+        stretch: 5.15
       seed: 42
-      halfWidth: 0.5
-      maxTilt: 25.1
-      foregroundScale: 0.131
+      halfWidth: 0.633
+      maxTilt: 24.5
+      foregroundScale: 0.629
       heightJitter: 2
       lead: {x: 0.38, y: 1.15}
       initialSpeed: {x: 0.46, y: 0.69}
       sizeRange: {x: 0.82, y: 1.92}
-      brightness: 1.536
+      brightness: 1.025
       smokeWidth: 1.23
       smokeLifetime: 3
       scatter: 1
       fireDuration: 1.55
-      nearXZJitter: {x: 0.0335, y: 0.36900002}
+      nearXZJitter: {x: 0.2838, y: 0.36900002}
       hasNearXZJitter: 1
       simpleMidRain: 0
-      closeCount: 9
-      closeRatio: 0.474
+      midSmoke: 1
+      midSmokeWidth: 1.176
+      farTintBrightness: 0.558
+      rainWidthScale: 0.729
+      closeCount: 12
+      closeRatio: 0.773
       fragments: 1
       fragmentLife: 1.05
       fragmentSpeed: 1
@@ -3429,8 +3508,8 @@ MonoBehaviour:
     filmGrainStrength: 0.028
   giantMeteorDescentPost:
     enabled: 1
-    startTime: 3.05
-    endTime: 5.0599995
+    startTime: 3.0600002
+    endTime: 5.0699997
     previewInEditMode: 1
     followMeteorCenter: 0
     intensityCurve:
@@ -3606,7 +3685,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 148815fed4fc0454fa63f55b3cadff65, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  particleCount: 600
+  particleCount: 905
   randomSeed: 4096
   boundsSize: 36
 --- !u!33 &1299029195
@@ -4455,7 +4534,7 @@ Camera:
     height: 1
   near clip plane: 0.3
   far clip plane: 1000
-  field of view: 68.554054
+  field of view: 74.18835
   orthographic: 0
   orthographic size: 5
   m_Depth: -1
@@ -4481,8 +4560,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1797391186}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.17685328, y: 0.7139921, z: 0.6485542, w: 0.195744}
-  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.40092}
+  m_LocalRotation: {x: -0.17685291, y: 0.7139921, z: 0.64855415, w: 0.19574432}
+  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.4}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4531,7 +4610,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!199 &1888880257
 ParticleSystemRenderer:
   serializedVersion: 6
@@ -9427,10 +9506,10 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1888880256}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.088032536, y: 0.44841897, z: 0.887917, w: 0.052670084}
-  m_LocalPosition: {x: 152.99672, y: 159.16586, z: 114.22619}
+  m_LocalRotation: {x: -0.22158897, y: 0.48017988, z: 0.83596915, w: 0.14656463}
+  m_LocalPosition: {x: 143.3006, y: 136.94308, z: 74.03073}
   m_LocalScale: {x: 2.8954043, y: 2.8954043, z: 2.8954043}
-  m_ConstrainProportionsScale: 0
+  m_ConstrainProportionsScale: 1
   m_Children:
   - {fileID: 1888880302}
   - {fileID: 1888880312}

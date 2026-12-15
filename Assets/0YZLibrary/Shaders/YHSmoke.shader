@@ -15,6 +15,7 @@ Shader "Practice/SmokeSilhouette"
         [HDR]_Emission_Color("火光颜色",Color) = (135.58704,0,0,0)
         [Space(15)]
         [HideInInspector]_RainTint("陨石雨空气透视",Vector) = (1,1,1,1)
+        [HideInInspector]_MidTrail("中景连续火尾",Float) = 0
         [HideInInspector]_FireAgeScale("火光年龄系数",Float) = 3
         [Header(Tail Softening Over Age)]
         _TailSoftenStart("烟尾柔散起始寿命",Range(0,0.9)) = 0.25
@@ -57,7 +58,7 @@ Shader "Practice/SmokeSilhouette"
             half4 _SmokeColor;
             float4 _Emission_Color;
             float4 _RainTint;
-            float _Roughness, _Metallic, _FireAgeScale;
+            float _Roughness, _Metallic, _FireAgeScale, _MidTrail;
             float _DetailFadeStart, _DetailFadeEnd;
             float _TailSoftenStart, _TailMipBlur, _TailNormalFlatten, _TailAlphaSoften;
             CBUFFER_END
@@ -307,7 +308,8 @@ Shader "Practice/SmokeSilhouette"
                 float3 Fenv = F0 + (max(i.pbrPrecomp.y,F0) - F0) * viewGrazing;
                 float3 indirect = i.ambientSH * diffuseColor * (1.0 - Fenv) * 2;
                 #endif
-                float3 emission = i.fireRGB * mask.b;
+                half fireMask = lerp(mask.b,mask.a,0.65h * (half)_MidTrail); // 中景用烟雾轮廓补齐序列帧的暗斑，保留原来的年龄衰减。
+                float3 emission = i.fireRGB * fireMask;
                 return half4(direct + indirect + emission,alpha);
             }
             ENDHLSL

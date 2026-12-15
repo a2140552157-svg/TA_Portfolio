@@ -29,19 +29,19 @@ Material:
     - _AspectJitter: 0.35
     - _CenterScatter: 0.25
     - _DepthSpread: 3
-    - _DissolveStart: 0.76
-    - _EdgeSoftness: 0.1
+    - _DissolveStart: 0.763
+    - _EdgeSoftness: 0.35
     - _FadeInEnd: 0.05
     - _GradientAngle: 90
     - _InitialFill: 0.62
     - _Loop: 1
     - _LoopSpeed: 0.55
-    - _Opacity: 0.94
-    - _PowderDrift: 1.75
-    - _PowderGrid: 5
-    - _PowderRound: 0.45
+    - _Opacity: 0.795
+    - _PowderDrift: 1.06
+    - _PowderGrid: 6.9
+    - _PowderRound: 0.225
     - _Progress: 0.35
-    - _SquareSize: 0.052
+    - _SquareSize: 0.062
     - _StartDropY: -0.42
     - _StreamLength: 5.2
     - _StreamSpread: 1.25

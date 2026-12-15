@@ -10,12 +10,14 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
         [HideInInspector] _BurstData("Time Seed Brightness Debris", Vector) = (0,0,1,1)
         [HideInInspector] _BurstDome("双层穹顶", Vector) = (0.82,0.90,1.28,1)
         [HideInInspector] _BurstFlow("噪声与拉丝", Vector) = (1,1,1,0.23)
+        [HideInInspector] _BurstCrater("地面裂坑", Vector) = (1.55,2.8,0.58,1.35)
+        [HideInInspector] _MidImpact("中景砸地", Float) = 0
         [HideInInspector] _BurstRing("地面冲击环", Vector) = (2.2,0.32,1,1)
         [HideInInspector] _BurstFlash("爆闪与火花", Vector) = (0.1,1,1,1)
         [HideInInspector] _BurstViolet("径向电离紫光强度", Float) = 1
         [HideInInspector] _VioletShape("紫光范围", Vector) = (1.1,0.7,1.12,1.25)
         [HideInInspector] _VioletTiming("紫光时序", Vector) = (0.45,0.42,0.76,0)
-        [HideInInspector] _CloseFace("贴脸爆炸", Float) = 0
+        [HideInInspector] _CloseFace("贴脸爆炸", Vector) = (0,1,0.55,0.28)
         [HideInInspector] _BurstSeconds("Elapsed seconds", Float) = 0
     }
     SubShader
@@ -43,9 +45,11 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
             SAMPLER(sampler_NoiseTex);
             CBUFFER_START(UnityPerMaterial)
                 float4 _BurstData;
+                float4 _BurstCrater; // 半径倍率、留存秒数、坑底暗度、熔岩亮度
                 float4 _BurstDome, _BurstFlow, _BurstRing, _BurstFlash;
                 float4 _VioletShape, _VioletTiming;
-                float _BurstSeconds, _BurstViolet, _CloseFace;
+                float4 _CloseFace; // 启用、辉光倍率、吞没起点、退光进度
+                float _BurstSeconds, _BurstViolet, _MidImpact;
             CBUFFER_END
             struct Varyings
             {
@@ -70,12 +74,32 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 Varyings o;
                 float t = _BurstData.x, seed = _BurstData.y, id = v.z;
                 float3 p = 0;
+                o.uv = v;
+                o.tint = 0;
+                o.domeUV = 0;
+                o.pos = float4(0,0,0,1);
+                if (id < -0.5)
+                {
+                    float ct = saturate(_BurstSeconds / max(_BurstCrater.y,0.05));
+                    if (_BurstCrater.x <= 0.001 || _BurstCrater.y <= 0.001 || _BurstSeconds < 0 || ct >= 1) return o;
+                    float expand = 1 - pow(1 - saturate(_BurstSeconds / 0.08),3);
+                    float extent = lerp(0.25,1.0,expand);
+                    float2 sc = float2(sin(seed * TWO_PI),cos(seed * TWO_PI));
+                    p = float3(v.x,0,v.y) * (_BurstCrater.x * extent);
+                    float3 worldPos = TransformObjectToWorld(p);
+                    worldPos.y += -0.018 + frac(seed * 17.3) * 0.012; // 节点离地 0.035 米，高度偏移不乘爆炸半径
+                    o.pos = TransformWorldToHClip(worldPos);
+                    o.uv.xy = (v.xy * sc.y + float2(-v.y,v.x) * sc.x) * extent; // 展开时固定裂纹，只有边界向外推进
+                    float3 eye = GetWorldSpaceViewDir(worldPos);
+                    o.domeUV = eye.xz * sc.y + float2(-eye.z,eye.x) * sc.x;
+                    o.tint = half4(ct,extent,eye.y,1 - smoothstep(lerp(0.72,0.78,_MidImpact),1.0,ct));
+                    return o;
+                }
+                if (t >= 1.0) return o;
+                o.tint = 1;
                 float3 view = SafeNormalize(GetWorldSpaceViewDir(TransformObjectToWorld(float3(0,0,0))));
                 float3 right = SafeNormalize(float3(view.z,0,-view.x));
                 float3 up = cross(view,right);
-                o.uv = v;
-                o.tint = 1;
-                o.domeUV = 0;
                 if (id < 0.5)
                 {
                     float wave = 1 - saturate(t / 0.64);
@@ -105,21 +129,29 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     o.domeUV = float2(v.x * (air ? 6.0 : 4.0) + seed,v.y * (air ? 1.65 : 1.25) - t * _BurstFlow.z * (air ? 3.6 : 2.4));
                     o.tint.a = air ? 1 - smoothstep(0.28,0.73,t) : 1 - smoothstep(0.48,0.82,t);
                 }
-                else if (id < 2.5)
-                {
-                    float spread = 1 + 0.6 * _CloseFace;
-                    p = (right * v.x * 2.65 + up * v.y * 1.14) * spread + float3(0,0.15,0);
-                    o.tint.a = 1 - smoothstep(0.18 * _BurstFlash.x,_BurstFlash.x,_BurstSeconds);
-                }
                 else if (id < 2.7)
                 {
-                    // 与穹顶使用相同的椭球距离，穿过近裁剪面时用屏幕空间辉光衔接。
-                    float3 eye = TransformWorldToObject(GetCameraPositionWS());
-                    eye.y /= max(_BurstDome.x,0.001);
-                    float reach = DomeRadius(t) - length(eye);
-                    o.tint.a = _CloseFace * smoothstep(-0.20,0.08,reach) * smoothstep(0,0.09,t) * (1 - smoothstep(0.24,0.61,t));
-                    o.pos = o.tint.a > 0.002 ? float4(v.xy,UNITY_NEAR_CLIP_VALUE,1) : float4(0,0,0,1);
-                    return o;
+                    float engulf = 0;
+                    if (_CloseFace.x > 0.5)
+                    {
+                        float3 eye = TransformWorldToObject(GetCameraPositionWS());
+                        eye.y /= max(_BurstDome.x,0.001);
+                        float ratio = DomeRadius(t) / max(length(eye),0.05);
+                        engulf = smoothstep(_CloseFace.z,_CloseFace.z + 0.60,ratio) * smoothstep(0,0.10,t) * (1 - smoothstep(_CloseFace.w,_CloseFace.w + 0.33,t));
+                    }
+                    if (id < 2.5)
+                    {
+                        float spread = lerp(1,0.18,_CloseFace.x) + 1.42 * engulf;
+                        p = (right * v.x * 2.65 + up * v.y * 1.14) * spread + float3(0,0.15,0);
+                        float flash = 1 - smoothstep(0.18 * _BurstFlash.x,_BurstFlash.x,_BurstSeconds);
+                        o.tint.a = lerp(flash,engulf * _CloseFace.y * (0.22 + 0.78 * flash),_CloseFace.x);
+                    }
+                    else
+                    {
+                        o.tint.a = engulf * _CloseFace.y;
+                        o.pos = o.tint.a > 0.002 ? float4(v.xy,UNITY_NEAR_CLIP_VALUE,1) : float4(0,0,0,1);
+                        return o;
+                    }
                 }
                 else if (id < 2.95)
                 {
@@ -139,7 +171,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                         float age = saturate((t - delay) / (0.24 + h.z * 0.39));
                         bool steep = frac(id * 0.25) < 0.125;
                         float3 ray = normalize(dir + float3(0,0.18 + h.y * 1.65 + (steep ? 0.55 : 0),0));
-                        bool closeRay = _CloseFace > 0.5 && id < 7;
+                        bool closeRay = _CloseFace.x > 0.5 && id < 7;
                         if (closeRay) ray = SafeNormalize(view * 0.72 + right * ((frac(id * 0.5) - 0.25) * (1.2 + h.z)) + up * (0.28 + h.y * 0.65));
                         float3 side = SafeNormalize(cross(ray,view));
                         float width = closeRay ? 0.32 : (frac(id * 0.35) < 0.35 ? 0.26 : 0.09);
@@ -177,6 +209,45 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 float2 uv = i.uv.xy;
                 float id = i.uv.z;
                 half3 col = i.tint.rgb;
+                //--------------------地面裂坑--------------------
+                [branch] if (id < -0.5)
+                {
+                    float ct = i.tint.r, extent = i.tint.g, seed = _BurstData.y;
+                    float r = length(uv), ang = atan2(uv.y,uv.x + 1e-6);
+                    float2 noiseUV = uv * 0.82 + seed;
+                    float warp = SAMPLE_TEXTURE2D(_NoiseTex,sampler_NoiseTex,noiseUV).r - 0.5;
+                    float grit = SAMPLE_TEXTURE2D(_NoiseTex,sampler_NoiseTex,noiseUV * 4.7).r - 0.5;
+                    float rJitter = r + (warp * 0.15 + grit * 0.05) * r;
+                    float outerMask = (1 - smoothstep(0.55,0.98,rJitter)) * (1 - smoothstep(0.82,1.0,r / extent));
+                    float3 viewDir = SafeNormalize(float3(i.domeUV.x,i.tint.b,i.domeUV.y));
+                    float graze = _MidImpact * (1 - smoothstep(0.05,0.28,abs(viewDir.y)));
+                    float cool = saturate(lerp(ct * 1.15 + r * 0.45,ct * 0.92 + r * 0.34,_MidImpact));
+                    float rays = 6 + floor(frac(seed * 23.71) * 4);
+                    float phase = ang * (rays / TWO_PI) + warp * 0.63 + grit * 0.18;
+                    float radial = abs(frac(phase + 0.5) - 0.5) * (TWO_PI / rays) * max(r,0.045);
+                    float web = abs(frac(r * 5.8 + 0.48 * abs(frac(phase) - 0.5) + warp * 0.72 + grit * 0.23) - 0.5) / 5.8;
+                    float aa = clamp(0.5 * max(fwidth(uv.x),fwidth(uv.y)),0.001,0.035);
+                    float width = lerp(0.032,0.004,saturate(r)) * (1 + warp * 0.7) * (1 - cool * 0.72);
+                    float widthEff = width + graze * lerp(0.016,0.005,saturate(r)) * (1 - cool * 0.45);
+                    float aaEff = max(aa,0.001 + graze * 0.012);
+                    float energy = saturate(widthEff / aaEff);
+                    float mainCrack = (1 - smoothstep(widthEff - aaEff,widthEff + aaEff,radial)) * lerp(energy,max(energy,0.58),graze);
+                    float branches = (1 - smoothstep(widthEff * 0.36 - aaEff,widthEff * 0.36 + aaEff,web)) * saturate(widthEff * 0.36 / aaEff);
+                    float crackMask = max(mainCrack,branches * smoothstep(-0.25,0.22,grit + warp) * 0.78);
+                    // 视线已随裂纹旋转到同一坐标系，仅下层熔岩随视角错位。
+                    float2 parallax = viewDir.xz / max(abs(viewDir.y),0.35);
+                    float2 lavaUV = uv - parallax * lerp(0.035,0.009,saturate(r));
+                    half lava = SAMPLE_TEXTURE2D(_DomeFireTex,sampler_DomeFireTex,lavaUV * 1.65 + seed).r;
+                    half pit = 1 - smoothstep(0.03,0.66,rJitter);
+                    half charred = 1 - smoothstep(0.005,0.055,min(radial,web * 1.8));
+                    half darkAlpha = saturate(0.24 + pit * 0.55 + charred * 0.48 + grit * 0.18) * _BurstCrater.z * outerMask * w;
+                    half3 darkColor = half3(0.06,0.035,0.025) * (1.22 - 0.48 * pit + grit * 0.36);
+                    half3 lavaCol = lerp(half3(9.5,6.8,1.4),half3(6.2,2.1,0.12),smoothstep(0.04,0.46,cool));
+                    lavaCol = lerp(lavaCol,half3(2.2,0.35,0.03),smoothstep(0.40,0.90,cool));
+                    crackMask = crackMask * (0.46 + 0.84 * lava) + pit * graze * 0.28 * (1 - cool * 0.7);
+                    crackMask *= outerMask * (1 - smoothstep(lerp(0.78,0.86,_MidImpact),1.0,cool));
+                    return half4(darkColor * darkAlpha + lavaCol * crackMask * _BurstCrater.w * _BurstData.z * w,darkAlpha);
+                }
                 if (id < 0.5)
                 {
                     float r = length(uv);

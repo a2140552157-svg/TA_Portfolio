@@ -2495,6 +2495,7 @@ internal sealed class BurstTimelineGUI
             EditorGUILayout.Space(2);
             EditorGUILayout.LabelField("画面位置与大小控制", EditorStyles.miniBoldLabel);
             float newOverallScale = EditorGUILayout.Slider("整体大小倍率", yh.overallScale, 0.05f, 12f);
+            float templateScale = EditorGUILayout.Slider(new GUIContent("陨石模板基础缩放","场景根节点 YHSmoke 和从它生成的陨石共用，不叠加预览缩放。"),yh.templateScale,0.05f,4f);
 
             bool newEditPreview;
             bool newHideOutside;
@@ -2564,6 +2565,11 @@ internal sealed class BurstTimelineGUI
                 yh.startTime = Mathf.Round(s * 100f) * 0.01f;
                 yh.endTime = Mathf.Round(end * 100f) * 0.01f;
                 yh.overallScale = newOverallScale;
+                if (yh.templateScale != templateScale)
+                {
+                    yh.templateScale = templateScale;
+                    ctrl.RebuildMeteorSwarmPool();
+                }
                 yh.previewInEditMode = newEditPreview;
                 yh.hideOutsideWindow = newHideOutside;
                 yh.simulateParticlesInEditMode = newSimParticles;
@@ -2602,6 +2608,7 @@ internal sealed class BurstTimelineGUI
     private bool showRainNear = true, showRainMid, showRainFar, showRainFragments = true;
     private bool showRainMotion, showRainSmoke, showRainImpact;
     private bool showBurstDome, showBurstFlow, showBurstRing, showBurstFlash;
+    private bool showBurstCrater;
     private bool showBurstViolet = true;
 
     private void DrawBurstViolet(ref BurstSequenceController.Stage2ImpactSettings impact)
@@ -2656,6 +2663,14 @@ internal sealed class BurstTimelineGUI
             style.ringBrightness = EditorGUILayout.Slider("地浪亮度",style.ringBrightness,0f,4f);
             style.ringWarp = EditorGUILayout.Slider("环形扰动",style.ringWarp,0f,2f);
         }
+        showBurstCrater = EditorGUILayout.Foldout(showBurstCrater,"地面裂坑",true);
+        if (showBurstCrater)
+        {
+            style.craterRadius = EditorGUILayout.Slider("裂坑半径倍率（0 关闭）",style.craterRadius,0f,4f);
+            style.craterDuration = EditorGUILayout.Slider("裂坑留存时长（秒）",style.craterDuration,0.2f,5f);
+            style.craterDarkness = EditorGUILayout.Slider("坑底暗度",style.craterDarkness,0f,1f);
+            style.craterGlow = EditorGUILayout.Slider("裂缝熔岩亮度",style.craterGlow,0f,4f);
+        }
         showBurstFlash = EditorGUILayout.Foldout(showBurstFlash,"爆闪与火花",true);
         if (showBurstFlash)
         {
@@ -2665,6 +2680,28 @@ internal sealed class BurstTimelineGUI
             style.spark = EditorGUILayout.Slider("火花亮度",style.spark,0f,4f);
         }
         if (GUILayout.Button("仅重置爆炸细节")) style = BurstSequenceController.ImpactBurstStyle.Default;
+    }
+
+    private static void DrawCloseFace(string label,ref BurstSequenceController.CloseFaceSettings face)
+    {
+        using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField(label,EditorStyles.boldLabel);
+                if (GUILayout.Button("重置本颗",GUILayout.Width(76f)))
+                {
+                    face = BurstSequenceController.CloseFaceSettings.Default;
+                    GUI.changed = true;
+                }
+            }
+            face.forwardOffset = EditorGUILayout.Slider("前后偏移（米，正值更远）",face.forwardOffset,-15f,25f);
+            face.sideOffset = EditorGUILayout.Slider("左右偏移（米，正值向右）",face.sideOffset,-20f,20f);
+            face.radiusScale = EditorGUILayout.Slider("额外半径倍率",face.radiusScale,0.25f,3f);
+            face.glow = EditorGUILayout.Slider("贴脸辉光强度",face.glow,0f,3f);
+            face.triggerRatio = EditorGUILayout.Slider(new GUIContent("吞没起点","球半径与镜头距离的比值，越大越晚开始。"),face.triggerRatio,0.1f,1.1f);
+            face.fadeStart = EditorGUILayout.Slider("开始退光（爆炸进度 %）",face.fadeStart * 100f,5f,65f) * 0.01f;
+        }
     }
 
     private void DrawRainImpact(ref BurstSequenceController.Stage2ImpactSettings impact,ref Transform ground,ref Texture2D burstNoise,ref Texture2D shapes,ref Texture2D violetMap,ref Texture2D domeFire,ref Texture2D flare,BurstSequenceController.Stage2RainSettings rain)
@@ -2680,6 +2717,10 @@ internal sealed class BurstTimelineGUI
             ground = (Transform)EditorGUILayout.ObjectField("落地平面（默认 Plane）",ground,typeof(Transform),true);
             impact.nearCount = EditorGUILayout.IntSlider("近景砸地数量",impact.nearCount,0,rain.near.count);
             impact.midCount = EditorGUILayout.IntSlider("中景砸地数量",impact.midCount,0,rain.mid.count);
+            impact.midDistanceRange = RainRange("中景砸地距离（米）",impact.midDistanceRange,20f,450f);
+            impact.midDistanceRange.x = Mathf.Min(impact.midDistanceRange.x,440f);
+            impact.midDistanceRange.y = Mathf.Max(impact.midDistanceRange.y,impact.midDistanceRange.x + 10f);
+            impact.midFarScale = EditorGUILayout.Slider("远景砸地倍率",impact.midFarScale,1f,4f);
             impact.startOffset = Mathf.Max(0f,EditorGUILayout.FloatField("开始偏移（秒）",impact.startOffset));
             impact.midImpactLead = Mathf.Max(0f,EditorGUILayout.FloatField(new GUIContent("中景先炸时间（秒）","中景首颗比近景提前下落并触地。最早从第二境开始，提前空间不足时顺延近景。0 保持原排期。"),impact.midImpactLead));
             impact.spawnDuration = Mathf.Max(0f,EditorGUILayout.FloatField("砸地发车总时长（秒，0 到片尾）",impact.spawnDuration));
@@ -2701,6 +2742,9 @@ internal sealed class BurstTimelineGUI
                     impact.closeFaceDistance = EditorGUILayout.Slider("贴脸前向距离（米）",impact.closeFaceDistance,2.5f,25f);
                     impact.closeFaceRadiusScale = EditorGUILayout.Slider("贴脸半径倍率",impact.closeFaceRadiusScale,1f,3.5f);
                 }
+                int activeFaces = Mathf.Min(impact.closeFaceBurstCount,impact.nearCount);
+                if (activeFaces >= 2) DrawCloseFace("强贴脸 · 倒数第二颗",ref impact.penultimateFace);
+                if (activeFaces >= 1) DrawCloseFace("强贴脸 · 最后一颗",ref impact.lastFace);
                 impact.burstDuration = EditorGUILayout.Slider("爆炸时长（秒）",impact.burstDuration,0.15f,2f);
                 impact.burstBrightness = EditorGUILayout.Slider("爆炸总亮度",impact.burstBrightness,0f,4f);
                 impact.burstDebris = EditorGUILayout.Slider("碎石大小",impact.burstDebris,0f,2.5f);
