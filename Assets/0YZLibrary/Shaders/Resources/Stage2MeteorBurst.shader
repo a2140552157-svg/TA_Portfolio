@@ -212,6 +212,27 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 return SAMPLE_TEXTURE2D(_ShapesTex,sampler_ShapesTex,uv);
             }
 
+            void CraterVoronoi(float2 p,out float d1,out float d2,out float cellId)
+            {
+                float2 grid = floor(p), local = frac(p);
+                d1 = d2 = 8;
+                cellId = 0;
+                [unroll] for (int y = -1; y <= 1; y++)
+                {
+                    [unroll] for (int x = -1; x <= 1; x++)
+                    {
+                        float2 offset = float2(x,y);
+                        float3 h = Random3(dot(grid + offset,float2(37,113)) + 19.7);
+                        float2 delta = offset + 0.16 + h.xy * 0.68 - local;
+                        float distSq = dot(delta,delta);
+                        cellId = distSq < d1 ? h.z : cellId;
+                        d2 = min(d2,max(d1,distSq));
+                        d1 = min(d1,distSq);
+                    }
+                }
+                d1 = sqrt(d1);
+                d2 = sqrt(d2);
+            }
             half4 Frag(Varyings i) : SV_Target
             {
                 half w = i.tint.a;
@@ -227,36 +248,57 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     float2 noiseUV = uv * 0.82 + seed;
                     float warp = SAMPLE_TEXTURE2D(_NoiseTex,sampler_NoiseTex,noiseUV).r - 0.5;
                     float grit = SAMPLE_TEXTURE2D(_NoiseTex,sampler_NoiseTex,noiseUV * 4.7).r - 0.5;
-                    float rJitter = r + (warp * 0.15 + grit * 0.05) * r;
+                    float rJitter = r * (1 + warp * 0.15 + grit * 0.05);
                     float outerMask = (1 - smoothstep(0.55,0.98,rJitter)) * (1 - smoothstep(0.82,1.0,r / extent));
                     float3 viewDir = SafeNormalize(float3(i.domeUV.x,i.tint.b,i.domeUV.y));
                     float graze = _MidImpact * (1 - smoothstep(0.05,0.28,abs(viewDir.y)));
                     float cool = saturate(lerp(ct * 1.15 + r * 0.45,ct * 0.92 + r * 0.34,_MidImpact));
-                    float rays = 6 + floor(frac(seed * 23.71) * 4);
-                    float phase = ang * (rays / TWO_PI) + warp * 0.63 + grit * 0.18;
-                    float radial = abs(frac(phase + 0.5) - 0.5) * (TWO_PI / rays) * max(r,0.045);
-                    float web = abs(frac(r * 5.8 + 0.48 * abs(frac(phase) - 0.5) + warp * 0.72 + grit * 0.23) - 0.5) / 5.8;
-                    float aa = clamp(0.5 * max(fwidth(uv.x),fwidth(uv.y)),0.001,0.035);
-                    float width = lerp(0.032,0.004,saturate(r)) * (1 + warp * 0.7) * (1 - cool * 0.72);
-                    float widthEff = width + graze * lerp(0.016,0.005,saturate(r)) * (1 - cool * 0.45);
-                    float aaEff = max(aa,0.001 + graze * 0.012);
-                    float energy = saturate(widthEff / aaEff);
-                    float mainCrack = (1 - smoothstep(widthEff - aaEff,widthEff + aaEff,radial)) * lerp(energy,max(energy,0.58),graze);
-                    float branches = (1 - smoothstep(widthEff * 0.36 - aaEff,widthEff * 0.36 + aaEff,web)) * saturate(widthEff * 0.36 / aaEff);
-                    float crackMask = max(mainCrack,branches * smoothstep(-0.25,0.22,grit + warp) * 0.78);
-                    // 视线已随裂纹旋转到同一坐标系，仅下层熔岩随视角错位。
+                    //--------------------冷灰石板与干裂--------------------
+                    float2 stoneUV = (uv + float2(0.056,-0.038) * warp + uv * grit * 0.018) * 4.5 + seed * 7.3;
+                    float d1, d2, cellShade;
+                    CraterVoronoi(stoneUV,d1,d2,cellShade);
+                    float edgeDist = d2 - d1;
+                    float aa = clamp(0.5 * fwidth(edgeDist),0.003,0.095);
+                    float dryCrack = 1 - smoothstep(0.018,0.085 + aa * 1.5,edgeDist);
+                    float pitWall = smoothstep(0.42,0.56,rJitter) * (1 - smoothstep(0.56,0.78,rJitter));
+                    half3 slabColor = half3(0.095,0.112,0.132) * lerp(0.58,1.18,cellShade) * (1 + grit * 0.28);
+                    slabColor *= lerp(1.0,0.48,pitWall) * lerp(0.62,1.0,smoothstep(0.1,0.48,rJitter));
+                    //--------------------熔池浮壳--------------------
+                    float poolR = rJitter / 0.24;
+                    float poolMask = 1 - smoothstep(0.72,1.0,poolR);
+                    float poolRim = smoothstep(0.45,0.88,poolR) * poolMask;
                     float2 parallax = viewDir.xz / max(abs(viewDir.y),0.35);
                     float2 lavaUV = uv - parallax * lerp(0.035,0.009,saturate(r));
-                    half lava = SAMPLE_TEXTURE2D(_DomeFireTex,sampler_DomeFireTex,lavaUV * 1.65 + seed).r;
-                    half pit = 1 - smoothstep(0.03,0.66,rJitter);
-                    half charred = 1 - smoothstep(0.005,0.055,min(radial,web * 1.8));
-                    half darkAlpha = saturate(0.24 + pit * 0.55 + charred * 0.48 + grit * 0.18) * _BurstCrater.z * outerMask * w;
-                    half3 darkColor = half3(0.06,0.035,0.025) * (1.22 - 0.48 * pit + grit * 0.36);
-                    half3 lavaCol = lerp(half3(9.5,6.8,1.4),half3(6.2,2.1,0.12),smoothstep(0.04,0.46,cool));
-                    lavaCol = lerp(lavaCol,half3(2.2,0.35,0.03),smoothstep(0.40,0.90,cool));
-                    crackMask = crackMask * (0.46 + 0.84 * lava) + pit * graze * 0.28 * (1 - cool * 0.7);
-                    crackMask *= outerMask * (1 - smoothstep(lerp(0.78,0.86,_MidImpact),1.0,cool));
-                    return half4(darkColor * darkAlpha + lavaCol * crackMask * _BurstCrater.w * _BurstData.z * w,darkAlpha);
+                    float crust = SAMPLE_TEXTURE2D(_DomeFireTex,sampler_DomeFireTex,lavaUV * 2.7 + seed + _BurstSeconds * float2(0.032,-0.021)).r;
+                    float vents = smoothstep(0.56,0.86,crust + grit * 0.14);
+                    float charred = max(dryCrack,poolMask);
+                    half3 darkColor = lerp(slabColor,half3(0.012,0.011,0.014),charred);
+                    half darkAlpha = lerp(0.68,0.90,max(charred,pitWall)) * saturate(_BurstCrater.z * 1.35) * outerMask * w;
+                    //--------------------只点亮引导带内的石板缝--------------------
+                    float rays = 4 + floor(frac(seed * 23.71) * 3);
+                    float phase = ang * (rays / TWO_PI) + warp * 0.52 + grit * 0.08;
+                    float channelMask = 1 - smoothstep(0.055,0.21,abs(frac(phase + 0.5) - 0.5));
+                    float patchNoise = SAMPLE_TEXTURE2D(_NoiseTex,sampler_NoiseTex,uv * 1.47 + seed + 0.37).r;
+                    float patchMask = smoothstep(0.32,0.72,patchNoise + (1 - r) * 0.35);
+                    float activeSeam = channelMask * patchMask * (1 - poolMask) * (1 - smoothstep(0.45,0.88,rJitter));
+                    float width = lerp(0.086,0.012,smoothstep(0.12,0.84,r)) * (1 - cool * 0.66);
+                    width = max(width,graze * 0.042 * (1 - cool * 0.5));
+                    float coreWidth = width * 0.34;
+                    float lavaSeam = (1 - smoothstep(width - aa,width + aa,edgeDist)) * saturate(width / aa);
+                    float lavaCore = (1 - smoothstep(coreWidth - aa,coreWidth + aa,edgeDist)) * saturate(coreWidth / aa);
+                    float lavaHalo = (1 - smoothstep(width,width + 0.105,edgeDist)) * (1 - lavaSeam);
+                    //--------------------橘红熔岩冷却--------------------
+                    half3 colCool = half3(0.85,0.08,0.004), colMid = half3(2.45,0.48,0.012);
+                    half3 colHot = half3(4.10,1.65,0.06), colHalo = half3(0.85,0.16,0.012);
+                    half3 molten = lerp(colMid,colCool,smoothstep(0.06,0.85,cool));
+                    half3 hot = lerp(molten,colHot * (1 - cool * 0.75),1 - smoothstep(0.04,0.52,cool));
+                    half3 seam = molten * lavaSeam + (hot - molten) * lavaCore * activeSeam * 0.64;
+                    half3 pool = lerp(colCool * (0.12 + crust * 0.18),molten * 0.78,vents) * poolMask;
+                    pool = lerp(pool,lerp(molten,hot,0.38 * vents),saturate(poolRim * 1.35));
+                    float fade = 1 - smoothstep(lerp(0.78,0.86,_MidImpact),1.0,cool);
+                    half3 emissive = (pool + activeSeam * (seam + colHalo * lavaHalo * 0.22)) * 0.78;
+                    emissive *= _BurstCrater.w * _BurstData.z * outerMask * fade * w;
+                    return half4(darkColor * darkAlpha + emissive,darkAlpha);
                 }
                 if (id < 0.5)
                 {

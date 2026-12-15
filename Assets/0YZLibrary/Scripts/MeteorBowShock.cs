@@ -38,6 +38,9 @@ public sealed class MeteorBowShock : MonoBehaviour
     [Range(0f, 2000f)] public float cullDistance = 160f;
     [Range(-1, 2)] public int forceLodPreview = -1;
     internal Vector4 rainTint = Vector4.one;
+    internal float impactFade = 1f, editDynamicStrength = -1f;
+    private float lastUploadedImpactFade = 1f;
+    private static readonly int IdImpactFade = Shader.PropertyToID("_ImpactFade");
     internal bool detailedMidRain; // 第二镜中景保留 LOD1 网格，单独开启火焰扰动
 
     [Header("联动父级 YHSmoke 浓烟粒子统一距离 LOD")]
@@ -124,6 +127,18 @@ public sealed class MeteorBowShock : MonoBehaviour
     public float CurrentCameraDistance => lastCameraDistance;
     public int CurrentVertexCount => (currentLod < 3 && activeSet?.Get(currentLod) != null) ? activeSet.Get(currentLod).vertexCount : 0;
     public int CurrentTriangleCount => (currentLod < 3 && activeSet?.Get(currentLod) != null) ? (int)(activeSet.Get(currentLod).GetIndexCount(0) / 3) : 0;
+
+    internal void SetImpactFade(float value)
+    {
+        impactFade = value;
+        if (meshRenderer == null || Mathf.Approximately(value,lastUploadedImpactFade)) return;
+        mpb ??= new MaterialPropertyBlock();
+        meshRenderer.GetPropertyBlock(mpb);
+        mpb.SetFloat(IdImpactFade,value);
+        meshRenderer.SetPropertyBlock(mpb);
+        lastUploadedImpactFade = value;
+        propertyBlockActive = true;
+    }
 
     public void RefreshLodNow()
     {
@@ -369,6 +384,8 @@ public sealed class MeteorBowShock : MonoBehaviour
         mpb.SetFloat(IdUseExternalPhase, 1f);
         mpb.SetFloat(IdFlowPhase, flowPhase);
         mpb.SetFloat(IdDynamicStrength, dynStrength);
+        mpb.SetFloat(IdImpactFade,impactFade);
+        lastUploadedImpactFade = impactFade;
         mpb.SetFloat(IdDynamicStretch, dynStretch);
         mpb.SetVector(IdLodParams, ComputeLodParamsVector());
         mpb.SetVector(IdRainTint, rainTint);
@@ -509,7 +526,7 @@ public sealed class MeteorBowShock : MonoBehaviour
         ApplyParentSmokeLod(currentLod, forceSync);
 
         Vector4 lodParams = ComputeLodParamsVector();
-        bool isDefault = Mathf.Approximately(lodParams.x, 35f) && Mathf.Approximately(lodParams.y, 70f)
+        bool isDefault = Mathf.Approximately(impactFade,1f) && editDynamicStrength < 0f && Mathf.Approximately(lodParams.x, 35f) && Mathf.Approximately(lodParams.y, 70f)
                       && Mathf.Approximately(lodParams.z, 160f) && Mathf.Approximately(lodParams.w, -1f);
 
         if (!Application.isPlaying || !respondToFallSpeed)
@@ -519,14 +536,18 @@ public sealed class MeteorBowShock : MonoBehaviour
                 if (propertyBlockActive || forceSync)
                 {
                     meshRenderer.SetPropertyBlock(null);
+                    lastUploadedImpactFade = 1f;
                     propertyBlockActive = false;
                     lastUploadedLodParams = lodParams;
                 }
             }
-            else if (forceSync || lodParams != lastUploadedLodParams)
+            else if (forceSync || lodParams != lastUploadedLodParams || !Mathf.Approximately(impactFade,lastUploadedImpactFade))
             {
                 if (mpb == null) mpb = new MaterialPropertyBlock();
                 mpb.Clear();
+                mpb.SetFloat(IdImpactFade,impactFade);
+                lastUploadedImpactFade = impactFade;
+                if (!Application.isPlaying && editDynamicStrength >= 0f) mpb.SetFloat(IdDynamicStrength,editDynamicStrength);
                 mpb.SetVector(IdLodParams, lodParams);
                 mpb.SetVector(IdRainTint, rainTint);
                 meshRenderer.SetPropertyBlock(mpb);

@@ -3278,7 +3278,7 @@ MonoBehaviour:
     rainSmokeSource: {fileID: 1214685754}
     settings:
       near:
-        count: 24
+        count: 40
         depth: {x: 150, y: 220}
         top: 1
         bottom: 0.408

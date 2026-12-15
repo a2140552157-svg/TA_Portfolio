@@ -2,6 +2,7 @@ Shader "Practice/SmokeSilhouette"
 {
     Properties
     {
+        [HideInInspector]_ImpactTrailFade("砸地烟尾渐隐",Float) = 1
         [HideInInspector]_RainBrightness("陨石雨亮度总系数",Float) = 1
         _SmokeMask("烟雾遮罩",2D) = "white" {}
         _SmokeColor("调试颜色",Color) = (0.65,0.65,0.65,1)
@@ -56,7 +57,7 @@ Shader "Practice/SmokeSilhouette"
             TEXTURE2D(WIND_SETTINGS_TexNoise);SAMPLER(samplerWIND_SETTINGS_TexNoise);
             
             CBUFFER_START(UnityPerMaterial)
-                float _RainBrightness;
+                float _RainBrightness, _ImpactTrailFade;
             half4 _SmokeColor;
             float4 _Emission_Color;
             float4 _RainTint;
@@ -146,7 +147,9 @@ Shader "Practice/SmokeSilhouette"
                 #ifdef UNITY_COLORSPACE_GAMMA
                 fireColor = LinearToSRGB(fireColor);
                 #endif
-                o.fireRGB = fireColor * fireWeight;
+                float impactFade = saturate(_ImpactTrailFade);
+                o.fade.x *= impactFade;
+                o.fireRGB = fireColor * fireWeight * (impactFade * impactFade * impactFade);
                 if (_RainTint.a < 1.0)
                 {
                     float screenY = 0.5 + 0.5 * _ProjectionParams.x * o.positionCS.y / max(o.positionCS.w,0.001);
@@ -159,7 +162,7 @@ Shader "Practice/SmokeSilhouette"
                 #endif
 
                 // 广告牌粒子同片四顶点共享 AgePercent，连同纯 uniform PBR 参数整体迁至顶点（nointerpolation）
-                half tailT = smoothstep((half)_TailSoftenStart, 1.0h, saturate((half)age));
+                half tailT = smoothstep((half)_TailSoftenStart, 1.0h, saturate((half)age + (1.0h - (half)impactFade) * 0.55h));
                 float mipBias = (float)tailT * _TailMipBlur;
                 float tailFlatten = (float)tailT * _TailNormalFlatten;
                 o.tailPrecompA = float4(mipBias, exp2(mipBias), 1.0 - tailFlatten, lerp(0.6, 0.24, tailFlatten));

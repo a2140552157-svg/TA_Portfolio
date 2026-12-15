@@ -1607,6 +1607,8 @@ public sealed class BurstSequenceController : MonoBehaviour
         public Vector3 baseScale = Vector3.one;
         public ParticleSystem[] particles;
         public ParticleSystem rainSmoke;
+        public ParticleSystemRenderer rainSmokeRenderer;
+        public float lastSmokeFade = 1f;
         public ParticleSystem.Particle[] rainPreviewParticles;
         public float rainSmokeSize, rainSmokeLife;
         public bool particlesRefreshedAfterEnable;
@@ -3517,6 +3519,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                     baseScale = cleanScale,
                     particles = cloneTf.GetComponentsInChildren<ParticleSystem>(includeInactive: true),
                     rainSmoke = rainSmoke,
+                    rainSmokeRenderer = rainSmoke != null ? rainSmoke.GetComponent<ParticleSystemRenderer>() : null,
                     particlesRefreshedAfterEnable = false,
                     bowShock = cloneTf.GetComponentInChildren<MeteorBowShock>(includeInactive: true),
                     fragments = cloneTf.GetComponentInChildren<MeteorSecondaryFragments>(includeInactive: true)
@@ -3702,6 +3705,12 @@ public sealed class BurstSequenceController : MonoBehaviour
                     slot.bowShock.rainTint = new Vector4(tint.x * masterBrightness,tint.y * masterBrightness,tint.z * masterBrightness,tint.w);
                     slot.bowShock.detailedMidRain = detailedMid;
                     slot.bowShock.outerRadius = detailedMid ? settings.radius * 1.25f : settings.radius;
+                    slot.bowShock.editDynamicStrength = -1f;
+                    if (!Application.isPlaying && !Mathf.Approximately(rain.brightness,1f))
+                    {
+                        var renderer = slot.bowShock.GetComponent<MeshRenderer>();
+                        if (renderer != null && renderer.sharedMaterial != null) slot.bowShock.editDynamicStrength = renderer.sharedMaterial.GetFloat("_DynamicStrength") * rain.brightness;
+                    }
                     slot.bowShock.maxSpeedStrength = 0.95f * rain.brightness;
                     slot.bowShock.idleStrength = 0.52f * rain.brightness;
                 }
@@ -3896,7 +3905,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                     slot.rainStartTime = first + phase * spawnSpan;
                     slot.rainEndTime = slot.rainStartTime + duration;
                 }
-                slot.impactHoldEndTime = slot.rainEndTime + cfg.trailFadeHold;
+                slot.impactHoldEndTime = Mathf.Min(impactEnd,slot.rainEndTime + Mathf.Max(cfg.trailFadeHold,0.08f));
                 slot.rainInitialSpeed = 1f;
                 slot.isImpact = true;
                 float scale = slot.root.parent.lossyScale.x * (layer == 0 ? Mathf.Max(0.05f,cfg.nearDistanceRatio) : 1f);
@@ -4434,9 +4443,22 @@ public sealed class BurstSequenceController : MonoBehaviour
         }
     }
 
-    private static void SetImpactHidden(SwarmSlot slot,bool hidden)
+    private static readonly int ImpactTrailFadeId = Shader.PropertyToID("_ImpactTrailFade");
+    private void SetImpactFade(SwarmSlot slot,float bowFade,float smokeFade)
+    {
+        if (slot.bowShock != null) slot.bowShock.SetImpactFade(bowFade);
+        if (slot.rainSmokeRenderer == null || Mathf.Approximately(slot.lastSmokeFade,smokeFade)) return;
+        editMpb ??= new MaterialPropertyBlock();
+        slot.rainSmokeRenderer.GetPropertyBlock(editMpb);
+        editMpb.SetFloat(ImpactTrailFadeId,smokeFade);
+        slot.rainSmokeRenderer.SetPropertyBlock(editMpb);
+        slot.lastSmokeFade = smokeFade;
+    }
+
+    private void SetImpactHidden(SwarmSlot slot,bool hidden)
     {
         slot.impactHidden = hidden;
+        if (!hidden) SetImpactFade(slot,1f,1f);
         foreach (var r in slot.bodyRenderers)
         {
             if (!r) continue;
@@ -4518,7 +4540,12 @@ public sealed class BurstSequenceController : MonoBehaviour
             }
             if (slot.isImpact && (age < 0f || timeSec > slot.impactHoldEndTime))
             {
-                if (slot.root.gameObject.activeSelf) slot.root.gameObject.SetActive(false);
+                if (slot.root.gameObject.activeSelf)
+                {
+                    float fade = age < 0f ? 1f : 0f;
+                    SetImpactFade(slot,fade,fade);
+                    slot.root.gameObject.SetActive(false);
+                }
                 slot.wasVisibleInPlay = false;
                 continue;
             }
@@ -4530,21 +4557,9 @@ public sealed class BurstSequenceController : MonoBehaviour
             bool activated = !slot.root.gameObject.activeSelf;
             if (activated) slot.root.gameObject.SetActive(true);
             if (refreshRain && !activated && slot.bowShock != null) slot.bowShock.RefreshLodNow();
-            if ((activated || refreshRain) && !playing && slot.bowShock != null && !Mathf.Approximately(track.settings.brightness,1f))
-            {
-                // 编辑模式没有运行时速度更新，保留原 LOD 参数并单独调节实例亮度。
-                var renderer = slot.bowShock.GetComponent<MeshRenderer>();
-                if (renderer != null && renderer.sharedMaterial != null)
-                {
-                    if (editMpb == null) editMpb = new MaterialPropertyBlock();
-                    renderer.GetPropertyBlock(editMpb);
-                    editMpb.SetFloat("_DynamicStrength",renderer.sharedMaterial.GetFloat("_DynamicStrength") * track.settings.brightness);
-                    renderer.SetPropertyBlock(editMpb);
-                }
-            }
             if (slot.isImpact)
             {
-                bool resetImpact = activated || !slot.wasVisibleInPlay || age + 0.05f < slot.lastAgeInPlay || (slot.impactHidden && !hit);
+                bool resetImpact = activated || !slot.wasVisibleInPlay || age < slot.lastAgeInPlay || (slot.impactHidden && !hit);
                 if (!slot.particlesRefreshedAfterEnable)
                 {
                     slot.particles = slot.root.GetComponentsInChildren<ParticleSystem>(true);
@@ -4552,16 +4567,33 @@ public sealed class BurstSequenceController : MonoBehaviour
                     SetRainParticleSpace(slot,true);
                 }
                 if (resetImpact || hit != slot.impactHidden) SetImpactHidden(slot,hit);
+                float afterHit = Mathf.Max(0f,timeSec - slot.rainEndTime);
+                float hold = Mathf.Max(0.0001f,slot.impactHoldEndTime - slot.rainEndTime); // 末颗陨石可能只剩片段末尾的一小段时间
+                float fadeT = hit ? Mathf.Clamp01(afterHit / hold) : 0f;
+                float bowFade = 1f - Mathf.SmoothStep(0f,1f,fadeT / 0.55f);
+                float smokeFade = 1f - Mathf.SmoothStep(0f,1f,(fadeT - 0.05f) / 0.95f);
+                SetImpactFade(slot,bowFade,smokeFade);
                 if ((playing && resetImpact) || (!playing && track.impactSimulate && (resetImpact || age != slot.lastAgeInPlay)))
                 {
                     foreach (var ps in slot.particles)
                     {
                         if (!ps || !ps.gameObject.activeInHierarchy) continue;
                         if (resetImpact) ps.Clear(false);
+                        if (ps != slot.rainSmoke)
+                        {
+                            var emission = ps.emission;
+                            emission.enabled = true;
+                            float flightTime = Mathf.Max(0f,slot.rainEndTime - slot.rainStartTime);
+                            ps.Simulate(hit ? flightTime : age,false,true,false);
+                            if (hit)
+                            {
+                                emission.enabled = false;
+                                if (afterHit > 0f) ps.Simulate(afterHit,false,false,false);
+                            }
+                        }
                         if (playing) ps.Play(false);
-                        else if (ps != slot.rainSmoke) ps.Simulate(Mathf.Min(age,0.45f),false,true,false);
                     }
-                    PreviewStage2RainSmoke(slot,u,u,Mathf.Max(0f,timeSec - slot.rainEndTime));
+                    PreviewStage2RainSmoke(slot,u,u,afterHit);
                 }
                 slot.wasVisibleInPlay = true;
                 slot.lastAgeInPlay = age;

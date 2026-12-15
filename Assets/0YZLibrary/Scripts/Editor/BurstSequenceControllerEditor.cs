@@ -2931,7 +2931,7 @@ internal sealed class BurstTimelineGUI
                 rain.rainWidthScale = EditorGUILayout.Slider(new GUIContent("中远景细度倍率","数值越小越细，仅影响非落地中景和远景。"),rain.rainWidthScale,0.25f,2f);
                 rain.foregroundScale = EditorGUILayout.Slider("近景距离倍率",rain.foregroundScale,0.05f,1f);
                 EditorGUILayout.HelpBox("高度从屏幕底部 0 到顶部 1。近景距离和尺寸同步缩放。数量设为 0 可单独隐藏该层。",MessageType.None);
-                DrawRainLayer("近景 · LOD0",ref showRainNear,ref rain.near,24);
+                DrawRainLayer("近景 · LOD0",ref showRainNear,ref rain.near,40);
                 if (showRainNear && rain.near.count > 0)
                 {
                     using (new EditorGUI.IndentLevelScope())

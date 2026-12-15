@@ -44,6 +44,7 @@ Shader "Custom/URP/MeteorBowShock"
         _DynamicStretch("动态尾流拉长系数 (脚本驱动)", Range(0.6, 1.8)) = 1.0
         [HideInInspector]_FlowPhase("积分相位 (防调速跳变)", Float) = 0
         [HideInInspector]_UseExternalPhase("启用外部相位", Float) = 0
+        [HideInInspector]_ImpactFade("砸地渐隐",Float) = 1
         [HideInInspector]_RainTint("陨石雨空气透视", Vector) = (1,1,1,1)
         [HideInInspector]_LodParams("LOD 参数 (脚本同步)", Vector) = (35, 70, 160, -1)
     }
@@ -124,6 +125,7 @@ Shader "Custom/URP/MeteorBowShock"
                 UNITY_DEFINE_INSTANCED_PROP(float, _UseExternalPhase)
                 UNITY_DEFINE_INSTANCED_PROP(float4, _LodParams)
                 UNITY_DEFINE_INSTANCED_PROP(float4, _RainTint)
+                UNITY_DEFINE_INSTANCED_PROP(float, _ImpactFade)
             UNITY_INSTANCING_BUFFER_END(Props)
 
             struct Attributes
@@ -203,7 +205,15 @@ Shader "Custom/URP/MeteorBowShock"
                 half faceMul     = lerp((half)_BackfaceOpacity * backFade, 1.0h, isFront);
                 half layerLodMul = lerp(1.0h, backFade, isInner) * lerp(1.0h, 1.0h - fade12, isOuter);
                 half energyComp  = 1.0h + isMain * isFront * (fade01 * 0.16h + fade12 * 0.14h);
+                float axialT = (float)v.color.g; // 鼻尖 0，尾端 1
                 half aliveWeight = v.color.b * faceMul * layerLodMul * cullMul;
+                half impactFade = saturate((half)UNITY_ACCESS_INSTANCED_PROP(Props, _ImpactFade));
+                if (impactFade < 0.999h)
+                {
+                    half wipe = (1.0h - impactFade) * 1.25h;
+                    half headToTail = smoothstep(wipe - 0.25h,wipe + 0.15h,(half)axialT);
+                    aliveWeight *= impactFade * lerp(headToTail,1.0h,0.2h);
+                }
 
                 if (aliveWeight <= 0.001h)
                 {
@@ -217,7 +227,6 @@ Shader "Custom/URP/MeteorBowShock"
                     return o;
                 }
 
-                float axialT = (float)v.color.g;
                 float dynStr = max(dynStrProp, 0.0);
                 float phase  = (useExtProp > 0.5) ? phaseProp : (_Time.y * _FlowSpeed);
 
