@@ -2,6 +2,7 @@ Shader "Custom/URP/MeteorSecondaryTrail"
 {
     Properties
     {
+        [HideInInspector]_RainBrightness("陨石雨亮度总系数",Float) = 1
         [Header(Noise Texture Reused)]
         _SmokeNoiseTex("烟火拖尾破边噪声 (T_SmokeNoise_RGBA_512)", 2D) = "gray" {}
 
@@ -55,6 +56,7 @@ Shader "Custom/URP/MeteorSecondaryTrail"
             SAMPLER(sampler_SmokeNoiseTex);
 
             CBUFFER_START(UnityPerMaterial)
+                float _RainBrightness;
                 half4 _HeadFireColor;
                 half4 _MidEmberColor;
                 half4 _TailSmokeColor;
@@ -159,7 +161,7 @@ Shader "Custom/URP/MeteorSecondaryTrail"
 
                 half3 premulRGB = smokeShaded * finalMask;
                 half  outAlpha  = saturate(finalMask * i.cfg.z);
-                return half4(premulRGB, outAlpha);
+                return half4(premulRGB * _RainBrightness, outAlpha);
             }
             ENDHLSL
         }

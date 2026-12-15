@@ -2,6 +2,7 @@ Shader "Practice/SmokeSilhouette"
 {
     Properties
     {
+        [HideInInspector]_RainBrightness("陨石雨亮度总系数",Float) = 1
         _SmokeMask("烟雾遮罩",2D) = "white" {}
         _SmokeColor("调试颜色",Color) = (0.65,0.65,0.65,1)
         [Space(30)]
@@ -55,6 +56,7 @@ Shader "Practice/SmokeSilhouette"
             TEXTURE2D(WIND_SETTINGS_TexNoise);SAMPLER(samplerWIND_SETTINGS_TexNoise);
             
             CBUFFER_START(UnityPerMaterial)
+                float _RainBrightness;
             half4 _SmokeColor;
             float4 _Emission_Color;
             float4 _RainTint;
@@ -310,7 +312,7 @@ Shader "Practice/SmokeSilhouette"
                 #endif
                 half fireMask = lerp(mask.b,mask.a,0.65h * (half)_MidTrail); // 中景用烟雾轮廓补齐序列帧的暗斑，保留原来的年龄衰减。
                 float3 emission = i.fireRGB * fireMask;
-                return half4(direct + indirect + emission,alpha);
+                return half4((direct + indirect + emission) * _RainBrightness,alpha);
             }
             ENDHLSL
         }

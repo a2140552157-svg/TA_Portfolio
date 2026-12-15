@@ -2,6 +2,7 @@ Shader "Custom/URP/MeteorSecondaryFireball"
 {
     Properties
     {
+        [HideInInspector]_RainBrightness("陨石雨亮度总系数",Float) = 1
         [Header(Noise Texture Reused)]
         _NoiseTex("火焰扰动噪声 (T_SmokeNoise_RGBA_512)", 2D) = "gray" {}
 
@@ -51,6 +52,7 @@ Shader "Custom/URP/MeteorSecondaryFireball"
             SAMPLER(sampler_NoiseTex);
 
             CBUFFER_START(UnityPerMaterial)
+                float _RainBrightness;
                 half4 _CoreColor;
                 half4 _RimColor;
                 half4 _TailFlameColor;
@@ -132,7 +134,7 @@ Shader "Custom/URP/MeteorSecondaryFireball"
 
                 half3 premulRGB = col * alphaMask;
                 half  outAlpha  = saturate(alphaMask * i.data.z * (1.0h - coreGlow * 0.65h));
-                return half4(premulRGB, outAlpha);
+                return half4(premulRGB * _RainBrightness, outAlpha);
             }
             ENDHLSL
         }

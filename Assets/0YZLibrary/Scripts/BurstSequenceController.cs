@@ -707,6 +707,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         public bool customTiming;
         public float startTime, endTime;
         public Transform templateOverride, rainSmokeSource;
+        public float masterBrightness = 1f;
         public Stage2RainSettings settings;
     }
 
@@ -1635,6 +1636,7 @@ public sealed class BurstSequenceController : MonoBehaviour
     private float preparedRainStart, preparedRainEnd, preparedImpactStart, preparedImpactEnd;
     private Transform rainForeground, rainClose, rainMid, rainFar;
     private readonly Dictionary<Material,Material> rainSmokeMaterials = new Dictionary<Material,Material>();
+    private static readonly int RainBrightnessId = Shader.PropertyToID("_RainBrightness");
     private static readonly int FireAgeScaleId = Shader.PropertyToID("_FireAgeScale");
     private int rainPoolNear, rainPoolMid;
     private Transform rainPoolSmokeSource;
@@ -3639,7 +3641,12 @@ public sealed class BurstSequenceController : MonoBehaviour
             rainClose.SetParent(rainForeground,false);
         }
         if (rainClose != null) rainClose.localScale = Vector3.one * rain.closeRatio;
-        foreach (Material mat in rainSmokeMaterials.Values) mat.SetFloat(FireAgeScaleId,3f / rain.fireDuration);
+        float masterBrightness = Mathf.Max(0f,Stage2Rain.masterBrightness);
+        foreach (Material mat in rainSmokeMaterials.Values)
+        {
+            if (mat.HasProperty(FireAgeScaleId)) mat.SetFloat(FireAgeScaleId,3f / rain.fireDuration);
+            if (mat.HasProperty(RainBrightnessId)) mat.SetFloat(RainBrightnessId,masterBrightness);
+        }
         var cfg = Stage2Rain.impact;
         // 砸地槽位固定保留，静音砸地轨时不把这些陨石变成背景雨。
         int nearHits = Mathf.Clamp(cfg.nearCount,0,rain.near.count);
@@ -3692,7 +3699,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                 if (slot.bowShock != null)
                 {
                     bool detailedMid = layer == 1 && !rain.simpleMidRain;
-                    slot.bowShock.rainTint = tint;
+                    slot.bowShock.rainTint = new Vector4(tint.x * masterBrightness,tint.y * masterBrightness,tint.z * masterBrightness,tint.w);
                     slot.bowShock.detailedMidRain = detailedMid;
                     slot.bowShock.outerRadius = detailedMid ? settings.radius * 1.25f : settings.radius;
                     slot.bowShock.maxSpeedStrength = 0.95f * rain.brightness;
@@ -4086,6 +4093,18 @@ public sealed class BurstSequenceController : MonoBehaviour
         preparedRainSeed = rain.seed;
     }
 
+    private Material GetRainMaterial(Material source)
+    {
+        if (source == null || (!source.HasProperty(RainBrightnessId) && !source.HasProperty(FireAgeScaleId))) return source;
+        if (!rainSmokeMaterials.TryGetValue(source,out Material shared))
+        {
+            shared = new Material(source) { hideFlags = HideFlags.HideAndDontSave };
+            if (source.HasProperty(FireAgeScaleId)) shared.renderQueue = Mathf.Max(source.renderQueue,3014);
+            rainSmokeMaterials.Add(source,shared);
+        }
+        return shared;
+    }
+
     private void ConfigureStage2RainSlot(SwarmSlot slot,int layer)
     {
         if (slot.bowShock != null)
@@ -4095,7 +4114,13 @@ public sealed class BurstSequenceController : MonoBehaviour
             slot.bowShock.shellLength = 17f;
             slot.bowShock.tailFlare = 0.16f;
         }
-        if (layer == 0 && slot.fragments != null) slot.fragments.followRainParent = true;
+        if (layer == 0 && slot.fragments != null)
+        {
+            slot.fragments.followRainParent = true;
+            slot.fragments.fireballMaterial = GetRainMaterial(slot.fragments.fireballMaterial);
+            slot.fragments.trailMaterial = GetRainMaterial(slot.fragments.trailMaterial);
+            slot.fragments.debrisMaterial = GetRainMaterial(slot.fragments.debrisMaterial);
+        }
         foreach (ParticleSystem ps in slot.particles)
         {
             if (ps == null) continue;
@@ -4107,17 +4132,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                 main.customSimulationSpace = slot.root.parent;
                 // 第二镜同源烟粒子共用一份材质，第一镜继续使用原材质。
                 var smokeRenderer = ps.GetComponent<ParticleSystemRenderer>();
-                Material source = smokeRenderer != null ? smokeRenderer.sharedMaterial : null;
-                if (source != null && source.HasProperty(FireAgeScaleId))
-                {
-                    if (!rainSmokeMaterials.TryGetValue(source,out Material shared))
-                    {
-                        shared = new Material(source) { hideFlags = HideFlags.HideAndDontSave };
-                        shared.renderQueue = Mathf.Max(source.renderQueue,3014); // 气膜 3001~3003 之后、激波 3015 之前
-                        rainSmokeMaterials.Add(source,shared);
-                    }
-                    smokeRenderer.sharedMaterial = shared;
-                }
+                if (smokeRenderer != null) smokeRenderer.sharedMaterial = GetRainMaterial(smokeRenderer.sharedMaterial);
                 main.simulationSpace = ParticleSystemSimulationSpace.Custom;
             }
             else main.simulationSpace = ParticleSystemSimulationSpace.World;
@@ -4440,7 +4455,8 @@ public sealed class BurstSequenceController : MonoBehaviour
     private void EvaluateStage2Rain(float timeSec,float start,float end,float impactStart,float impactEnd,bool rainActive,bool impactActive,int firstSlot,int count,ref SwarmLodStats stats)
     {
         var track = Stage2Rain;
-        if (!stage2RainPrepared || preparedRainSeed != track.settings.seed || preparedRainStart != start || preparedRainEnd != end || preparedImpactStart != impactStart || preparedImpactEnd != impactEnd || (impactPlane != null && preparedGroundY != impactPlane.position.y))
+        bool refreshRain = !stage2RainPrepared || preparedRainSeed != track.settings.seed || preparedRainStart != start || preparedRainEnd != end || preparedImpactStart != impactStart || preparedImpactEnd != impactEnd || (impactPlane != null && preparedGroundY != impactPlane.position.y);
+        if (refreshRain)
         {
             if (!TryGetCutPullbackControlPoints(out Camera camera,out rainCameraStart,out rainCameraControl,out rainCameraEnd,out Quaternion startRot,out Quaternion rotation,out float startFov)) return;
             FixedCameraBasis basis = new FixedCameraBasis
@@ -4513,7 +4529,8 @@ public sealed class BurstSequenceController : MonoBehaviour
             slot.root.localPosition = hit ? slot.rainTo : pos; // 砸地组父级为世界单位变换
             bool activated = !slot.root.gameObject.activeSelf;
             if (activated) slot.root.gameObject.SetActive(true);
-            if (activated && !playing && slot.bowShock != null && !Mathf.Approximately(track.settings.brightness,1f))
+            if (refreshRain && !activated && slot.bowShock != null) slot.bowShock.RefreshLodNow();
+            if ((activated || refreshRain) && !playing && slot.bowShock != null && !Mathf.Approximately(track.settings.brightness,1f))
             {
                 // 编辑模式没有运行时速度更新，保留原 LOD 参数并单独调节实例亮度。
                 var renderer = slot.bowShock.GetComponent<MeshRenderer>();

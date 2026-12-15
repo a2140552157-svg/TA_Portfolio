@@ -2,6 +2,7 @@ Shader "Custom/URP/MeteorDebrisSparks"
 {
     Properties
     {
+        [HideInInspector]_RainBrightness("陨石雨亮度总系数",Float) = 1
         [Header(Charred Rock Debris)]
         _RockDarkColor("焦黑碎岩底色", Color) = (0.08, 0.055, 0.05, 1)
         [HDR]_RockEmberEdge("碎岩灼热边缘余烬色 (HDR)", Color) = (1.65, 0.38, 0.05, 1)
@@ -41,6 +42,7 @@ Shader "Custom/URP/MeteorDebrisSparks"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
+                float _RainBrightness;
                 half4 _RockDarkColor;
                 half4 _RockEmberEdge;
                 float _RockOpacity;
@@ -87,7 +89,7 @@ Shader "Custom/URP/MeteorDebrisSparks"
                     clip(mask - 0.008h);
 
                     half3 rgb = _SparkColor.rgb * (mask * (half)_SparkIntensity);
-                    return half4(rgb, saturate(mask * 0.22h));
+                    return half4(rgb * _RainBrightness, saturate(mask * 0.22h));
                 }
                 else
                 {
@@ -101,7 +103,7 @@ Shader "Custom/URP/MeteorDebrisSparks"
                     half rimGlow = smoothstep(polyR * 0.45h, polyR, r) * saturate(-p.y * 0.5h + 0.5h) * i.data.y;
                     half3 col    = _RockDarkColor.rgb + _RockEmberEdge.rgb * rimGlow;
                     half  alpha  = saturate(mask * (half)_RockOpacity);
-                    return half4(col * alpha + _RockEmberEdge.rgb * (rimGlow * mask * 0.35h), alpha);
+                    return half4((col * alpha + _RockEmberEdge.rgb * (rimGlow * mask * 0.35h)) * _RainBrightness, alpha);
                 }
             }
             ENDHLSL

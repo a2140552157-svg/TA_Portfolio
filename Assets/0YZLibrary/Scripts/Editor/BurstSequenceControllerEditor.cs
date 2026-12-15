@@ -2875,6 +2875,7 @@ internal sealed class BurstTimelineGUI
     {
         var track = ctrl.Stage2Rain;
         var rain = track.settings;
+            float masterBrightness = track.masterBrightness;
         ctrl.GetStage2RainRange(out float rainStart,out float rainEnd);
         bool customTiming = track.customTiming, timingChanged = false;
         Transform smoke = track.rainSmokeSource, template = track.templateOverride;
@@ -2899,6 +2900,7 @@ internal sealed class BurstTimelineGUI
                     if (GUILayout.Button("恢复陨石雨默认值"))
                     {
                         rain = BurstSequenceController.Stage2RainSettings.Default;
+                        masterBrightness = 1f;
                         GUI.changed = true;
                     }
                 }
@@ -2923,6 +2925,7 @@ internal sealed class BurstTimelineGUI
                 rain.scatter = EditorGUILayout.Slider("疏密与节奏变化",rain.scatter,0f,1f);
                 rain.fireDuration = EditorGUILayout.Slider("红色拖尾时长倍率",rain.fireDuration,0.5f,2.5f);
                 rain.maxTilt = EditorGUILayout.Slider("最大外倾角（°）",rain.maxTilt,0f,65f);
+                masterBrightness = EditorGUILayout.Slider("陨石雨亮度总系数",masterBrightness,0f,5f);
                 rain.brightness = EditorGUILayout.Slider("激波亮度倍率",rain.brightness,0.1f,2.5f);
                 rain.farTintBrightness = EditorGUILayout.Slider("远景空气透视亮度",rain.farTintBrightness,0.1f,2.5f);
                 rain.rainWidthScale = EditorGUILayout.Slider(new GUIContent("中远景细度倍率","数值越小越细，仅影响非落地中景和远景。"),rain.rainWidthScale,0.25f,2f);
@@ -2984,7 +2987,7 @@ internal sealed class BurstTimelineGUI
             }
             if (!EditorGUI.EndChangeCheck()) return;
             if (!timingChanged && enabled == track.enabled && template == track.templateOverride && smoke == track.rainSmokeSource &&
-                preview == track.previewInEditMode && simulate == track.simulateParticlesInEditMode && rain.Equals(track.settings)) return;
+                preview == track.previewInEditMode && simulate == track.simulateParticlesInEditMode && masterBrightness == track.masterBrightness && rain.Equals(track.settings)) return;
             Undo.RecordObject(ctrl,"调整第二镜陨石雨");
             if (timingChanged)
             {
@@ -2997,6 +3000,7 @@ internal sealed class BurstTimelineGUI
             track.previewInEditMode = preview;
             track.simulateParticlesInEditMode = simulate;
             track.rainSmokeSource = smoke;
+            track.masterBrightness = masterBrightness;
             track.settings = rain;
             ctrl.RefreshStage2Rain();
             ctrl.previewInEditMode = true;
