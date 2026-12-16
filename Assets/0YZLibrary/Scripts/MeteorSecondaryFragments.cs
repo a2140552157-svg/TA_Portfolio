@@ -75,7 +75,7 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
     public int ActiveDebrisCount => debrisPS != null ? debrisPS.particleCount : 0;
     public int ActiveDrawCalls =>
         currentLod >= 3 ? 0 :
-        ((fireballPSR != null && fireballPSR.enabled ? 2 : 0) + (debrisPSR != null && debrisPSR.enabled ? 1 : 0));
+        ((fireballPSR != null && fireballPSR.enabled ? (poolFireballs ? 1 : 2) : 0) + (debrisPSR != null && debrisPSR.enabled ? 1 : 0));
 
     private ParticleSystem fireballPS, debrisPS;
     private ParticleSystemRenderer fireballPSR, debrisPSR;
@@ -86,6 +86,8 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
     private int currentLod = -1;
     private float lastCamDistance;
     private bool culledByDistance;
+    internal bool poolFireballs;
+    internal ParticleSystem RainFireballs => poolFireballs && fireballPSR != null && fireballPSR.enabled ? fireballPS : null;
     internal bool followRainParent; // 仅第二镜近景克隆启用
     internal float rainLife = 0.65f, rainSpeed = 1f, rainNoise = 1f, rainTrail = 0.35f;
     private bool configDirty = true;
@@ -294,7 +296,7 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
         ));
         fTrail.colorOverTrail = Color.white;
 
-        fireballPSR.renderMode = ParticleSystemRenderMode.Stretch;
+        fireballPSR.renderMode = poolFireballs ? ParticleSystemRenderMode.None : ParticleSystemRenderMode.Stretch; // 第二镜保留各自的原生拖带历史
         fireballPSR.lengthScale = fireballStretch;
         fireballPSR.velocityScale = 0.03f;
         fireballPSR.cameraVelocityScale = 0f;

@@ -661,6 +661,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         public float spawnDuration, midImpactLead;
         public Vector2 fallDurationRange;
         public float nearDistanceRatio, trailFadeHold;
+        public float trailLifeRatio, trailFireScale, trailWidthScale;
         public Vector2 midDistanceRange;
         public float midFarScale;
         public bool burstEnabled, burstFireEnabled;
@@ -676,6 +677,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             enabled = true, nearCount = 8, midCount = 17, spawnDuration = 0f,
             midDistanceRange = new Vector2(52f,220f), midFarScale = 2.2f,
             fallDurationRange = new Vector2(0.2f,0.4f), nearDistanceRatio = 0.65f, trailFadeHold = 1.5f,
+            trailLifeRatio = 0.85f, trailFireScale = 3f, trailWidthScale = 0.55f,
             burstStyle = ImpactBurstStyle.Default,
             penultimateFace = CloseFaceSettings.Default, lastFace = CloseFaceSettings.Default,
             closeFaceBurstCount = 2, closeFaceDistance = 7.5f, closeFaceRadiusScale = 1.85f,
@@ -1445,6 +1447,13 @@ public sealed class BurstSequenceController : MonoBehaviour
                 stage2Rain.impact.midDistanceRange = defaults.midDistanceRange;
                 stage2Rain.impact.midFarScale = defaults.midFarScale;
             }
+            if (stage2Rain.impact.trailLifeRatio <= 0f)
+            {
+                var defaults = Stage2ImpactSettings.Default;
+                stage2Rain.impact.trailLifeRatio = defaults.trailLifeRatio;
+                stage2Rain.impact.trailFireScale = defaults.trailFireScale;
+                stage2Rain.impact.trailWidthScale = defaults.trailWidthScale;
+            }
             if (stage2Rain.impact.burstDuration <= 0f)
             {
                 var defaults = Stage2ImpactSettings.Default;
@@ -1621,6 +1630,25 @@ public sealed class BurstSequenceController : MonoBehaviour
     private bool meteorWasVisibleInPlay;
     private float lastMeteorAgeInPlay = -1f;
 
+    //--------------------砸地烟尾--------------------
+    private static readonly ParticleSystem.MinMaxCurve ImpactSmokeSizeCurve = new ParticleSystem.MinMaxCurve(7f,new AnimationCurve(
+        new Keyframe(0f,0.14f,-0.16f,-0.16f),new Keyframe(0.25f,0.10f,-0.14f,-0.14f),
+        new Keyframe(0.60f,0.055f,-0.11f,-0.11f),new Keyframe(1f,0.015f,-0.09f,-0.09f)));
+    private static readonly ParticleSystem.MinMaxGradient ImpactSmokeColorGradient = new ParticleSystem.MinMaxGradient(new Gradient
+    {
+        colorKeys = new[] { new GradientColorKey(Color.white,0f),new GradientColorKey(new Color(0.90f,0.85f,0.82f),0.35f),new GradientColorKey(new Color(0.09f,0.08f,0.08f),1f) },
+        alphaKeys = new[] { new GradientAlphaKey(0.95f,0f),new GradientAlphaKey(0.85f,0.18f),new GradientAlphaKey(0.32f,0.55f),new GradientAlphaKey(0f,1f) }
+    });
+
+    private struct TrailSample
+    {
+        public float offset, life, size, angle;
+        public float birthTime, spin;
+        public Vector3 drift;
+        public Color32 color;
+        public uint seed;
+    }
+
     private sealed class SwarmSlot
     {
         public Transform root;
@@ -1628,11 +1656,10 @@ public sealed class BurstSequenceController : MonoBehaviour
         public Quaternion savedRockLocalRot = Quaternion.identity;
         public Vector3 baseScale = Vector3.one;
         public ParticleSystem[] particles;
-        public ParticleSystem rainSmoke;
-        public ParticleSystemRenderer rainSmokeRenderer;
-        public float lastSmokeFade = 1f;
-        public ParticleSystem.Particle[] rainPreviewParticles;
-        public float rainSmokeSize, rainSmokeLife;
+        public bool drawTrail;
+        public int trailIntervals;
+        public float trailWidth, trailMid;
+        public TrailSample[] trailSamples;
         public bool particlesRefreshedAfterEnable;
         public MeteorBowShock bowShock;
         public MeteorSecondaryFragments fragments;
@@ -1642,7 +1669,6 @@ public sealed class BurstSequenceController : MonoBehaviour
         public Vector3 rainFrom, rainTo;
         public bool isImpact, impactHidden;
         public Vector3 rainCutPosition;
-        public ParticleSystem.MinMaxCurve smokeStartSize;
         public float smokeWidth;
         public int smokeSeed;
         public float impactGroundY, impactHoldEndTime;
@@ -1659,6 +1685,7 @@ public sealed class BurstSequenceController : MonoBehaviour
     private bool stage2RainPrepared;
     private float preparedRainStart, preparedRainEnd, preparedImpactStart, preparedImpactEnd;
     private Transform rainForeground, rainClose, rainMid, rainFar;
+    private readonly Material[] rainShockMaterials = new Material[3];
     private readonly Dictionary<Material,Material> rainSmokeMaterials = new Dictionary<Material,Material>();
     private static readonly int RainBrightnessId = Shader.PropertyToID("_RainBrightness");
     private static readonly int FireAgeScaleId = Shader.PropertyToID("_FireAgeScale");
@@ -1825,6 +1852,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         {
             Evaluate(currentTime);
         }
+        if (Application.isPlaying && stage2RainPrepared) CollectRainFireballs();
     }
 
     public void Play()
@@ -3387,6 +3415,16 @@ public sealed class BurstSequenceController : MonoBehaviour
     public void RestoreMeteorSwarm()
     {
         fracturedGround.Dispose();
+        trailSource = null;
+        Array.Clear(rainBalls,0,rainBalls.Length);
+        Array.Clear(ballBuffers,0,ballBuffers.Length);
+        foreach (var pool in rainTrails)
+        {
+            pool.ps = null;
+            pool.particles = Array.Empty<ParticleSystem.Particle>();
+            pool.data.Clear();
+            pool.capacity = 0;
+        }
         rainImpactGroup = impactPlane = null;
         burstFire = null;
         burstFireTime = -1f;
@@ -3446,6 +3484,14 @@ public sealed class BurstSequenceController : MonoBehaviour
             else DestroyImmediate(mat);
         }
         rainSmokeMaterials.Clear();
+        for (int i = 0; i < rainShockMaterials.Length; i++)
+        {
+            Material mat = rainShockMaterials[i];
+            if (mat == null) continue;
+            if (Application.isPlaying) Destroy(mat);
+            else DestroyImmediate(mat);
+            rainShockMaterials[i] = null;
+        }
         rainForeground = rainClose = rainMid = rainFar = null;
         swarmPoolTemplateRef = rainPoolTemplateRef = rainPoolSmokeSource = null;
         rainPoolFirstSlot = rainPoolCount = 0;
@@ -3456,6 +3502,13 @@ public sealed class BurstSequenceController : MonoBehaviour
     private void HideAllSwarmSlots()
     {
         fracturedGround.Hide();
+        foreach (var ps in rainBalls) if (ps != null) ps.Clear(false);
+        foreach (var pool in rainTrails)
+        {
+            pool.capacity = 0;
+            pool.data.Clear();
+            if (pool.ps != null) pool.ps.Clear(false);
+        }
         stage2RainPrepared = false;
         burstFireTime = -1f;
         if (burstFire != null && burstFire.gameObject.activeSelf)
@@ -3530,6 +3583,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         Transform rainSmokeSource = rainPoolCount > 0 ? rainPoolSmokeSource : null;
         if (rainSmokeSource == template || (rainSmokeSource != null && !rainSmokeSource.TryGetComponent<ParticleSystem>(out _))) rainSmokeSource = null;
         if (rainPoolCount > 0 && rainSmokeSource == null) rainSmokeSource = template.Find("Prefab_Smoke_Normal_Based_Lit_2");
+        if (rainSmokeSource != null) trailSource = rainSmokeSource.GetComponent<ParticleSystem>();
         int smokeChildIndex = rainSmokeSource != null && rainSmokeSource.parent == template ? rainSmokeSource.GetSiblingIndex() : -1;
 
         try
@@ -3547,15 +3601,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                 SetHideFlagsRecursive(cloneGo, HideFlags.HideAndDontSave);
 
                 Transform cloneTf = cloneGo.transform;
-                ParticleSystem rainSmoke = null;
-                if (isRainSlot && (!shockOnly || layer == 1) && rainSmokeSource != null)
-                {
-                    Transform smoke = !shockOnly && smokeChildIndex >= 0 ? cloneTf.GetChild(smokeChildIndex) : Instantiate(rainSmokeSource,cloneTf,false);
-                    if (shockOnly) smoke.localPosition = Vector3.zero;
-                    SetHideFlagsRecursive(smoke.gameObject,HideFlags.HideAndDontSave);
-                    smoke.gameObject.SetActive(true);
-                    rainSmoke = smoke.GetComponent<ParticleSystem>();
-                }
+                if (isRainSlot && !shockOnly && smokeChildIndex >= 0) cloneTf.GetChild(smokeChildIndex).gameObject.SetActive(false);
                 Transform cloneRock = shockOnly ? null : FindMeteorRockChild(cloneTf);
                 SwarmSlot slot = new SwarmSlot
                 {
@@ -3564,8 +3610,6 @@ public sealed class BurstSequenceController : MonoBehaviour
                     savedRockLocalRot = cloneRock != null ? cloneRock.localRotation : Quaternion.identity,
                     baseScale = cleanScale,
                     particles = cloneTf.GetComponentsInChildren<ParticleSystem>(includeInactive: true),
-                    rainSmoke = rainSmoke,
-                    rainSmokeRenderer = rainSmoke != null ? rainSmoke.GetComponent<ParticleSystemRenderer>() : null,
                     particlesRefreshedAfterEnable = false,
                     bowShock = cloneTf.GetComponentInChildren<MeteorBowShock>(includeInactive: true),
                     fragments = cloneTf.GetComponentInChildren<MeteorSecondaryFragments>(includeInactive: true)
@@ -3729,8 +3773,8 @@ public sealed class BurstSequenceController : MonoBehaviour
                 bool slowMid = layer == 1 && !midImpact;
                 bool backMid = slowMid && (midSlow & 1) == 0; // 非落地中景前后交错，后排只保留激波
                 if (slowMid) midSlow++;
-                float widthScale = layer == 2 ? 0.35f * rain.rainWidthScale : slowMid ? 0.64f * rain.rainWidthScale : 1f;
-                Vector4 tint = layer == 2 ? new Vector4(0.42f * rain.farTintBrightness,0.24f * rain.farTintBrightness,0.13f * rain.farTintBrightness,0.48f) : slowMid ? new Vector4(0.65f,0.49f,0.31f,0.72f) : Vector4.one;
+                float widthScale = layer == 2 ? 0.35f * rain.rainWidthScale : slowMid ? 0.64f * rain.rainWidthScale : midImpact ? 0.80f : 1f;
+                Vector4 tint = layer == 2 ? new Vector4(0.42f * rain.farTintBrightness,0.24f * rain.farTintBrightness,0.13f * rain.farTintBrightness,0.48f) : slowMid ? new Vector4(0.65f,0.49f,0.31f,0.72f) : midImpact ? new Vector4(0.90f,0.82f,0.76f,0.90f) : Vector4.one;
                 if (layer < 2)
                 {
                     Transform parent = backMid ? swarmPoolRoot.transform : layer == 1 ? rainMid : close ? rainClose : rainForeground;
@@ -3850,21 +3894,9 @@ public sealed class BurstSequenceController : MonoBehaviour
                 }
                 slot.root.rotation = Quaternion.LookRotation(slot.rainFrom - slot.rainTo,basis.forward); // 局部 -Z 指向飞行方向
                 slot.root.localScale = close ? size / rain.closeRatio : size; // 抵消父级缩放，保留实际尺寸
-                if (layer == 1 && slot.rainSmoke != null)
-                {
-                    slot.rainSmoke.gameObject.SetActive(rain.midSmoke && !backMid);
-                    var smokeRenderer = slot.rainSmoke.GetComponent<ParticleSystemRenderer>();
-                    if (smokeRenderer != null)
-                    {
-                        editMpb ??= new MaterialPropertyBlock();
-                        smokeRenderer.GetPropertyBlock(editMpb);
-                        editMpb.SetVector("_RainTint",tint);
-                        editMpb.SetFloat("_MidTrail",1f);
-                        smokeRenderer.SetPropertyBlock(editMpb);
-                    }
-                    slot.particlesRefreshedAfterEnable = true; // 保留建池时缓存的粒子，重新开启时无需查找
-                }
-                if (slot.rainSmoke != null && (layer != 1 || slot.rainSmoke.gameObject.activeSelf))
+                slot.drawTrail = trailSource != null && (layer == 0 || (layer == 1 && rain.midSmoke && !backMid));
+                slot.trailMid = layer == 1 ? (midImpact ? 0.55f : 1f) : 0f;
+                if (slot.drawTrail)
                 {
                     slot.smokeWidth = layer == 0 ? rain.smokeWidth : rain.midSmokeWidth * widthScale;
                     slot.smokeSeed = seed ^ index;
@@ -4097,27 +4129,49 @@ public sealed class BurstSequenceController : MonoBehaviour
                 }
                 PrepareImpactBurst(slot,size,SwarmHash01(seed,i,25));
             }
-            ParticleSystem smoke = slot.rainSmoke;
-            if (smoke == null || !smoke.gameObject.activeSelf) continue;
-            var main = smoke.main;
-            var original = slot.smokeStartSize;
-            bool twoSizes = original.mode == ParticleSystemCurveMode.TwoConstants;
-            float minSize = twoSizes ? Mathf.Min(original.constantMin,original.constantMax) : slot.rainSmokeSize;
-            float unit = Mathf.Max(0.001f,minSize * Mathf.Abs(smoke.transform.localScale.x * slot.root.localScale.x));
-            float distance = Mathf.Max(0.01f,Vector3.Distance(slot.rainFrom,slot.rainTo));
+            if (!slot.drawTrail) continue;
+            var main = trailSource.main;
             bool midTrail = i >= rain.near.count;
+            var original = main.startSize;
+            float minSize = original.mode == ParticleSystemCurveMode.TwoConstants ? Mathf.Min(original.constantMin,original.constantMax) : main.startSizeMultiplier;
+            float sourceScale = Mathf.Abs(trailSource.transform.localScale.x);
+            float unit = Mathf.Max(0.001f,minSize * sourceScale * Mathf.Abs(slot.root.localScale.x));
+            float distance = Mathf.Max(0.01f,Vector3.Distance(slot.rainFrom,slot.rainTo));
+            float effectiveWidth = slot.smokeWidth * (slot.isImpact ? cfg.trailWidthScale : 1f);
             int limit = slot.isImpact ? (midTrail ? 1592 : 1992) : (midTrail ? 1023 : 511);
-            float samplesPerSize = midTrail ? 5.5f : 2.2f; // 中景寿命曲线最窄约 0.59 倍，按遮罩亮部加密。
-            int intervals = Mathf.Clamp(Mathf.CeilToInt(samplesPerSize * distance / Mathf.Max(0.001f,unit * slot.smokeWidth)),55,limit);
-            float width = midTrail ? slot.smokeWidth : Mathf.Max(slot.smokeWidth,2.2f * distance / (intervals * unit)); // 中景达到预算上限也不加粗。
-            if (twoSizes) main.startSize = new ParticleSystem.MinMaxCurve(original.constantMin * width,original.constantMax * width);
-            else main.startSizeMultiplier = slot.rainSmokeSize * width;
-            main.startLifetimeMultiplier = slot.rainSmokeLife * rain.smokeLifetime;
-            main.maxParticles = intervals + 1;
-            var emission = smoke.emission;
-            emission.rateOverTime = 0f;
-            emission.rateOverDistance = intervals / distance;
+            float samplesPerSize = midTrail ? (slot.isImpact ? 2.8f : 5.5f) : (slot.isImpact ? 2f : 2.2f); // 中景寿命曲线最窄约 0.59 倍，按遮罩亮部加密。
+            int intervals = Mathf.Clamp(Mathf.CeilToInt(samplesPerSize * distance / Mathf.Max(0.001f,unit * effectiveWidth)),55,limit);
+            float width = (midTrail || slot.isImpact) ? effectiveWidth : Mathf.Max(effectiveWidth,2.2f * distance / (intervals * unit)); // 中景达到预算上限也不加粗。
+            slot.trailIntervals = intervals;
+            slot.trailWidth = width * sourceScale;
+            rainTrails[slot.isImpact ? 1 : 0].capacity += intervals + 1;
+            if (slot.trailSamples == null || slot.trailSamples.Length <= intervals) slot.trailSamples = new TrailSample[intervals + 1];
+            var lifetime = main.startLifetime;
+            var color = main.startColor;
+            float life = Mathf.Max(0.05f,(slot.rainEndTime - slot.rainStartTime) * cfg.trailLifeRatio);
+            float speed = slot.rainInitialSpeed, flight = slot.rainEndTime - slot.rainStartTime;
+            Vector3 right = slot.root.right, up = slot.root.up;
+            for (int j = 0; j <= intervals; j++)
+            {
+                ref var sample = ref slot.trailSamples[j];
+                float random = SwarmHash01(slot.smokeSeed,j,20);
+                sample.life = slot.isImpact ? life * Mathf.Lerp(0.92f,1.08f,random) : lifetime.Evaluate(0f,random) * rain.smokeLifetime;
+                sample.size = original.Evaluate(0f,SwarmHash01(slot.smokeSeed,j,21));
+                sample.color = color.Evaluate(SwarmHash01(slot.smokeSeed,j,22),SwarmHash01(slot.smokeSeed,j,23));
+                sample.angle = 360f * SwarmHash01(slot.smokeSeed,j,18);
+                sample.offset = (j + (j > 0 && j < intervals ? (SwarmHash01(slot.smokeSeed,j,19) - 0.5f) * 0.1f : 0f)) / intervals;
+                sample.seed = 1u + (uint)(SwarmHash01(slot.smokeSeed,j,24) * 16777215f);
+                // 每颗烟固定在轨迹上的发射点，用距离进度反解出生时间，回拖时也能重现。
+                float t = sample.offset;
+                float emitted = slot.isImpact ? t : 2f * t / (speed + Mathf.Sqrt(speed * speed + 4f * (1f - speed) * t));
+                sample.birthTime = flight * emitted;
+                sample.spin = Mathf.Lerp(-95f,95f,SwarmHash01(slot.smokeSeed,j,25));
+                float phase = sample.angle * Mathf.Deg2Rad;
+                sample.drift = (right * Mathf.Cos(phase) + up * Mathf.Sin(phase)) * Mathf.Lerp(0.06f,0.22f,SwarmHash01(slot.smokeSeed,j,26));
+            }
         }
+        PrepareRainTrailPool(rainTrails[0],false,3f / rain.fireDuration);
+        PrepareRainTrailPool(rainTrails[1],true,cfg.trailFireScale);
         if (rainForeground != null) rainForeground.localScale = Vector3.one * foregroundScale; // 砸地槽位已转世界空间，保留原落点
         if (cfg.burstEnabled && burstMaterial != null)
         {
@@ -4194,12 +4248,22 @@ public sealed class BurstSequenceController : MonoBehaviour
         {
             slot.bowShock.enableLod = true;
             slot.bowShock.forceLodPreview = layer;
+            // 每个固定 LOD 共享一份材质，远到近连续绘制，保留烟尾和爆炸的队列顺序。
+            var shockRenderer = slot.bowShock.GetComponent<MeshRenderer>();
+            Material source = shockRenderer.sharedMaterial;
+            if (source != null)
+            {
+                if (rainShockMaterials[layer] == null)
+                    rainShockMaterials[layer] = new Material(source) { hideFlags = HideFlags.HideAndDontSave, enableInstancing = true, renderQueue = source.renderQueue + 2 - layer };
+                shockRenderer.sharedMaterial = rainShockMaterials[layer];
+            }
             slot.bowShock.shellLength = 17f;
             slot.bowShock.tailFlare = 0.16f;
         }
         if (layer == 0 && slot.fragments != null)
         {
             slot.fragments.followRainParent = true;
+            slot.fragments.poolFireballs = true;
             slot.fragments.fireballMaterial = GetRainMaterial(slot.fragments.fireballMaterial);
             slot.fragments.trailMaterial = GetRainMaterial(slot.fragments.trailMaterial);
             slot.fragments.debrisMaterial = GetRainMaterial(slot.fragments.debrisMaterial);
@@ -4209,7 +4273,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             if (ps == null) continue;
             var main = ps.main;
             main.prewarm = false;
-            if (layer == 0 || (layer == 1 && ps == slot.rainSmoke))
+            if (layer == 0)
             {
                 main.scalingMode = ParticleSystemScalingMode.Hierarchy;
                 main.customSimulationSpace = slot.root.parent;
@@ -4219,69 +4283,202 @@ public sealed class BurstSequenceController : MonoBehaviour
                 main.simulationSpace = ParticleSystemSimulationSpace.Custom;
             }
             else main.simulationSpace = ParticleSystemSimulationSpace.World;
-            if (ps != slot.rainSmoke)
-            {
-                main.maxParticles = Mathf.Min(main.maxParticles,layer == 0 ? 24 : layer == 1 ? 14 : 8);
-                continue;
-            }
-            slot.rainSmokeSize = main.startSizeMultiplier;
-            slot.smokeStartSize = main.startSize;
-            slot.rainSmokeLife = main.startLifetimeMultiplier;
-            main.startRotation3D = false;
-            main.startRotation = new ParticleSystem.MinMaxCurve(0f,2f * Mathf.PI);
-            var renderer = ps.GetComponent<ParticleSystemRenderer>();
-            if (renderer != null)
-            {
-                renderer.renderMode = ParticleSystemRenderMode.Billboard;
-                renderer.alignment = ParticleSystemRenderSpace.View;
-            }
+            main.maxParticles = Mathf.Min(main.maxParticles,layer == 0 ? 24 : layer == 1 ? 14 : 8);
         }
     }
 
-    private static void PreviewStage2RainSmoke(SwarmSlot slot,float u,float progress,float afterHit = 0f)
-    {
-        ParticleSystem smoke = slot.rainSmoke;
-        if (smoke == null || !smoke.gameObject.activeInHierarchy) return;
+    //--------------------第二镜共享烟尾--------------------
+    //--------------------第二镜次生火球--------------------
+    private readonly ParticleSystem[] rainBalls = new ParticleSystem[3];
+    private readonly ParticleSystem.Particle[][] ballBuffers = new ParticleSystem.Particle[3][];
+    private readonly int[] ballCounts = new int[3];
+    private readonly ParticleSystem.Particle[] ballScratch = new ParticleSystem.Particle[40];
 
-        Vector3 path = slot.rainTo - slot.rainFrom;
-        int capacity = smoke.main.maxParticles;
-        float spacingInPath = 1f / Mathf.Max(capacity - 1,1);
-        int count = Mathf.Min(capacity,Mathf.FloorToInt(progress / spacingInPath) + 1);
-        if (slot.rainPreviewParticles == null || slot.rainPreviewParticles.Length < capacity)
-            slot.rainPreviewParticles = new ParticleSystem.Particle[capacity];
-        bool impact = slot.isImpact;
-        if (impact)
+    private void CollectRainFireballs()
+    {
+        Array.Clear(ballCounts,0,ballCounts.Length);
+        for (int i = rainPoolFirstSlot; i < rainPoolFirstSlot + rainPoolNear; i++)
         {
-            int missing = count - smoke.particleCount;
-            if (missing > 0) smoke.Emit(missing);
-            count = Mathf.Min(count,smoke.GetParticles(slot.rainPreviewParticles));
+            var fragments = swarmSlots[i].fragments;
+            if (fragments == null || !fragments.isActiveAndEnabled) continue;
+            var source = fragments.RainFireballs;
+            int lod = fragments.CurrentLodLevel;
+            if (source == null || (uint)lod >= rainBalls.Length) continue;
+            int count = source.GetParticles(ballScratch);
+            if (count == 0) continue;
+            if (rainBalls[lod] == null)
+            {
+                var ps = rainBalls[lod] = Instantiate(source,swarmPoolRoot.transform,false);
+                ps.name = "RainFireballPool_LOD" + lod;
+                SetHideFlagsRecursive(ps.gameObject,HideFlags.HideAndDontSave);
+                ps.Stop(false,ParticleSystemStopBehavior.StopEmittingAndClear);
+                ps.transform.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
+                ps.transform.localScale = Vector3.one;
+                var main = ps.main;
+                main.playOnAwake = false;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.scalingMode = ParticleSystemScalingMode.Local;
+                main.maxParticles = rainPoolNear * ballScratch.Length;
+                ballBuffers[lod] = new ParticleSystem.Particle[main.maxParticles];
+                var emission = ps.emission;
+                emission.enabled = false;
+                var trails = ps.trails;
+                trails.enabled = false;
+                var noise = ps.noise;
+                noise.enabled = false;
+                var renderer = ps.GetComponent<ParticleSystemRenderer>();
+                renderer.renderMode = ParticleSystemRenderMode.Stretch;
+                renderer.sharedMaterials = new[] { fragments.fireballMaterial };
+                renderer.sortMode = ParticleSystemSortMode.Distance;
+                editMpb ??= new MaterialPropertyBlock();
+                editMpb.Clear();
+                editMpb.SetFloat("_LodTier",lod);
+                renderer.SetPropertyBlock(editMpb);
+            }
+            var settings = source.main;
+            var space = settings.simulationSpace;
+            Transform basis = space == ParticleSystemSimulationSpace.Local ? source.transform : space == ParticleSystemSimulationSpace.Custom ? settings.customSimulationSpace : null;
+            Matrix4x4 matrix = basis != null ? basis.localToWorldMatrix : Matrix4x4.identity;
+            float scale = Mathf.Abs(settings.scalingMode == ParticleSystemScalingMode.Hierarchy ? source.transform.lossyScale.x : source.transform.localScale.x);
+            for (int j = 0; j < count; j++)
+            {
+                var particle = ballScratch[j];
+                particle.position = matrix.MultiplyPoint3x4(particle.position);
+                particle.velocity = matrix.MultiplyVector(particle.velocity);
+                particle.startSize *= scale;
+                ballBuffers[lod][ballCounts[lod]++] = particle;
+            }
         }
-        else
+        for (int lod = 0; lod < rainBalls.Length; lod++)
         {
-            smoke.Stop(false,ParticleSystemStopBehavior.StopEmittingAndClear);
-            smoke.Emit(count);
-            count = smoke.GetParticles(slot.rainPreviewParticles);
+            var ps = rainBalls[lod];
+            if (ps == null) continue;
+            if (ballCounts[lod] > 0) ps.SetParticles(ballBuffers[lod],ballCounts[lod]);
+            else if (ps.particleCount > 0) ps.Clear(false);
         }
-        int alive = 0;
-        float speed = slot.rainInitialSpeed, flightTime = slot.rainEndTime - slot.rainStartTime;
-        for (int i = 0; i < count; i++)
+    }
+
+    private sealed class RainTrailPool
+    {
+        public ParticleSystem ps;
+        public ParticleSystem.Particle[] particles = Array.Empty<ParticleSystem.Particle>();
+        public readonly List<Vector4> data = new List<Vector4>();
+        public int capacity;
+
+        public void Reserve()
         {
-            ParticleSystem.Particle particle = slot.rainPreviewParticles[i];
-            float offset = i;
-            particle.rotation3D = new Vector3(0f,0f,360f * SwarmHash01(slot.smokeSeed,i,18));
-            if (i > 0 && i < capacity - 1) offset += (SwarmHash01(slot.smokeSeed,i,19) - 0.5f) * 0.1f;
-            float pathProgress = Mathf.Max(0f,progress - offset * spacingInPath);
-            float previousU = 2f * pathProgress / (speed + Mathf.Sqrt(speed * speed + 4f * (1f - speed) * pathProgress));
-            particle.position = slot.rainFrom + path * pathProgress;
-            particle.remainingLifetime = particle.startLifetime - Mathf.Max(0f,(u - previousU) * flightTime);
+            if (capacity <= particles.Length) return;
+            particles = new ParticleSystem.Particle[capacity];
+            data.Capacity = capacity;
+            var main = ps.main;
+            main.maxParticles = capacity;
+        }
+
+        public void Submit()
+        {
+            if (ps == null) return;
+            if (data.Count == 0)
+            {
+                if (ps.particleCount != 0) ps.Clear(false);
+                return;
+            }
+            ps.SetParticles(particles,data.Count);
+            ps.SetCustomParticleData(data,ParticleSystemCustomData.Custom1);
+            data.Clear();
+        }
+    }
+
+    private readonly RainTrailPool[] rainTrails = { new RainTrailPool(),new RainTrailPool() };
+    private ParticleSystem trailSource;
+
+    private void PrepareRainTrailPool(RainTrailPool pool,bool impact,float fireScale)
+    {
+        if (pool.capacity == 0) return;
+        if (pool.ps == null)
+        {
+            var ps = pool.ps = Instantiate(trailSource,swarmPoolRoot.transform,false);
+            ps.name = impact ? "RainImpactSmokePool" : "RainSmokePool";
+            SetHideFlagsRecursive(ps.gameObject,HideFlags.HideAndDontSave);
+            ps.transform.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
+            ps.transform.localScale = Vector3.one;
+            ps.gameObject.SetActive(true);
+            ps.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.playOnAwake = false;
+            main.prewarm = false;
+            main.stopAction = ParticleSystemStopAction.None;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.scalingMode = ParticleSystemScalingMode.Local;
+            main.startRotation3D = false;
+            var emission = ps.emission;
+            emission.enabled = false;
+            var custom = ps.customData;
+            custom.enabled = false;
             if (impact)
             {
-                particle.remainingLifetime -= afterHit;
-                if (particle.remainingLifetime <= 0f) continue;
+                var size = ps.sizeOverLifetime;
+                size.size = ImpactSmokeSizeCurve;
+                size.enabled = true;
+                var color = ps.colorOverLifetime;
+                color.color = ImpactSmokeColorGradient;
+                color.enabled = true;
             }
-            slot.rainPreviewParticles[alive++] = particle;
+            var renderer = ps.GetComponent<ParticleSystemRenderer>();
+            renderer.renderMode = ParticleSystemRenderMode.Billboard;
+            renderer.alignment = ParticleSystemRenderSpace.View;
+            renderer.sortMode = ParticleSystemSortMode.Distance;
+            renderer.sharedMaterial = GetRainMaterial(renderer.sharedMaterial);
+            renderer.SetActiveVertexStreams(new List<ParticleSystemVertexStream>
+            {
+                ParticleSystemVertexStream.Position,ParticleSystemVertexStream.Tangent,ParticleSystemVertexStream.Normal,ParticleSystemVertexStream.Color,
+                ParticleSystemVertexStream.UV,ParticleSystemVertexStream.AgePercent,ParticleSystemVertexStream.Center,ParticleSystemVertexStream.SizeXY,ParticleSystemVertexStream.Custom1XY
+            });
         }
-        smoke.SetParticles(slot.rainPreviewParticles,alive); // 拖时间轴时按经过的路径补齐，避免只在当前位置出一个烟团。
+        pool.Reserve();
+        var r = pool.ps.GetComponent<ParticleSystemRenderer>();
+        editMpb ??= new MaterialPropertyBlock();
+        r.GetPropertyBlock(editMpb);
+        editMpb.SetFloat("_PooledTrail",1f);
+        editMpb.SetFloat(FireAgeScaleId,fireScale);
+        editMpb.SetFloat(RainBrightnessId,Mathf.Max(0f,Stage2Rain.masterBrightness));
+        r.SetPropertyBlock(editMpb);
+    }
+
+    private void AppendRainTrail(SwarmSlot slot,float u,float progress,float afterHit,float fade)
+    {
+        if (!slot.drawTrail || progress <= 0f || fade <= 0f) return;
+        var pool = rainTrails[slot.isImpact ? 1 : 0];
+        int intervals = slot.trailIntervals;
+        float elapsed = u * (slot.rainEndTime - slot.rainStartTime) + afterHit;
+        Vector3 start = slot.rainFrom, path = slot.rainTo - start;
+        if (!slot.isImpact)
+        {
+            var parent = slot.root.parent;
+            start = parent.TransformPoint(start);
+            path = parent.TransformVector(path);
+        }
+        float scale = Mathf.Abs(slot.root.lossyScale.x) * slot.trailWidth;
+        Vector4 custom = new Vector4(fade,slot.trailMid,0f,0f);
+        int count = Mathf.Min(intervals + 1,Mathf.FloorToInt(progress * intervals + 0.05f) + 1);
+        for (int i = 0; i < count; i++)
+        {
+            ref var sample = ref slot.trailSamples[i];
+            if (sample.offset > progress) break;
+            float age = Mathf.Max(0f,elapsed - sample.birthTime);
+            float remaining = sample.life - age;
+            if (remaining <= 0f) continue;
+            ref var particle = ref pool.particles[pool.data.Count];
+            particle.startSize = sample.size * scale;
+            float age01 = age / sample.life;
+            float spread = age01 * (2f - age01); // 轻微横向散开，火头保持紧实
+            particle.position = start + path * sample.offset + (sample.drift + Vector3.up * (0.16f * age01)) * (particle.startSize * spread);
+            particle.startColor = sample.color;
+            particle.rotation = sample.angle + sample.spin * age;
+            particle.randomSeed = sample.seed;
+            particle.startLifetime = sample.life;
+            particle.remainingLifetime = remaining;
+            pool.data.Add(custom);
+        }
     }
 
     //--------------------第二镜陨石雨砸地--------------------
@@ -4458,7 +4655,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         {
             Shader shader = Resources.Load<Shader>("Stage2MeteorBurst");
             if (shader == null) return;
-            burstMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            burstMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave, enableInstancing = true };
             burstBlock = new MaterialPropertyBlock();
             var vertices = new List<Vector3>();
             var indices = new List<int>();
@@ -4517,6 +4714,8 @@ public sealed class BurstSequenceController : MonoBehaviour
             slot.burst.receiveShadows = false;
         }
         slot.burst.enabled = false;
+        slot.burst.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; // 自发光爆炸不读取探针，复用时也保持一致。
+        slot.burst.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
         slot.burst.transform.position = slot.rainTo + Vector3.up * 0.035f;
         slot.burst.transform.localScale = Vector3.one * size;
         slot.burstSeed = seed;
@@ -4531,6 +4730,8 @@ public sealed class BurstSequenceController : MonoBehaviour
         }
         if (style.ridgeScale <= 0.001f) return;
         if (slot.burstRidges == null) slot.burstRidges = CreateRidges("Impact Ridges");
+        slot.burstRidges.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; // 石板用程序化着色，避免不同探针拆分实例批次
+        slot.burstRidges.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
         slot.burstRidges.enabled = false;
         slot.burstRidges.transform.position = slot.rainTo;
         slot.burstRidges.transform.localScale = Vector3.one * size;
@@ -4652,22 +4853,10 @@ public sealed class BurstSequenceController : MonoBehaviour
         }
     }
 
-    private static readonly int ImpactTrailFadeId = Shader.PropertyToID("_ImpactTrailFade");
-    private void SetImpactFade(SwarmSlot slot,float bowFade,float smokeFade)
-    {
-        if (slot.bowShock != null) slot.bowShock.SetImpactFade(bowFade);
-        if (slot.rainSmokeRenderer == null || Mathf.Approximately(slot.lastSmokeFade,smokeFade)) return;
-        editMpb ??= new MaterialPropertyBlock();
-        slot.rainSmokeRenderer.GetPropertyBlock(editMpb);
-        editMpb.SetFloat(ImpactTrailFadeId,smokeFade);
-        slot.rainSmokeRenderer.SetPropertyBlock(editMpb);
-        slot.lastSmokeFade = smokeFade;
-    }
-
     private void SetImpactHidden(SwarmSlot slot,bool hidden)
     {
         slot.impactHidden = hidden;
-        if (!hidden) SetImpactFade(slot,1f,1f);
+        if (!hidden && slot.bowShock != null) slot.bowShock.SetImpactFade(1f);
         foreach (var r in slot.bodyRenderers)
         {
             if (!r) continue;
@@ -4754,7 +4943,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                 if (slot.root.gameObject.activeSelf)
                 {
                     float fade = age < 0f ? 1f : 0f;
-                    SetImpactFade(slot,fade,fade);
+                    if (slot.bowShock != null) slot.bowShock.SetImpactFade(fade);
                     slot.root.gameObject.SetActive(false);
                 }
                 slot.wasVisibleInPlay = false;
@@ -4783,14 +4972,15 @@ public sealed class BurstSequenceController : MonoBehaviour
                 float fadeT = hit ? Mathf.Clamp01(afterHit / hold) : 0f;
                 float bowFade = 1f - Mathf.SmoothStep(0f,1f,fadeT / 0.55f);
                 float smokeFade = 1f - Mathf.SmoothStep(0f,1f,(fadeT - 0.05f) / 0.95f);
-                SetImpactFade(slot,bowFade,smokeFade);
+                if (slot.bowShock != null) slot.bowShock.SetImpactFade(bowFade);
+                if (playing || track.impactSimulate) AppendRainTrail(slot,u,u,afterHit,smokeFade);
                 if ((playing && resetImpact) || (!playing && track.impactSimulate && (resetImpact || age != slot.lastAgeInPlay)))
                 {
                     foreach (var ps in slot.particles)
                     {
                         if (!ps || !ps.gameObject.activeInHierarchy) continue;
                         if (resetImpact) ps.Clear(false);
-                        if (ps != slot.rainSmoke && (!playing || hit || age > Time.deltaTime))
+                        if (!playing || hit || age > Time.deltaTime)
                         {
                             var emission = ps.emission;
                             emission.enabled = true;
@@ -4804,14 +4994,14 @@ public sealed class BurstSequenceController : MonoBehaviour
                         }
                         if (playing) ps.Play(false);
                     }
-                    PreviewStage2RainSmoke(slot,u,u,afterHit);
                 }
                 slot.wasVisibleInPlay = true;
                 slot.lastAgeInPlay = age;
                 AccumulateLodStat(ref stats,slot.bowShock);
                 continue;
             }
-            if (slot.particles.Length == 0 || (slot.rainSmoke != null && !slot.rainSmoke.gameObject.activeSelf))
+            if (playing || track.simulateParticlesInEditMode) AppendRainTrail(slot,u,progress,0f,1f);
+            if (slot.particles.Length == 0)
             {
                 AccumulateLodStat(ref stats,slot.bowShock);
                 continue;
@@ -4828,18 +5018,17 @@ public sealed class BurstSequenceController : MonoBehaviour
                 foreach (ParticleSystem ps in slot.particles)
                 {
                     if (ps == null || !ps.gameObject.activeInHierarchy) continue;
-                    if (ps == slot.rainSmoke) continue;
                     ps.Simulate(Mathf.Min(age,0.45f),withChildren:false,restart:true,fixedTimeStep:false);
                     if (playing) ps.Play(false);
                 }
-                PreviewStage2RainSmoke(slot,u,progress);
-                if (playing && slot.rainSmoke != null && slot.rainSmoke.gameObject.activeInHierarchy) slot.rainSmoke.Play(false);
                 slot.lastAgeInPlay = age;
             }
             else if (playing) slot.lastAgeInPlay = age;
             slot.wasVisibleInPlay = true;
             AccumulateLodStat(ref stats,slot.bowShock);
         }
+        foreach (var pool in rainTrails) pool.Submit();
+        if (!playing) CollectRainFireballs();
         if (useFire && rebuildFire) burstFire.SetParticles(burstFireBuffer,written);
         burstFireTime = useFire ? timeSec : -1f;
     }

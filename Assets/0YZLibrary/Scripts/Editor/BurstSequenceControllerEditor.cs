@@ -2771,6 +2771,9 @@ internal sealed class BurstTimelineGUI
             impact.fallDurationRange = RainRange("单颗下落时长（秒，快 / 慢）",impact.fallDurationRange,0.05f,5f);
             impact.nearDistanceRatio = EditorGUILayout.Slider("近景砸地距离倍率",impact.nearDistanceRatio,0.05f,1.5f);
             impact.trailFadeHold = EditorGUILayout.Slider("撞地留尾时长（秒）",impact.trailFadeHold,0f,6f);
+            impact.trailLifeRatio = EditorGUILayout.Slider("砸地拖尾寿命倍率",impact.trailLifeRatio,0.25f,2f);
+            impact.trailFireScale = EditorGUILayout.Slider("砸地火光衰减倍率",impact.trailFireScale,1f,6f);
+            impact.trailWidthScale = EditorGUILayout.Slider("砸地拖尾宽度倍率",impact.trailWidthScale,0.15f,1.2f);
             impact.burstEnabled = EditorGUILayout.Toggle("落地爆炸",impact.burstEnabled);
             if (impact.burstEnabled)
             {

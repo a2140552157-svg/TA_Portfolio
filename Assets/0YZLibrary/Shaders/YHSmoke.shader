@@ -2,6 +2,7 @@ Shader "Practice/SmokeSilhouette"
 {
     Properties
     {
+        [HideInInspector]_PooledTrail("共享烟尾",Float) = 0
         [HideInInspector]_ImpactTrailFade("砸地烟尾渐隐",Float) = 1
         [HideInInspector]_RainBrightness("陨石雨亮度总系数",Float) = 1
         _SmokeMask("烟雾遮罩",2D) = "white" {}
@@ -57,7 +58,7 @@ Shader "Practice/SmokeSilhouette"
             TEXTURE2D(WIND_SETTINGS_TexNoise);SAMPLER(samplerWIND_SETTINGS_TexNoise);
             
             CBUFFER_START(UnityPerMaterial)
-                float _RainBrightness, _ImpactTrailFade;
+                float _RainBrightness, _ImpactTrailFade, _PooledTrail;
             half4 _SmokeColor;
             float4 _Emission_Color;
             float4 _RainTint;
@@ -75,6 +76,7 @@ Shader "Practice/SmokeSilhouette"
                 float3 positionOS : POSITION;
                 float4 uv : TEXCOORD0; // xy 是图集 UV，z 是 AgePercent
                 float4 uv1 : TEXCOORD1;
+                float2 trail : TEXCOORD2; // Custom1.xy 为落地渐隐和中景连续度
                 half4 color : COLOR;
                 float3 normalOS :NORMAL;
                 float4 tangentOS : TANGENT;
@@ -88,7 +90,7 @@ Shader "Practice/SmokeSilhouette"
                 float3 normalWS : TEXCOORD2;
                 float4 tangentWS : TEXCOORD3; // w 已预乘 GetOddNegativeScale()
                 float4 positionWS : TEXCOORD4; // w 保存位移后的眼深
-                float2 fade : TEXCOORD5; // x 是近淡出，y 是风和软交界权重
+                float3 fade : TEXCOORD5; // x 是近淡出，y 是风和软交界权重
                 float3 fireRGB : TEXCOORD6;
                 #if !defined(_SMOKE_SPECULAR)
                 half3 ambientSH : TEXCOORD7;
@@ -147,15 +149,21 @@ Shader "Practice/SmokeSilhouette"
                 #ifdef UNITY_COLORSPACE_GAMMA
                 fireColor = LinearToSRGB(fireColor);
                 #endif
-                float impactFade = saturate(_ImpactTrailFade);
-                o.fade.x *= impactFade;
-                o.fireRGB = fireColor * fireWeight * (impactFade * impactFade * impactFade);
-                if (_RainTint.a < 1.0)
+                float midTrail = _PooledTrail > 0.5 ? v.trail.y : _MidTrail;
+                float4 rainTint = _RainTint;
+                if (_PooledTrail > 0.5 && midTrail > 0.0) rainTint = midTrail < 1.0 ? float4(0.90,0.82,0.76,0.90) : float4(0.65,0.49,0.31,0.72);
+                float impactFade = saturate(_PooledTrail > 0.5 ? v.trail.x : _ImpactTrailFade);
+                float wipeEdge = impactFade * 1.35 - 0.35;
+                float tailWipe = 1.0 - smoothstep(wipeEdge,wipeEdge + 0.35,age);
+                float fadeMul = impactFade * tailWipe;
+                o.fade.x *= fadeMul;
+                o.fireRGB = fireColor * fireWeight * (fadeMul * fadeMul * fadeMul);
+                if (rainTint.a < 1.0)
                 {
                     float screenY = 0.5 + 0.5 * _ProjectionParams.x * o.positionCS.y / max(o.positionCS.w,0.001);
-                    o.fade.x *= _RainTint.a * (1.0 - smoothstep(0.67,1.0,screenY));
-                    o.fireRGB *= _RainTint.rgb / _RainTint.a;
-                    o.color.rgb *= _RainTint.rgb;
+                    o.fade.x *= rainTint.a * (1.0 - smoothstep(0.67,1.0,screenY));
+                    o.fireRGB *= rainTint.rgb / rainTint.a;
+                    o.color.rgb *= rainTint.rgb;
                 }
                 #if !defined(_SMOKE_SPECULAR)
                 o.ambientSH = SampleSH(normalize(o.normalWS));
@@ -163,6 +171,7 @@ Shader "Practice/SmokeSilhouette"
 
                 // 广告牌粒子同片四顶点共享 AgePercent，连同纯 uniform PBR 参数整体迁至顶点（nointerpolation）
                 half tailT = smoothstep((half)_TailSoftenStart, 1.0h, saturate((half)age + (1.0h - (half)impactFade) * 0.55h));
+                o.fade.z = 0.65 * midTrail * (midTrail < 1.0 ? 1.0 - (float)tailT : 1.0); // 普通中景保留原补齐强度
                 float mipBias = (float)tailT * _TailMipBlur;
                 float tailFlatten = (float)tailT * _TailNormalFlatten;
                 o.tailPrecompA = float4(mipBias, exp2(mipBias), 1.0 - tailFlatten, lerp(0.6, 0.24, tailFlatten));
@@ -313,7 +322,7 @@ Shader "Practice/SmokeSilhouette"
                 float3 Fenv = F0 + (max(i.pbrPrecomp.y,F0) - F0) * viewGrazing;
                 float3 indirect = i.ambientSH * diffuseColor * (1.0 - Fenv) * 2;
                 #endif
-                half fireMask = lerp(mask.b,mask.a,0.65h * (half)_MidTrail); // 中景用烟雾轮廓补齐序列帧的暗斑，保留原来的年龄衰减。
+                half fireMask = lerp(mask.b,mask.a,(half)i.fade.z); // 中景用烟雾轮廓补齐序列帧的暗斑，保留原来的年龄衰减。
                 float3 emission = i.fireRGB * fireMask;
                 return half4((direct + indirect + emission) * _RainBrightness,alpha);
             }

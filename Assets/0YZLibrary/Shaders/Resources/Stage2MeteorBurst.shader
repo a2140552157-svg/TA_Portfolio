@@ -39,6 +39,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
             Cull Off
             HLSLPROGRAM
             #pragma target 3.5
+            #pragma multi_compile_instancing
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -50,7 +51,6 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
             TEXTURE2D(_NoiseTex);
             SAMPLER(sampler_NoiseTex);
             CBUFFER_START(UnityPerMaterial)
-                float4 _BurstData;
                 float4 _FgHoleOrigin, _FgHoleBounds;
                 float4 _CrackParams, _RidgeArmAngles; // 辐射半径、亮度、扩散时间、石板半径倍率
                 float4x4 _RidgeBends;
@@ -60,9 +60,19 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 float4 _WaveCore, _WaveSpot, _WaveRimStart, _WaveRimEnd;
                 float4 _BurstDome, _BurstFlow, _BurstRing, _BurstFlash;
                 float4 _VioletShape, _VioletTiming;
-                float4 _CloseFace; // 启用、辉光倍率、吞没起点、退光进度
-                float _BurstSeconds, _BurstViolet, _MidImpact;
+                float _BurstViolet;
             CBUFFER_END
+            UNITY_INSTANCING_BUFFER_START(Props)
+                UNITY_DEFINE_INSTANCED_PROP(float4, _BurstData)
+                UNITY_DEFINE_INSTANCED_PROP(float, _BurstSeconds)
+                UNITY_DEFINE_INSTANCED_PROP(float, _MidImpact)
+                UNITY_DEFINE_INSTANCED_PROP(float4, _CloseFace)
+            UNITY_INSTANCING_BUFFER_END(Props)
+            struct Attributes
+            {
+                float3 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
             struct Varyings
             {
                 float4 pos : SV_POSITION;
@@ -70,6 +80,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 half4 tint : TEXCOORD1;
                 float2 domeUV : TEXCOORD2;
                 float2 holeXZ : TEXCOORD3;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
             };
             float3 Random3(float x)
             {
@@ -82,10 +93,17 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 float fast = saturate(t / 0.15), expand = saturate((t - 0.15) / 0.40), drift = saturate((t - 0.55) / 0.45);
                 return 0.14 + fast * (0.80 - 0.22 * fast) + expand * (1.08 - 0.38 * expand) + 0.18 * drift * (2 - drift);
             }
-            Varyings Vert(float3 v : POSITION)
+            Varyings Vert(Attributes input)
             {
                 Varyings o;
-                float t = _BurstData.x, seed = _BurstData.y, id = v.z;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_TRANSFER_INSTANCE_ID(input,o);
+                float3 v = input.positionOS;
+                float4 burstData = UNITY_ACCESS_INSTANCED_PROP(Props,_BurstData);
+                float burstSeconds = UNITY_ACCESS_INSTANCED_PROP(Props,_BurstSeconds);
+                float midImpact = UNITY_ACCESS_INSTANCED_PROP(Props,_MidImpact);
+                float4 closeFace = UNITY_ACCESS_INSTANCED_PROP(Props,_CloseFace);
+                float t = burstData.x, seed = burstData.y, id = v.z;
                 float3 p = 0;
                 o.uv = v;
                 o.tint = 0;
@@ -94,11 +112,11 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 o.pos = float4(0,0,0,1);
                 if (id < -0.5)
                 {
-                    float ct = saturate(_BurstSeconds / max(_BurstCrater.y,0.05));
-                    if (_BurstCrater.x <= 0.001 || _BurstCrater.y <= 0.001 || _BurstSeconds < 0 || ct >= 1) return o;
-                    float expand = 1 - pow(1 - saturate(_BurstSeconds / 0.08),3);
+                    float ct = saturate(burstSeconds / max(_BurstCrater.y,0.05));
+                    if (_BurstCrater.x <= 0.001 || _BurstCrater.y <= 0.001 || burstSeconds < 0 || ct >= 1) return o;
+                    float expand = 1 - pow(1 - saturate(burstSeconds / 0.08),3);
                     float reach = _CrackParams.x;
-                    float spread = saturate((_BurstSeconds - 0.06) / max(0.01,_CrackParams.z));
+                    float spread = saturate((burstSeconds - 0.06) / max(0.01,_CrackParams.z));
                     float extent = lerp(0.25,1.0,expand) + (reach - 1) * spread;
                     float2 sc = float2(sin(seed * TWO_PI),cos(seed * TWO_PI));
                     p = float3(v.x,0,v.y) * (_BurstCrater.x * extent);
@@ -110,7 +128,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     o.domeUV = eye.xz * sc.y + float2(-eye.z,eye.x) * sc.x;
                     float2 delta = worldPos.xz - _FgHoleOrigin.xy, fwd = _FgHoleOrigin.zw;
                     o.holeXZ = float2(dot(delta,float2(fwd.y,-fwd.x)),dot(delta,fwd));
-                    o.tint = half4(ct,extent,eye.y,1 - smoothstep(lerp(0.72,0.78,saturate(_MidImpact)),1.0,ct));
+                    o.tint = half4(ct,extent,eye.y,1 - smoothstep(lerp(0.72,0.78,saturate(midImpact)),1.0,ct));
                     return o;
                 }
                 if (t >= 1.0) return o;
@@ -150,23 +168,23 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 else if (id < 2.7)
                 {
                     float engulf = 0;
-                    if (_CloseFace.x > 0.5)
+                    if (closeFace.x > 0.5)
                     {
                         float3 eye = TransformWorldToObject(GetCameraPositionWS());
                         eye.y /= max(_BurstDome.x,0.001);
                         float ratio = DomeRadius(t) / max(length(eye),0.05);
-                        engulf = smoothstep(_CloseFace.z,_CloseFace.z + 0.60,ratio) * smoothstep(0,0.10,t) * (1 - smoothstep(_CloseFace.w,_CloseFace.w + 0.33,t));
+                        engulf = smoothstep(closeFace.z,closeFace.z + 0.60,ratio) * smoothstep(0,0.10,t) * (1 - smoothstep(closeFace.w,closeFace.w + 0.33,t));
                     }
                     if (id < 2.5)
                     {
-                        float spread = lerp(1,0.18,_CloseFace.x) + 1.42 * engulf;
+                        float spread = lerp(1,0.18,closeFace.x) + 1.42 * engulf;
                         p = (right * v.x * 2.65 + up * v.y * 1.14) * spread + float3(0,0.15,0);
-                        float flash = 1 - smoothstep(0.18 * _BurstFlash.x,_BurstFlash.x,_BurstSeconds);
-                        o.tint.a = lerp(flash,engulf * _CloseFace.y * (0.22 + 0.78 * flash),_CloseFace.x);
+                        float flash = 1 - smoothstep(0.18 * _BurstFlash.x,_BurstFlash.x,burstSeconds);
+                        o.tint.a = lerp(flash,engulf * closeFace.y * (0.22 + 0.78 * flash),closeFace.x);
                     }
                     else
                     {
-                        o.tint.a = engulf * _CloseFace.y;
+                        o.tint.a = engulf * closeFace.y;
                         o.pos = o.tint.a > 0.002 ? float4(v.xy,UNITY_NEAR_CLIP_VALUE,1) : float4(0,0,0,1);
                         return o;
                     }
@@ -189,7 +207,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                         float age = saturate((t - delay) / (0.24 + h.z * 0.39));
                         bool steep = frac(id * 0.25) < 0.125;
                         float3 ray = normalize(dir + float3(0,0.18 + h.y * 1.65 + (steep ? 0.55 : 0),0));
-                        bool closeRay = _CloseFace.x > 0.5 && id < 7;
+                        bool closeRay = closeFace.x > 0.5 && id < 7;
                         if (closeRay) ray = SafeNormalize(view * 0.72 + right * ((frac(id * 0.5) - 0.25) * (1.2 + h.z)) + up * (0.28 + h.y * 0.65));
                         float3 side = SafeNormalize(cross(ray,view));
                         float width = closeRay ? 0.32 : (frac(id * 0.35) < 0.35 ? 0.26 : 0.09);
@@ -203,8 +221,8 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     {
                         //--------------------每个落点独立决定数量、喷射偏向和尺寸--------------------
                         float3 hMeteor = Random3(seed * 97.31 + 11.7);
-                        float count = _MidImpact > 0.5 ? 9 + floor(hMeteor.z * 7) : 14 + floor(hMeteor.z * 11);
-                        if (id - 43 >= count || _BurstData.w <= 0)
+                        float count = midImpact > 0.5 ? 9 + floor(hMeteor.z * 7) : 14 + floor(hMeteor.z * 11);
+                        if (id - 43 >= count || burstData.w <= 0)
                         {
                             o.tint = 0;
                             o.pos = float4(0,0,0,1);
@@ -261,7 +279,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                         float shrink = 1 - smoothstep(0.76,1,age);
                         p.xz = flyDir * (lerp(0.06,0.48,h4.z) + age * speed * drag);
                         p.y = (arcH * 4 * rise + 0.02) * (1 - age);
-                        p += stone * scale * _BurstData.w * shrink;
+                        p += stone * scale * burstData.w * shrink;
                         //--------------------朝下断面受火光，翻滚中逐渐冷却--------------------
                         half3 rock = lerp(half3(0.026,0.024,0.028),half3(0.068,0.048,0.038),h3.x);
                         float shade = 0.74 + 0.58 * dot(faceDir,float3(0.48,0.80,0.36));
@@ -315,6 +333,10 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
             }
             half4 Frag(Varyings i) : SV_Target
             {
+                UNITY_SETUP_INSTANCE_ID(i);
+                float4 burstData = UNITY_ACCESS_INSTANCED_PROP(Props,_BurstData);
+                float burstSeconds = UNITY_ACCESS_INSTANCED_PROP(Props,_BurstSeconds);
+                float midImpact = UNITY_ACCESS_INSTANCED_PROP(Props,_MidImpact);
                 half w = i.tint.a;
                 clip(w - 0.002h);
                 float2 uv = i.uv.xy;
@@ -323,7 +345,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 //--------------------地面裂坑--------------------
                 [branch] if (id < -0.5)
                 {
-                    float ct = i.tint.r, extent = i.tint.g, seed = _BurstData.y;
+                    float ct = i.tint.r, extent = i.tint.g, seed = burstData.y;
                     float r = length(uv), reach = _CrackParams.x;
                     clip(reach - r);
                     float front = 1 - smoothstep(0.90,1.0,r / max(extent,0.01));
@@ -341,7 +363,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     float pitMask = (1 - smoothstep(0.55,1.04,rJitter)) * front;
                     float3 viewDir = SafeNormalize(float3(i.domeUV.x,i.tint.b,i.domeUV.y));
                     float graze = 1 - smoothstep(0.03,0.28,abs(viewDir.y));
-                    float cool = saturate(lerp(ct * 1.15 + r * 0.45,ct * 0.92 + r * 0.34,saturate(_MidImpact)));
+                    float cool = saturate(lerp(ct * 1.15 + r * 0.45,ct * 0.92 + r * 0.34,saturate(midImpact)));
                     int arm = (int)floor(frac(ang / TWO_PI + 0.125) * 4) & 3;
                     float sa, ca;
                     sincos(_RidgeArmAngles[arm],sa,ca);
@@ -391,7 +413,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     float poolMask = 1 - smoothstep(0.72,1.0,poolR);
                     float poolRim = smoothstep(0.45,0.88,poolR) * poolMask;
                     float2 lavaUV = uv - parallax * lerp(0.035,0.009,saturate(r));
-                    float crust = SAMPLE_TEXTURE2D(_DomeFireTex,sampler_DomeFireTex,lavaUV * 2.7 + seed + _BurstSeconds * float2(0.032,-0.021)).r;
+                    float crust = SAMPLE_TEXTURE2D(_DomeFireTex,sampler_DomeFireTex,lavaUV * 2.7 + seed + burstSeconds * float2(0.032,-0.021)).r;
                     float vents = smoothstep(0.56,0.86,crust + grit * 0.14);
                     float charred = max(dryCrack,poolMask);
                     half3 darkColor = lerp(slabColor,half3(0.012,0.011,0.014),charred);
@@ -415,9 +437,9 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     half3 seam = molten * lavaSeam + (hot - molten) * lavaCore * activeSeam * 0.64;
                     half3 pool = lerp(colCool * (0.12 + crust * 0.18),molten * 0.78,vents) * poolMask;
                     pool = lerp(pool,lerp(molten,hot,0.38 * vents),saturate(poolRim * 1.35));
-                    float fade = 1 - smoothstep(lerp(0.78,0.86,saturate(_MidImpact)),1.0,cool);
+                    float fade = 1 - smoothstep(lerp(0.78,0.86,saturate(midImpact)),1.0,cool);
                     half3 emissive = (pool + activeSeam * (seam + colHalo * lavaHalo * 0.22)) * 0.78;
-                    float glow = _BurstCrater.w * _BurstData.z;
+                    float glow = _BurstCrater.w * burstData.z;
                     emissive *= glow * pitMask * fade * w;
                     float mask = root * front * w * (1 - smoothstep(0.92,1,r / reach));
                     float web = dryCrack * cracks.w * (0.53 + grit * 0.33);
@@ -434,10 +456,10 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 {
                     float r = length(uv);
                     float2 ringUV = uv * 0.5 + 0.5;
-                    half cell = SAMPLE_TEXTURE2D(_DomeFireTex,sampler_DomeFireTex,ringUV * 1.6 - _BurstData.x * 0.28).r;
+                    half cell = SAMPLE_TEXTURE2D(_DomeFireTex,sampler_DomeFireTex,ringUV * 1.6 - burstData.x * 0.28).r;
                     ringUV += uv * ((cell - 0.5) * 0.025 * _BurstRing.w);
                     half ringMask = SampleImpactShapes(ringUV).r;
-                    half erosion = smoothstep(0.28,0.69,_BurstData.x);
+                    half erosion = smoothstep(0.28,0.69,burstData.x);
                     half intact = 1 - smoothstep(0.65 * cell,0.65 * cell + 0.35,erosion);
                     half wake = smoothstep(0.66 - _BurstRing.y,0.66,r);
                     half spill = (1 - smoothstep(0.15,0.92,r)) * 0.75;
@@ -449,7 +471,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 else if (id < 1.9)
                 {
                     clip(uv.x);
-                    float t = _BurstData.x;
+                    float t = burstData.x;
                     float height = uv.y;
                     half poleFade = 1 - smoothstep(0.94,1.0,height);
                     float warp = (SAMPLE_TEXTURE2D(_NoiseTex,sampler_NoiseTex,i.domeUV).r - 0.5) * _BurstFlow.x;
@@ -473,7 +495,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                         half film = 1 - smoothstep(0,0.095,uv.x);
                         col = half3(7.5,5.2,0.08) * film + half3(3.2,1.12,0.06) * (rim * 0.58 + skirt * 0.28);
                         col += half3(5.8,3.65,0.04) * strands * (0.12 + rim + skirt * 0.38);
-                        return half4(col * w * _BurstData.z * _BurstDome.w,0);
+                        return half4(col * w * burstData.z * _BurstDome.w,0);
                     }
                     half core = smoothstep(0.14,0.95,uv.x);
                     half mask = saturate(core + skirt);
@@ -485,8 +507,8 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     half spots = (1 - smoothstep(0.25,0.55,cloud)) * smoothstep(0.12,0.36,t);
                     col = lerp(col,_WaveSpot.rgb,spots * 0.65);
                     col += lerp(_WaveRimStart.rgb,_WaveRimEnd.rgb,cool) * (rim * rim + skirt + 0.42 * strands) * _WaveControls.y;
-                    half opacity = saturate(lerp(0.68,0.96,mask) * _BurstDome.y * w) * saturate(_BurstData.z);
-                    return half4(col * (0.42 + mask * 0.58) * w * _BurstData.z * _WaveControls.x,opacity);
+                    half opacity = saturate(lerp(0.68,0.96,mask) * _BurstDome.y * w) * saturate(burstData.z);
+                    return half4(col * (0.42 + mask * 0.58) * w * burstData.z * _WaveControls.x,opacity);
                 }
                 else if (id < 2.5)
                 {
@@ -505,7 +527,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     half glow = exp2(-1.8 * dot(delta,delta));
                     half coverage = saturate(w * _BurstFlash.y * (0.56 + 0.36 * glow));
                     col = lerp(half3(6.8,3.6,0.02),half3(13,9.8,1.4),glow * glow * 0.28);
-                    return half4(col * coverage * _BurstData.z,coverage * saturate(_BurstData.z));
+                    return half4(col * coverage * burstData.z,coverage * saturate(burstData.z));
                 }
                 else if (id < 2.95)
                 {
@@ -521,7 +543,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     w *= _BurstFlash.w * s;
                 }
                 else return half4(col * w,w);
-                return half4(col * w * _BurstData.z,0);
+                return half4(col * w * burstData.z,0);
             }
             ENDHLSL
         }
