@@ -218,32 +218,32 @@ PrefabInstance:
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.x
-      value: 20292.943
+      value: 11917.38
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.y
-      value: 20292.943
+      value: 11917.38
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.z
-      value: 20292.943
+      value: 11917.38
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.x
-      value: 170.87555
+      value: 290.7607
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.y
-      value: 319.2
+      value: 127.151985
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.z
-      value: 18.398392
+      value: -175.50243
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
@@ -772,7 +772,7 @@ Transform:
   m_GameObject: {fileID: 322285744}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 170.88, y: 0, z: 18.398623}
+  m_LocalPosition: {x: 159.80869, y: 0, z: 38.652817}
   m_LocalScale: {x: 500, y: 100, z: 500}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1705,7 +1705,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   totalDuration: 5.0699997
-  currentTime: 4.61
+  currentTime: 3.2177668
   playbackSpeed: 1
   playOnEnable: 1
   loop: 1
@@ -2384,7 +2384,7 @@ MonoBehaviour:
     radialWarpStrength: 0.097
     beamEdgeJagged: 0.0346
     angularTiling: 8.09
-    radialTiling: 1.85
+    radialTiling: 9.69
     spikeSharpness: 2.005
     planarDirectionalMix: 0
     innerProtectRadius: 0.086
@@ -3197,10 +3197,10 @@ MonoBehaviour:
       midImpactLead: 0.5
       fallDurationRange: {x: 0.3, y: 0.5}
       nearDistanceRatio: 0.65
-      trailFadeHold: 0.7
-      trailLifeRatio: 1.268
-      trailFireScale: 3.39
-      trailWidthScale: 0.986
+      trailFadeHold: 3.4
+      trailLifeRatio: 2
+      trailFireScale: 1.11
+      trailWidthScale: 1.2
       midDistanceRange: {x: 52, y: 220}
       midFarScale: 2.2
       burstEnabled: 1
@@ -3292,11 +3292,11 @@ MonoBehaviour:
       near:
         count: 30
         depth: {x: 150, y: 220}
-        top: 1
+        top: 1.058
         bottom: 0.408
-        scale: 0.36
-        radius: 4.42
-        stretch: 1.23
+        scale: 0.541
+        radius: 4.83
+        stretch: 1.51
       mid:
         count: 40
         depth: {x: 250, y: 400}
@@ -4587,8 +4587,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1797391186}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.17691064, y: 0.71401817, z: 0.6485221, w: 0.19570349}
-  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.398623}
+  m_LocalRotation: {x: -0.17691064, y: 0.71401817, z: 0.6485221, w: 0.1957035}
+  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.398628}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -5549,7 +5549,7 @@ ParticleSystem:
     rateOverTime:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 3.8163274e-13
+      scalar: 2.0989802e-13
       minScalar: 10
       maxCurve:
         serializedVersion: 2
@@ -5602,7 +5602,7 @@ ParticleSystem:
     rateOverDistance:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 1.9081637e-13
+      scalar: 1.0494901e-13
       minScalar: 0
       maxCurve:
         serializedVersion: 2

@@ -1,0 +1,1053 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+public sealed partial class BurstSequenceController
+{
+    private void ClearOnlySpaceCollapsePost()
+    {
+        if (spaceCollapsePostActive)
+        {
+            spaceCollapsePostActive = false;
+            BurstImpactOverrideState.ClearSpaceCollapse(this);
+        }
+    }
+
+    private void EvaluateSpaceCollapsePost(float timeSec)
+    {
+        if (spaceCollapsePost == null || !spaceCollapsePost.enabled
+            || timeSec < spaceCollapsePost.startTime || timeSec > spaceCollapsePost.endTime)
+        {
+            ClearOnlySpaceCollapsePost();
+            return;
+        }
+
+        float span = Mathf.Max(spaceCollapsePost.endTime - spaceCollapsePost.startTime, 0.0001f);
+        float u = Mathf.Clamp01((timeSec - spaceCollapsePost.startTime) / span);
+        float masterInt = spaceCollapsePost.intensityCurve != null
+            ? Mathf.Clamp01(spaceCollapsePost.intensityCurve.Evaluate(u))
+            : 1f;
+
+        if (masterInt <= 0.001f)
+        {
+            ClearOnlySpaceCollapsePost();
+            return;
+        }
+
+        spaceCollapsePostActive = true;
+        BurstImpactOverrideState.SetSpaceCollapse(this, new BurstImpactOverrideState.SpaceCollapseSettings
+        {
+            active = true,
+            masterIntensity = masterInt,
+            timelineTime = timeSec,
+            useWorldOrigin = spaceCollapsePost.followControllerCenter,
+            worldOrigin = spaceCollapsePost.followControllerCenter ? transform.position : Vector3.zero,
+            fallbackCenterUV = new Vector2(0.5f, 0.5f),
+            pullStrength = spaceCollapsePost.pullStrength,
+            collapseRadius = spaceCollapsePost.collapseRadius,
+            swirlStrength = spaceCollapsePost.swirlStrength,
+            rippleAmplitude = spaceCollapsePost.rippleAmplitude,
+            rippleFrequency = spaceCollapsePost.rippleFrequency,
+            rippleSpeed = spaceCollapsePost.rippleSpeed,
+            stretchBlurStrength = spaceCollapsePost.stretchBlurStrength,
+            chromaticSplit = spaceCollapsePost.chromaticSplit,
+            instabilityFlicker = spaceCollapsePost.instabilityFlicker,
+            shakeAmplitude = spaceCollapsePost.shakeAmplitude,
+            shakeFrequency = spaceCollapsePost.shakeFrequency,
+            vignetteStrength = spaceCollapsePost.vignetteStrength,
+            vignetteTint = spaceCollapsePost.vignetteTint
+        });
+    }
+
+    private void ClearOnlyImpactPost()
+    {
+        if (impactPostActive)
+        {
+            impactPostActive = false;
+            BurstImpactOverrideState.Clear(this);
+        }
+    }
+
+    private void ClearOnlyBlackHolePost()
+    {
+        if (blackHolePostActive)
+        {
+            blackHolePostActive = false;
+            BurstImpactOverrideState.ClearBlackHole(this);
+        }
+    }
+
+    private void ClearOnlyMeteorDescentPost()
+    {
+        if (meteorDescentPostActive)
+        {
+            meteorDescentPostActive = false;
+            BurstImpactOverrideState.ClearMeteorPost(this);
+        }
+    }
+
+    private bool IsMeteorPostInWindow(MeteorDescentPostTrack post, float timeSec)
+    {
+        return post != null && post.enabled && timeSec >= post.startTime && timeSec <= post.endTime
+            && (Application.isPlaying || (previewInEditMode && post.previewInEditMode));
+    }
+
+    private void EvaluateMeteorDescentPost(float timeSec, MeteorDescentPostTrack post, bool followGiantMeteor)
+    {
+        float span = Mathf.Max(post.endTime - post.startTime, 0.0001f);
+        float u = Mathf.Clamp01((timeSec - post.startTime) / span);
+        float masterInt = (post.intensityCurve != null && post.intensityCurve.length > 0)
+            ? Mathf.Clamp01(post.intensityCurve.Evaluate(u))
+            : 1f;
+        float scorchInt = (post.scorchCurve != null && post.scorchCurve.length > 0)
+            ? Mathf.Clamp01(post.scorchCurve.Evaluate(u))
+            : masterInt;
+
+        if (masterInt <= 0.001f && scorchInt <= 0.001f)
+        {
+            ClearOnlyMeteorDescentPost();
+            return;
+        }
+
+        Vector3 worldOrigin = Vector3.zero;
+        bool trackWorld = false;
+        if (post.followMeteorCenter)
+        {
+            if (followGiantMeteor)
+            {
+                trackWorld = appliedGiantMeteor != null && appliedGiantMeteor.TryGetTimelineWorldCenter(out worldOrigin);
+            }
+            else
+            {
+                Transform smokeRoot = ResolveYHSmokeRoot();
+                trackWorld = smokeRoot != null && smokeRoot.gameObject.activeInHierarchy;
+                if (trackWorld) worldOrigin = smokeRoot.position;
+            }
+        }
+
+        meteorDescentPostActive = true;
+        BurstImpactOverrideState.SetMeteorPost(this, new BurstImpactOverrideState.BlackHoleSettings
+        {
+            active = true,
+            masterIntensity = masterInt,
+            warmSurgeIntensity = scorchInt,
+            normalizedTime = u,
+            timelineTime = timeSec,
+            useWorldOrigin = trackWorld,
+            worldOrigin = worldOrigin,
+            fallbackCenterUV = new Vector2(0.5f, 0.5f),
+            radialBlurStrength = post.radialBlurStrength,
+            chromaticSplit = post.chromaticSplit,
+            innerProtectRadius = post.innerProtectRadius,
+            innerProtectSoftness = post.innerProtectSoftness,
+            vignetteStrength = post.vignetteStrength,
+            vignetteStart = post.vignetteStart,
+            vignetteSoftness = post.vignetteSoftness,
+            vignetteColor = post.vignetteColor,
+            exposureBoost = post.exposureBoost,
+            warmWashIntensity = post.warmWashIntensity,
+            coreGlowBoost = post.coreGlowBoost,
+            warmWashColor = post.warmWashColor,
+            shakeAmplitude = 0f,
+            shakeFrequency = 1f,
+            shakeDecay = 1f,
+            lensPunchStrength = 0f,
+            radialTearStrength = 0f,
+            heatHazeStrength = post.heatHazeStrength,
+            heatWaveFrequency = post.heatWaveFrequency,
+            heatWaveSpeed = post.heatWaveSpeed,
+            heatLocalFocus = post.heatLocalFocus,
+            contrastBoost = post.contrastBoost,
+            anamorphicFlareStrength = post.anamorphicFlareStrength,
+            filmGrainStrength = post.filmGrainStrength
+        });
+    }
+
+    private void EvaluateImpactPost(float timeSec)
+    {
+        if (impactPost == null || !impactPost.enabled
+            || timeSec < impactPost.startTime || timeSec > impactPost.endTime)
+        {
+            ClearOnlyImpactPost();
+            return;
+        }
+
+        float span = Mathf.Max(impactPost.endTime - impactPost.startTime, 0.0001f);
+        float u = Mathf.Clamp01((timeSec - impactPost.startTime) / span);
+        float masterInt = impactPost.intensityCurve != null
+            ? Mathf.Clamp01(impactPost.intensityCurve.Evaluate(u))
+            : 1f;
+
+        if (masterInt <= 0.001f)
+        {
+            ClearOnlyImpactPost();
+            return;
+        }
+
+        float warpInt = impactPost.warpCurve != null
+            ? Mathf.Clamp01(impactPost.warpCurve.Evaluate(u))
+            : masterInt;
+
+        impactPostActive = true;
+        BurstImpactOverrideState.Set(this, new BurstImpactOverrideState.Settings
+        {
+            active = true,
+            useVolumeStyle = impactPost.useVolumeStyle,
+            masterIntensity = masterInt,
+            warpIntensity = warpInt,
+            useTimelineClock = true,
+            timelineTime = timeSec,
+            useWorldOrigin = impactPost.followControllerCenter,
+            worldOrigin = impactPost.followControllerCenter ? transform.position : Vector3.zero,
+            fallbackCenterUV = new Vector2(0.5f, 0.5f),
+            scratchTexture = impactPost.scratchTexture,
+            radialWarpStrength = impactPost.radialWarpStrength,
+            beamEdgeJagged = impactPost.beamEdgeJagged,
+            angularTiling = impactPost.angularTiling,
+            radialTiling = impactPost.radialTiling,
+            spikeSharpness = impactPost.spikeSharpness,
+            planarDirectionalMix = impactPost.planarDirectionalMix,
+            innerProtectRadius = impactPost.innerProtectRadius,
+            innerProtectSoftness = impactPost.innerProtectSoftness,
+            radialBlurStrength = impactPost.radialBlurStrength,
+            flickerFPS = impactPost.flickerFPS,
+            chromaticSplit = impactPost.chromaticSplit,
+            desaturate = impactPost.desaturate,
+            contrast = impactPost.contrast,
+            contrastPivot = impactPost.contrastPivot,
+            exposure = impactPost.exposure,
+            invertFlash = impactPost.invertFlash,
+            coreFlashBoost = impactPost.coreFlashBoost,
+            tintColor = impactPost.tintColor
+        });
+    }
+
+    private void EvaluateBlackHolePost(float timeSec)
+    {
+        if (blackHolePost == null || !blackHolePost.enabled
+            || timeSec < blackHolePost.startTime || timeSec > blackHolePost.endTime)
+        {
+            ClearOnlyBlackHolePost();
+            return;
+        }
+
+        float span = Mathf.Max(blackHolePost.endTime - blackHolePost.startTime, 0.0001f);
+        float u = Mathf.Clamp01((timeSec - blackHolePost.startTime) / span);
+        float masterInt = blackHolePost.intensityCurve != null
+            ? Mathf.Clamp01(blackHolePost.intensityCurve.Evaluate(u))
+            : 1f;
+        float warmInt = blackHolePost.warmSurgeCurve != null
+            ? Mathf.Clamp01(blackHolePost.warmSurgeCurve.Evaluate(u))
+            : masterInt;
+
+        if (masterInt <= 0.001f && warmInt <= 0.001f)
+        {
+            ClearOnlyBlackHolePost();
+            return;
+        }
+
+        blackHolePostActive = true;
+        BurstImpactOverrideState.SetBlackHole(this, new BurstImpactOverrideState.BlackHoleSettings
+        {
+            active = true,
+            masterIntensity = masterInt,
+            warmSurgeIntensity = warmInt,
+            normalizedTime = u,
+            timelineTime = timeSec,
+            useWorldOrigin = blackHolePost.followControllerCenter,
+            worldOrigin = blackHolePost.followControllerCenter ? transform.position : Vector3.zero,
+            fallbackCenterUV = new Vector2(0.5f, 0.5f),
+            radialBlurStrength = blackHolePost.radialBlurStrength,
+            chromaticSplit = blackHolePost.chromaticSplit,
+            innerProtectRadius = blackHolePost.innerProtectRadius,
+            innerProtectSoftness = blackHolePost.innerProtectSoftness,
+            vignetteStrength = blackHolePost.vignetteStrength,
+            vignetteStart = blackHolePost.vignetteStart,
+            vignetteSoftness = blackHolePost.vignetteSoftness,
+            vignetteColor = blackHolePost.vignetteColor,
+            exposureBoost = blackHolePost.exposureBoost,
+            warmWashIntensity = blackHolePost.warmWashIntensity,
+            coreGlowBoost = blackHolePost.coreGlowBoost,
+            warmWashColor = blackHolePost.warmWashColor,
+            shakeAmplitude = blackHolePost.shakeAmplitude,
+            shakeFrequency = blackHolePost.shakeFrequency,
+            shakeDecay = blackHolePost.shakeDecay,
+            lensPunchStrength = blackHolePost.lensPunchStrength,
+            tearScratchTexture = blackHolePost.tearScratchTexture != null
+                ? blackHolePost.tearScratchTexture
+                : (impactPost != null ? impactPost.scratchTexture : null),
+            radialTearStrength = blackHolePost.radialTearStrength,
+            tearAngularTiling = blackHolePost.tearAngularTiling,
+            tearSharpness = blackHolePost.tearSharpness,
+            tearFlickerFPS = blackHolePost.tearFlickerFPS
+        });
+    }
+
+    public bool AlignBlackHolePostToVoidTrack()
+    {
+        if (blackHolePost == null) blackHolePost = new BlackHolePostTrack();
+        if (tracks != null)
+        {
+            for (int i = 0; i < tracks.Count; i++)
+            {
+                if (tracks[i] != null && tracks[i].kind == LayerKind.BurstBlackVoidBlast)
+                {
+                    blackHolePost.startTime = tracks[i].startTime;
+                    blackHolePost.endTime = tracks[i].endTime;
+                    return true;
+                }
+            }
+        }
+        if (stageCutTime > 0.001f)
+        {
+            blackHolePost.startTime = stageCutTime;
+            blackHolePost.endTime = Mathf.Max(totalDuration, stageCutTime + 0.52f);
+            return true;
+        }
+        return false;
+    }
+
+    public bool AlignCameraRecoilToVoidTrack()
+    {
+        if (cameraRecoil == null) cameraRecoil = new CameraRecoilTrack();
+        if (tracks != null)
+        {
+            for (int i = 0; i < tracks.Count; i++)
+            {
+                if (tracks[i] != null && tracks[i].kind == LayerKind.BurstBlackVoidBlast)
+                {
+                    cameraRecoil.startTime = tracks[i].startTime;
+                    float tailEnd = tracks[i].endTime + 0.64f;
+                    cameraRecoil.endTime = Mathf.Min(Mathf.Max(totalDuration, tracks[i].endTime), tailEnd);
+                    return true;
+                }
+            }
+        }
+        if (stageCutTime > 0.001f)
+        {
+            cameraRecoil.startTime = stageCutTime;
+            cameraRecoil.endTime = Mathf.Min(Mathf.Max(totalDuration, stageCutTime + 1.02f), stageCutTime + 1.02f);
+            return true;
+        }
+        return false;
+    }
+
+    private Camera ResolveRecoilCamera()
+    {
+        if (cameraRecoil != null && cameraRecoil.targetCamera != null)
+        {
+            return cameraRecoil.targetCamera.cameraType == CameraType.Game ? cameraRecoil.targetCamera : null;
+        }
+
+        Camera mainCam = Camera.main;
+        if (mainCam != null && mainCam.cameraType == CameraType.Game)
+        {
+            return mainCam;
+        }
+
+        if (cachedFallbackCam != null && cachedFallbackCam.isActiveAndEnabled && cachedFallbackCam.cameraType == CameraType.Game)
+        {
+            return cachedFallbackCam;
+        }
+
+        cachedFallbackCam = FindObjectOfType<Camera>();
+        if (cachedFallbackCam != null && cachedFallbackCam.cameraType == CameraType.Game)
+        {
+            return cachedFallbackCam;
+        }
+
+        return null;
+    }
+
+    public void RestoreCameraRecoil()
+    {
+        if (!hasAppliedCameraRecoil) return;
+
+        if (appliedCamRef != null)
+        {
+            Transform camTf = appliedCamRef.transform;
+            camTf.position -= appliedCamPosDelta;
+            if (appliedCamRotDelta != Quaternion.identity)
+            {
+                camTf.localRotation = Quaternion.Normalize(camTf.localRotation * Quaternion.Inverse(appliedCamRotDelta));
+            }
+            if (!appliedCamRef.orthographic)
+            {
+                appliedCamRef.fieldOfView -= appliedCamFovDelta;
+            }
+        }
+
+        appliedCamRef = null;
+        appliedCamPosDelta = Vector3.zero;
+        appliedCamRotDelta = Quaternion.identity;
+        appliedCamFovDelta = 0f;
+        hasAppliedCameraRecoil = false;
+    }
+
+    private static float SampleBumpyAxis(float t, float swayFreq, float bumpFreq, float pothole, float seed)
+    {
+        // 1) 深沉大地低频震荡（气压与地震级重晃，沉稳有压迫感而非松散摇船）
+        float seismicBase = (Mathf.PerlinNoise(t * swayFreq * 0.58f + seed, seed * 0.37f) - 0.5f) * 2f;
+        float heavySway = (Mathf.PerlinNoise(t * swayFreq * 1.15f + seed * 1.73f, seed * 0.91f + 11.3f) - 0.5f) * 2f;
+        // 2) 极端狂风/大气音爆中频拍击（约 6~9Hz，叠加气浪阵风包络，有紧绷冲击感而不发碎电钻颤）
+        float gustEnvelope = Mathf.SmoothStep(0.28f, 0.85f, Mathf.PerlinNoise(t * swayFreq * 0.85f + seed * 0.63f, seed * 1.41f + 5.7f));
+        float windBuffet = (Mathf.PerlinNoise(t * bumpFreq + seed * 2.41f, seed * 1.19f + 29.7f) - 0.5f) * 2f;
+        // 3) 阵发性重气浪/冲击波拍击机身（急起沉落的非线性冲击脉冲）
+        float shockRaw = Mathf.PerlinNoise(t * swayFreq * 1.65f + seed * 3.17f, seed * 0.77f + 47.2f);
+        float shockPulse = 0f;
+        if (shockRaw > 0.58f)
+        {
+            float k = (shockRaw - 0.58f) / 0.42f;
+            shockPulse = k * k * 1.25f;
+        }
+        else if (shockRaw < 0.42f)
+        {
+            float k = (0.42f - shockRaw) / 0.42f;
+            shockPulse = -k * k * 1.25f;
+        }
+        return seismicBase * 0.52f + heavySway * 0.44f + (windBuffet * (0.28f + 0.42f * gustEnvelope) + shockPulse * 0.55f) * pothole;
+    }
+
+    public bool TryGetCutPullbackControlPoints(
+        out Camera resolvedCam,
+        out Vector3 p0,
+        out Vector3 p1,
+        out Vector3 p2,
+        out Quaternion startRot,
+        out Quaternion endRot,
+        out float resolvedStartFov)
+    {
+        resolvedCam = null;
+        p0 = Vector3.zero;
+        p1 = Vector3.zero;
+        p2 = Vector3.zero;
+        startRot = Quaternion.identity;
+        endRot = Quaternion.identity;
+        resolvedStartFov = 72f;
+
+        if (cameraCutPullback == null) return false;
+
+        Camera cam = cameraCutPullback.targetCamera != null && cameraCutPullback.targetCamera.cameraType == CameraType.Game
+            ? cameraCutPullback.targetCamera
+            : ResolveRecoilCamera();
+        if (cam == null) return false;
+
+        // 取出未叠加任何时间轴增量时的真实基准位姿（确保 SceneView Gizmo 与运行时 100% 一致）
+        Transform camTf = cam.transform;
+        Vector3 basePos = camTf.position;
+        Quaternion baseLocalRot = camTf.localRotation;
+        float baseFov = cam.fieldOfView;
+        if (hasAppliedCameraRecoil && ReferenceEquals(appliedCamRef, cam))
+        {
+            basePos -= appliedCamPosDelta;
+            if (appliedCamRotDelta != Quaternion.identity)
+            {
+                baseLocalRot = Quaternion.Normalize(baseLocalRot * Quaternion.Inverse(appliedCamRotDelta));
+            }
+            if (!cam.orthographic)
+            {
+                baseFov -= appliedCamFovDelta;
+            }
+        }
+
+        Quaternion baseWorldRot = camTf.parent != null
+            ? Quaternion.Normalize(camTf.parent.rotation * baseLocalRot)
+            : baseLocalRot;
+
+        // 计算基准水平前向（主相机原姿态几乎直望天顶，优先投影 forward，过短则用 -up 兜底，保证零跳变）
+        Vector3 rawFwd = baseWorldRot * Vector3.forward;
+        Vector3 horizFwd = new Vector3(rawFwd.x, 0f, rawFwd.z);
+        if (horizFwd.sqrMagnitude < 1e-4f)
+        {
+            Vector3 rawUp = baseWorldRot * Vector3.up;
+            horizFwd = new Vector3(-rawUp.x, 0f, -rawUp.z);
+        }
+        if (horizFwd.sqrMagnitude < 1e-4f)
+        {
+            horizFwd = Vector3.forward;
+        }
+        horizFwd.Normalize();
+
+        if (cameraCutPullback.lockEndPose) horizFwd = Quaternion.AngleAxis(cameraCutPullback.endEuler.y,Vector3.up) * Vector3.forward;
+        else horizFwd = (Quaternion.AngleAxis(cameraCutPullback.yawOffsetDegrees,Vector3.up) * horizFwd).normalized;
+        Vector3 horizRight = Vector3.Cross(Vector3.up, horizFwd).normalized;
+
+        // 若承接震退停驻位置与 FOV，则按 cut startTime 处震退偏移算出精准起飞点
+        Vector3 recoilPosOffset = Vector3.zero;
+        float inheritedFov = baseFov;
+        if (cameraRecoil != null && cameraRecoil.enabled && cameraCutPullback.startTime >= cameraRecoil.startTime)
+        {
+            bool afterEnd = cameraCutPullback.startTime > cameraRecoil.endTime;
+            if (!afterEnd || cameraRecoil.holdAtEnd)
+            {
+                float rSpan = Mathf.Max(cameraRecoil.endTime - cameraRecoil.startTime, 0.0001f);
+                float rU = Mathf.Clamp01((cameraCutPullback.startTime - cameraRecoil.startTime) / rSpan);
+                float rDisp = cameraRecoil.recoilCurve != null
+                    ? Mathf.Max(0f, cameraRecoil.recoilCurve.Evaluate(rU))
+                    : rU;
+
+                if (cameraCutPullback.inheritRecoilStartPosition)
+                {
+                    Vector3 backDir;
+                    if (cameraRecoil.pushAwayFromCenter)
+                    {
+                        Vector3 away = basePos - transform.position;
+                        backDir = away.sqrMagnitude > 0.0001f ? away.normalized : -(baseWorldRot * Vector3.forward);
+                    }
+                    else
+                    {
+                        backDir = -(baseWorldRot * Vector3.forward);
+                    }
+                    recoilPosOffset = backDir * (cameraRecoil.recoilDistance * rDisp);
+                }
+
+                if (!cam.orthographic) inheritedFov = cameraRecoil.EvaluateFov(rU,rDisp);
+            }
+        }
+
+        Vector3 offset = cameraCutPullback.startOffset;
+        p0 = basePos + recoilPosOffset + horizRight * offset.x + Vector3.up * offset.y + horizFwd * offset.z;
+
+        float backDist = Mathf.Max(0f, cameraCutPullback.pullbackDistance);
+        float dropH = cameraCutPullback.dropHeight;
+        float latEnd = cameraCutPullback.lateralOffset;
+
+        p2 = p0 - horizFwd * backDist - Vector3.up * dropH + horizRight * latEnd;
+        if (cameraCutPullback.lockEndPose)
+        {
+            p2 = cameraCutPullback.endPosition;
+            Vector3 delta = p2 - p0;
+            backDist = -Vector3.Dot(delta,horizFwd);
+            dropH = -delta.y;
+            latEnd = Vector3.Dot(delta,horizRight);
+        }
+
+        float bias = Mathf.Clamp(cameraCutPullback.arcDropBias, -1.5f, 1.5f);
+        float knee = Mathf.Clamp(cameraCutPullback.arcKneePosition, 0.08f, 0.92f);
+        float absBias = Mathf.Clamp01(Mathf.Abs(bias));
+        // bias = 0 → 中点(直线)；bias > 0 → 前段快速下沉、后段拉平缓退(下凹弧线)；bias < 0 → 先平退再下坠(上凸弧线)
+        float p1BackRatio = bias >= 0f
+            ? Mathf.Lerp(0.5f, knee, absBias)
+            : Mathf.Lerp(0.5f, 1f - knee, absBias);
+        float p1DropRatio = 0.5f + 0.5f * bias;
+        float p1Lat = latEnd * 0.5f + cameraCutPullback.lateralArcBulge;
+
+        p1 = p0 - horizFwd * (backDist * p1BackRatio) - Vector3.up * (dropH * p1DropRatio) + horizRight * p1Lat;
+
+        if (cameraCutPullback.lockEndPose)
+        {
+            Vector3 angles = cameraCutPullback.endEuler;
+            endRot = Quaternion.Euler(angles);
+            angles.x = Mathf.Max(-89f,angles.x - cameraCutPullback.liftDegrees);
+            startRot = Quaternion.Euler(angles);
+        }
+        else
+        {
+            Quaternion baseYawLook = Quaternion.LookRotation(horizFwd,Vector3.up);
+            startRot = Quaternion.Normalize(baseYawLook * Quaternion.Euler(cameraCutPullback.cutPitchDegrees,0f,cameraCutPullback.rollDegrees));
+            endRot = Quaternion.Normalize(baseYawLook * Quaternion.Euler(cameraCutPullback.endPitchDegrees,0f,cameraCutPullback.rollDegrees));
+        }
+        resolvedStartFov = Mathf.Clamp(cameraCutPullback.inheritStartFov ? inheritedFov : cameraCutPullback.startFov,10f,150f);
+        resolvedCam = cam;
+        return true;
+    }
+
+    public static Vector3 EvaluateQuadraticBezier(Vector3 p0, Vector3 p1, Vector3 p2, float s)
+    {
+        float inv = 1f - s;
+        return (inv * inv) * p0 + (2f * inv * s) * p1 + (s * s) * p2;
+    }
+
+    private void EvaluateCameraRecoil(float timeSec)
+    {
+        // 先严格抵消上一帧施加的增量，保证读取到的永远是相机真实基准姿态（绝不漂移或抢控制权）
+        RestoreCameraRecoil();
+
+        bool allowCutPullback = cameraCutPullback != null && cameraCutPullback.enabled
+            && (Application.isPlaying || (previewInEditMode && cameraCutPullback.previewInEditMode));
+        if (allowCutPullback)
+        {
+            bool afterCutEnd = timeSec > cameraCutPullback.endTime;
+            if (timeSec < cameraCutPullback.startTime || (afterCutEnd && !cameraCutPullback.holdAtEnd))
+            {
+                allowCutPullback = false;
+            }
+        }
+
+        bool allowRecoil = !allowCutPullback && cameraRecoil != null && cameraRecoil.enabled
+            && (Application.isPlaying || (previewInEditMode && cameraRecoil.previewInEditMode));
+        bool beforeRecoil = allowRecoil && timeSec < cameraRecoil.startTime;
+        if (allowRecoil)
+        {
+            bool afterEnd = timeSec > cameraRecoil.endTime;
+            if (timeSec < cameraRecoil.startTime || (afterEnd && !cameraRecoil.holdAtEnd))
+            {
+                allowRecoil = false;
+            }
+        }
+
+        bool allowSway = cameraBumpySway != null && cameraBumpySway.enabled
+            && (Application.isPlaying || (previewInEditMode && cameraBumpySway.previewInEditMode))
+            && timeSec >= cameraBumpySway.startTime && timeSec <= cameraBumpySway.endTime;
+
+        if (!allowCutPullback && !allowRecoil && !beforeRecoil && !allowSway)
+        {
+            return;
+        }
+
+        Camera cam = null;
+        if (allowCutPullback && cameraCutPullback.targetCamera != null && cameraCutPullback.targetCamera.cameraType == CameraType.Game)
+        {
+            cam = cameraCutPullback.targetCamera;
+        }
+        if (cam == null && (allowRecoil || beforeRecoil))
+        {
+            cam = ResolveRecoilCamera();
+        }
+        if (cam == null && allowSway && cameraBumpySway.targetCamera != null && cameraBumpySway.targetCamera.cameraType == CameraType.Game)
+        {
+            cam = cameraBumpySway.targetCamera;
+        }
+        if (cam == null)
+        {
+            cam = ResolveRecoilCamera();
+        }
+        if (cam == null) return;
+
+        Transform camTf = cam.transform;
+        Vector3 totalPosDelta = Vector3.zero;
+        Quaternion totalRotDelta = Quaternion.identity;
+        float actualFovDelta = 0f;
+        float clampedFov = cam.fieldOfView;
+        Vector3 swayUpAxis = camTf.up;
+        Vector3 swayRightAxis = camTf.right;
+        float swayScale = 1f;
+
+        if (allowCutPullback && TryGetCutPullbackControlPoints(
+                out Camera cutCam,
+                out Vector3 p0,
+                out Vector3 p1,
+                out Vector3 p2,
+                out Quaternion startRot,
+                out Quaternion endRot,
+                out float resolvedStartFov))
+        {
+            if (cutCam != null)
+            {
+                cam = cutCam;
+                camTf = cam.transform;
+            }
+
+            float span = Mathf.Max(cameraCutPullback.endTime - cameraCutPullback.startTime, 0.0001f);
+            float localT = Mathf.Max(0f, timeSec - cameraCutPullback.startTime);
+            float u = Mathf.Clamp01(localT / span);
+
+            float moveS = cameraCutPullback.MotionAt(u);
+            float pitchS = moveS;
+            if (cameraCutPullback.lockEndPose)
+            {
+                float remaining = 1f - Mathf.Clamp01(localT / Mathf.Clamp(cameraCutPullback.pitchReturnSeconds,0.001f,span));
+                pitchS = 1f - remaining * remaining; // 前段快速压回，末端角速度归零
+            }
+            float fovS = cameraCutPullback.fovCurve != null
+                ? Mathf.Clamp01(cameraCutPullback.fovCurve.Evaluate(u))
+                : u;
+
+            Vector3 desiredWorldPos = EvaluateQuadraticBezier(p0, p1, p2, moveS);
+            Quaternion desiredWorldRot = Quaternion.Slerp(startRot,endRot,pitchS);
+
+            // 切场瞬间绝对秒数临界阻尼冲量（与轨道总时长解耦，保证瞬间抽拽顿挫干脆利落）
+            float peakSec = Mathf.Clamp(cameraCutPullback.whipImpulsePeakSec, 0.03f, 0.30f);
+            float impulseT = localT / peakSec;
+            float whipImpulse = (impulseT > 0f && impulseT < 14f)
+                ? impulseT * Mathf.Exp(1f - impulseT) * (1f - u * u)
+                : 0f;
+
+            if (whipImpulse > 1e-4f && (Mathf.Abs(cameraCutPullback.whipPitchKick) > 1e-4f || Mathf.Abs(cameraCutPullback.whipRollKick) > 1e-4f))
+            {
+                Quaternion whipKickRot = Quaternion.Euler(
+                    cameraCutPullback.whipPitchKick * whipImpulse,
+                    0f,
+                    cameraCutPullback.whipRollKick * whipImpulse);
+                desiredWorldRot = Quaternion.Normalize(desiredWorldRot * whipKickRot);
+            }
+
+            Quaternion desiredLocalRot = camTf.parent != null
+                ? Quaternion.Normalize(Quaternion.Inverse(camTf.parent.rotation) * desiredWorldRot)
+                : desiredWorldRot;
+
+            totalPosDelta = desiredWorldPos - camTf.position;
+            totalRotDelta = Quaternion.Normalize(Quaternion.Inverse(camTf.localRotation) * desiredLocalRot);
+
+            if (!cam.orthographic)
+            {
+                float targetFov = Mathf.Clamp(cameraCutPullback.targetFov, 10f, 150f);
+                float baseCutFov = Mathf.Lerp(resolvedStartFov, targetFov, fovS);
+                float overshootFov = cameraCutPullback.fovOvershoot * whipImpulse;
+                clampedFov = Mathf.Clamp(baseCutFov + overshootFov, 10f, 150f);
+                actualFovDelta = clampedFov - cam.fieldOfView;
+            }
+
+            swayUpAxis = desiredWorldRot * Vector3.up;
+            swayRightAxis = desiredWorldRot * Vector3.right;
+            swayScale = Mathf.Max(0f, cameraCutPullback.swayMultiplier);
+        }
+        else if (allowRecoil)
+        {
+            float span = Mathf.Max(cameraRecoil.endTime - cameraRecoil.startTime, 0.0001f);
+            float localT = Mathf.Max(0f, timeSec - cameraRecoil.startTime);
+            float u = Mathf.Clamp01(localT / span);
+
+            float disp = cameraRecoil.recoilCurve != null
+                ? Mathf.Max(0f, cameraRecoil.recoilCurve.Evaluate(u))
+                : u;
+
+            Vector3 backDir;
+            if (cameraRecoil.pushAwayFromCenter)
+            {
+                Vector3 away = camTf.position - transform.position;
+                backDir = away.sqrMagnitude > 0.0001f ? away.normalized : -camTf.forward;
+            }
+            else
+            {
+                backDir = -camTf.forward;
+            }
+
+            totalPosDelta += backDir * (cameraRecoil.recoilDistance * disp);
+
+            if (!cam.orthographic)
+            {
+                clampedFov = cameraRecoil.EvaluateFov(u,disp);
+                actualFovDelta = clampedFov - cam.fieldOfView;
+            }
+
+            // 临界阻尼冲击微仰抬头：起爆瞬间急扬（峰值约 u=0.14），随后无回弹平滑回正至 0°
+            float pitchAmt = cameraRecoil.pitchKick;
+            if (Mathf.Abs(pitchAmt) > 1e-4f && u > 0f && u < 1f)
+            {
+                float pT = u * 6.5f;
+                float pitchEnv = pT * Mathf.Exp(1f - pT) * (1f - u * u);
+                float pitchDeg = pitchAmt * pitchEnv;
+                if (Mathf.Abs(pitchDeg) > 1e-4f)
+                {
+                    // Unity 左手系中绕局部 +X 轴负角为抬头（上仰）
+                    totalRotDelta = Quaternion.AngleAxis(-pitchDeg, Vector3.right);
+                }
+            }
+        }
+        else if (beforeRecoil && !cam.orthographic)
+        {
+            clampedFov = cameraRecoil.EvaluateFov(0f,0f);
+            actualFovDelta = clampedFov - cam.fieldOfView;
+        }
+
+        if (allowSway && swayScale > 1e-4f)
+        {
+            float span = Mathf.Max(cameraBumpySway.endTime - cameraBumpySway.startTime, 0.0001f);
+            float localT = Mathf.Max(0f, timeSec - cameraBumpySway.startTime);
+            float u = Mathf.Clamp01(localT / span);
+            float env = cameraBumpySway.envelopeCurve != null
+                ? Mathf.Max(0f, cameraBumpySway.envelopeCurve.Evaluate(u))
+                : 1f;
+            float amp = env * Mathf.Max(0f, cameraBumpySway.overallStrength) * swayScale;
+            if (amp > 1e-4f)
+            {
+                float sf = Mathf.Max(0.2f, cameraBumpySway.swayFrequency);
+                float bf = Mathf.Max(0.4f, cameraBumpySway.bumpFrequency);
+                float ph = Mathf.Max(0f, cameraBumpySway.potholeIntensity);
+                float seed = cameraBumpySway.noiseSeed;
+
+                float rollNoise = SampleBumpyAxis(localT, sf, bf, ph, seed + 3.1f);
+                float pitchNoise = SampleBumpyAxis(localT, sf * 1.12f, bf * 1.08f, ph, seed + 19.7f);
+                float yawNoise = SampleBumpyAxis(localT, sf * 0.78f, bf * 0.85f, ph * 0.7f, seed + 41.3f);
+                float bounceExtra = SampleBumpyAxis(localT, sf * 1.25f, bf * 1.15f, ph, seed + 73.1f);
+
+                Quaternion swayRot = Quaternion.Euler(
+                    pitchNoise * cameraBumpySway.pitchDegrees * amp,
+                    yawNoise * cameraBumpySway.yawDegrees * amp,
+                    rollNoise * cameraBumpySway.rollDegrees * amp);
+                totalRotDelta = Quaternion.Normalize(totalRotDelta * swayRot);
+
+                float bounce = (pitchNoise * 0.65f + bounceExtra * 0.45f) * cameraBumpySway.verticalBounce * amp;
+                float lurch = (rollNoise * 0.55f + yawNoise * 0.45f) * cameraBumpySway.lateralLurch * amp;
+                totalPosDelta += swayUpAxis * bounce + swayRightAxis * lurch;
+            }
+        }
+
+        bool hasRot = totalRotDelta != Quaternion.identity;
+        if (totalPosDelta.sqrMagnitude <= 1e-10f && !hasRot && Mathf.Abs(actualFovDelta) <= 1e-5f)
+        {
+            return;
+        }
+
+        camTf.position += totalPosDelta;
+        if (hasRot)
+        {
+            camTf.localRotation = Quaternion.Normalize(camTf.localRotation * totalRotDelta);
+        }
+        if (!cam.orthographic)
+        {
+            cam.fieldOfView = clampedFov;
+        }
+
+        appliedCamRef = cam;
+        appliedCamPosDelta = totalPosDelta;
+        appliedCamRotDelta = totalRotDelta;
+        appliedCamFovDelta = actualFovDelta;
+        // 用含抖动的最终机位校正近景，整条轨迹始终按相同深度比例投影。
+        if (stage2RainPrepared && rainMid != null) rainMid.position = camTf.position * (1f - rainMid.localScale.x);
+        if (stage2RainPrepared) PositionRainForeground(camTf.position);
+        hasAppliedCameraRecoil = true;
+    }
+
+    private void ClearOnlyCloudEyePulse()
+    {
+        if (cloudEyePulseActive)
+        {
+            cloudEyePulseActive = false;
+            CloudExerRendererFeatureV3.ClearSuperstormPulse(this);
+        }
+    }
+
+    public void RestoreMeteorEmergence()
+    {
+        ClearOnlyCloudEyePulse();
+    }
+
+    public void RestoreYHSmoke()
+    {
+        if (!hasAppliedMeteorState) return;
+
+        if (!Application.isPlaying && cachedMeteorParticles != null)
+        {
+            for (int i = 0; i < cachedMeteorParticles.Length; i++)
+            {
+                if (cachedMeteorParticles[i] != null)
+                {
+                    cachedMeteorParticles[i].Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                }
+            }
+        }
+
+        if (appliedRockVisual != null)
+        {
+            appliedRockVisual.localRotation = savedRockLocalRot;
+        }
+
+        if (appliedMeteorRoot != null)
+        {
+            if (cachedMainBowShock != null)
+            {
+                cachedMainBowShock.RestoreParentSmokeLod();
+            }
+            appliedMeteorRoot.position = savedMeteorPos;
+            appliedMeteorRoot.rotation = savedMeteorRot;
+            appliedMeteorRoot.localScale = savedMeteorScale;
+            if (appliedMeteorRoot.gameObject.activeSelf != savedMeteorActive)
+            {
+                appliedMeteorRoot.gameObject.SetActive(savedMeteorActive);
+            }
+        }
+
+        appliedMeteorRoot = null;
+        appliedRockVisual = null;
+        cachedMeteorParticles = null;
+        cachedMainBowShock = null;
+        cachedMainFragments = null;
+        hasAppliedMeteorState = false;
+        meteorWasVisibleInPlay = false;
+        lastMeteorAgeInPlay = -1f;
+    }
+
+    public Transform ResolveYHSmokeRoot()
+    {
+        if (yhSmokeTrack != null && yhSmokeTrack.targetRoot != null)
+        {
+            return yhSmokeTrack.targetRoot;
+        }
+
+        if (meteorEmergence != null && meteorEmergence.meteorRoot != null)
+        {
+            return meteorEmergence.meteorRoot;
+        }
+
+        if (cachedFallbackMeteorRoot != null)
+        {
+            return cachedFallbackMeteorRoot;
+        }
+
+        if (!searchedFallbackMeteorRoot || !Application.isPlaying)
+        {
+            Scene sc = gameObject.scene;
+            if (sc.IsValid() && sc.isLoaded)
+            {
+                GameObject[] roots = sc.GetRootGameObjects();
+                for (int i = 0; i < roots.Length; i++)
+                {
+                    GameObject go = roots[i];
+                    if (go != null && go.name == "YHSmoke")
+                    {
+                        cachedFallbackMeteorRoot = go.transform;
+                        searchedFallbackMeteorRoot = true;
+                        break;
+                    }
+                }
+            }
+
+            if (cachedFallbackMeteorRoot == null)
+            {
+                GameObject smokeObj = GameObject.Find("YHSmoke");
+                if (smokeObj != null) cachedFallbackMeteorRoot = smokeObj.transform;
+            }
+
+            if (Application.isPlaying)
+            {
+                searchedFallbackMeteorRoot = true;
+            }
+        }
+
+        return cachedFallbackMeteorRoot;
+    }
+
+    private Transform ResolveYHSmokeRock(Transform root)
+    {
+        if (yhSmokeTrack != null && yhSmokeTrack.rockVisual != null)
+        {
+            return yhSmokeTrack.rockVisual;
+        }
+        if (meteorEmergence != null && meteorEmergence.rockVisual != null)
+        {
+            return meteorEmergence.rockVisual;
+        }
+        return FindMeteorRockChild(root);
+    }
+
+    private Vector3 MeteorBaseScale(Transform root)
+    {
+        // 场景根节点 YHSmoke 用调校时的基础尺寸，避免把时间轴预览倍率再次乘入主陨石和克隆。
+        if (root.parent == null && root.name == "YHSmoke" && yhSmokeTrack != null) return Vector3.one * (yhSmokeTrack.templateScale > 0f ? yhSmokeTrack.templateScale : YHSmokeTrack.DefaultTemplateScale);
+        return hasAppliedMeteorState && root == appliedMeteorRoot ? savedMeteorScale : root.localScale;
+    }
+
+    private void EnsureYHSmokeSnapshot(Transform root, Transform explicitRock)
+    {
+        if (hasAppliedMeteorState && ReferenceEquals(appliedMeteorRoot, root))
+        {
+            Transform resolvedRock = explicitRock != null ? explicitRock : FindMeteorRockChild(root);
+            if (!ReferenceEquals(appliedRockVisual, resolvedRock))
+            {
+                if (appliedRockVisual != null) appliedRockVisual.localRotation = savedRockLocalRot;
+                appliedRockVisual = resolvedRock;
+                savedRockLocalRot = resolvedRock != null ? resolvedRock.localRotation : Quaternion.identity;
+            }
+            return;
+        }
+
+        if (hasAppliedMeteorState)
+        {
+            RestoreYHSmoke();
+        }
+
+        if (root == null) return;
+
+        appliedMeteorRoot = root;
+        savedMeteorPos = root.position;
+        savedMeteorRot = root.rotation;
+        savedMeteorScale = MeteorBaseScale(root); // 预览中重新绑定时，保存和还原仍使用模板基础尺寸。
+        savedMeteorActive = root.gameObject.activeSelf;
+
+        appliedRockVisual = explicitRock != null ? explicitRock : FindMeteorRockChild(root);
+        savedRockLocalRot = appliedRockVisual != null ? appliedRockVisual.localRotation : Quaternion.identity;
+        cachedMeteorParticles = root.GetComponentsInChildren<ParticleSystem>(includeInactive: true);
+        cachedMainBowShock = root.GetComponentInChildren<MeteorBowShock>(includeInactive: true);
+        cachedMainFragments = root.GetComponentInChildren<MeteorSecondaryFragments>(includeInactive: true);
+        hasAppliedMeteorState = true;
+        meteorWasVisibleInPlay = false;
+        lastMeteorAgeInPlay = -1f;
+    }
+
+    private struct FixedCameraBasis
+    {
+        public Vector3 origin;
+        public Vector3 forward;
+        public Vector3 right;
+        public Vector3 up;
+        public float tanHalfFov;
+        public float aspect;
+        public bool ortho;
+        public float orthoSize;
+        public bool hasCamera;
+
+        public Vector3 ProjectViewportPoint(float depth, Vector2 vp, bool useViewportAnchor, Vector2 lateralOffset)
+        {
+            Vector3 pos = origin + forward * depth;
+            if (hasCamera && useViewportAnchor)
+            {
+                float halfH = ortho ? orthoSize : tanHalfFov * depth;
+                float halfW = halfH * aspect;
+                float ndcX = (vp.x - 0.5f) * 2f;
+                float ndcY = (vp.y - 0.5f) * 2f;
+                pos += right * (ndcX * halfW) + up * (ndcY * halfH);
+            }
+            pos += right * lateralOffset.x + up * lateralOffset.y;
+            return pos;
+        }
+    }
+
+    private FixedCameraBasis ResolveFixedYHSmokeCameraBasis(bool followMainCameraAxis)
+    {
+        FixedCameraBasis basis = new FixedCameraBasis
+        {
+            origin = transform.position,
+            forward = Vector3.up,
+            right = Vector3.right,
+            up = Vector3.forward,
+            aspect = 16f / 9f,
+            ortho = false,
+            orthoSize = 5f,
+            hasCamera = false
+        };
+
+        if (!followMainCameraAxis) return basis;
+
+        Camera cam = ResolveRecoilCamera();
+        if (cam == null) return basis;
+
+        // 读取已无损归位的基准相机，并直接锁定到爆炸震退定格后的最终视锥（u=1），
+        // 保证所有陨石的 startPos 与 endPos 在世界空间纹丝不动，绝不因相机震退而中途折弯
+        Transform camTf = cam.transform;
+        basis.origin = camTf.position;
+        basis.forward = camTf.forward;
+        basis.right = camTf.right;
+        basis.up = camTf.up;
+        basis.aspect = Mathf.Max(cam.aspect, 0.1f);
+        basis.ortho = cam.orthographic;
+        basis.orthoSize = cam.orthographicSize;
+        basis.hasCamera = true;
+        float fov = cam.fieldOfView;
+
+        if (cameraRecoil != null && cameraRecoil.enabled && cameraRecoil.holdAtEnd)
+        {
+            float endDisp = cameraRecoil.recoilCurve != null
+                ? Mathf.Max(0f, cameraRecoil.recoilCurve.Evaluate(1f))
+                : 1f;
+            Vector3 backDir;
+            if (cameraRecoil.pushAwayFromCenter)
+            {
+                Vector3 away = basis.origin - transform.position;
+                backDir = away.sqrMagnitude > 0.0001f ? away.normalized : -basis.forward;
+            }
+            else
+            {
+                backDir = -basis.forward;
+            }
+            basis.origin += backDir * (cameraRecoil.recoilDistance * endDisp);
+
+            if (!basis.ortho) fov = cameraRecoil.EvaluateFov(1f,endDisp);
+        }
+
+        if (!basis.ortho) basis.tanHalfFov = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+        return basis;
+    }
+}
