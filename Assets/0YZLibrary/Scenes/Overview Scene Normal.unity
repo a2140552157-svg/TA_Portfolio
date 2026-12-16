@@ -218,32 +218,32 @@ PrefabInstance:
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.x
-      value: 11924.272
+      value: 20292.943
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.y
-      value: 11924.272
+      value: 20292.943
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.z
-      value: 11924.272
+      value: 20292.943
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.x
-      value: 290.41202
+      value: 170.87555
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.y
-      value: 126.85341
+      value: 319.2
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.z
-      value: -174.95595
+      value: 18.398392
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
@@ -772,7 +772,7 @@ Transform:
   m_GameObject: {fileID: 322285744}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 159.45982, y: 0, z: 39.199593}
+  m_LocalPosition: {x: 170.88, y: 0, z: 18.398623}
   m_LocalScale: {x: 500, y: 100, z: 500}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1705,7 +1705,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   totalDuration: 5.0699997
-  currentTime: 4.0299997
+  currentTime: 4.61
   playbackSpeed: 1
   playOnEnable: 1
   loop: 1
@@ -3197,7 +3197,10 @@ MonoBehaviour:
       midImpactLead: 0.5
       fallDurationRange: {x: 0.3, y: 0.5}
       nearDistanceRatio: 0.65
-      trailFadeHold: 0.3
+      trailFadeHold: 0.7
+      trailLifeRatio: 1.268
+      trailFireScale: 3.39
+      trailWidthScale: 0.986
       midDistanceRange: {x: 52, y: 220}
       midFarScale: 2.2
       burstEnabled: 1
@@ -4584,8 +4587,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1797391186}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.17690772, y: 0.71401757, z: 0.6485231, w: 0.19570506}
-  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.398712}
+  m_LocalRotation: {x: -0.17691064, y: 0.71401817, z: 0.6485221, w: 0.19570349}
+  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.398623}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

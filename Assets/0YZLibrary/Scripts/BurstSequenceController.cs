@@ -1657,7 +1657,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         public Vector3 baseScale = Vector3.one;
         public ParticleSystem[] particles;
         public bool drawTrail;
-        public int trailIntervals;
+        public int trailIntervals, nextTrailSample;
         public float trailWidth, trailMid;
         public TrailSample[] trailSamples;
         public bool particlesRefreshedAfterEnable;
@@ -1790,6 +1790,7 @@ public sealed class BurstSequenceController : MonoBehaviour
 #if UNITY_EDITOR
         UnregisterEditorCameraSafetyCallbacks();
 #endif
+        RestoreMeteorSwarm();
         CleanupRuntimeMaterials();
     }
 
@@ -3415,6 +3416,7 @@ public sealed class BurstSequenceController : MonoBehaviour
     public void RestoreMeteorSwarm()
     {
         fracturedGround.Dispose();
+        rainTrailTime = -1f;
         trailSource = null;
         Array.Clear(rainBalls,0,rainBalls.Length);
         Array.Clear(ballBuffers,0,ballBuffers.Length);
@@ -3423,7 +3425,9 @@ public sealed class BurstSequenceController : MonoBehaviour
             pool.ps = null;
             pool.particles = Array.Empty<ParticleSystem.Particle>();
             pool.data.Clear();
-            pool.capacity = 0;
+            pool.trailData = Array.Empty<Vector4>();
+            pool.capacity = pool.writeCount = 0;
+            pool.customDirty = false;
         }
         rainImpactGroup = impactPlane = null;
         burstFire = null;
@@ -3480,6 +3484,7 @@ public sealed class BurstSequenceController : MonoBehaviour
 
         foreach (Material mat in rainSmokeMaterials.Values)
         {
+            if (mat == null) continue;
             if (Application.isPlaying) Destroy(mat);
             else DestroyImmediate(mat);
         }
@@ -3505,10 +3510,12 @@ public sealed class BurstSequenceController : MonoBehaviour
         foreach (var ps in rainBalls) if (ps != null) ps.Clear(false);
         foreach (var pool in rainTrails)
         {
-            pool.capacity = 0;
+            pool.writeCount = 0;
+            pool.customDirty = false;
             pool.data.Clear();
             if (pool.ps != null) pool.ps.Clear(false);
         }
+        rainTrailTime = -1f;
         stage2RainPrepared = false;
         burstFireTime = -1f;
         if (burstFire != null && burstFire.gameObject.activeSelf)
@@ -3519,7 +3526,9 @@ public sealed class BurstSequenceController : MonoBehaviour
         for (int i = 0; i < swarmSlots.Count; i++)
         {
             SwarmSlot slot = swarmSlots[i];
-            if (slot == null || slot.root == null) continue;
+            if (slot == null) continue;
+            slot.nextTrailSample = 0;
+            if (slot.root == null) continue;
             slot.burstFireEmitted = false;
             if (slot.burst != null) slot.burst.enabled = false;
             if (slot.burstRidges != null) slot.burstRidges.enabled = false;
@@ -3724,6 +3733,7 @@ public sealed class BurstSequenceController : MonoBehaviour
     private void PrepareStage2Rain(FixedCameraBasis basis,FixedCameraBasis startBasis,int firstSlot,float start,float end,float impactStart,float impactEnd)
     {
         HideAllSwarmSlots();
+        foreach (var pool in rainTrails) pool.capacity = 0;
         Stage2RainSettings rain = Stage2Rain.settings;
         int closeCount = Mathf.Clamp(rain.closeCount,0,rain.near.count), selected = 0;
         int margin = Mathf.Min(rain.near.count / 4,(rain.near.count - closeCount) / 2);
@@ -4144,7 +4154,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             float width = (midTrail || slot.isImpact) ? effectiveWidth : Mathf.Max(effectiveWidth,2.2f * distance / (intervals * unit)); // 中景达到预算上限也不加粗。
             slot.trailIntervals = intervals;
             slot.trailWidth = width * sourceScale;
-            rainTrails[slot.isImpact ? 1 : 0].capacity += intervals + 1;
+            rainTrails[slot.isImpact ? 2 : midTrail ? 1 : 0].capacity += intervals + 1;
             if (slot.trailSamples == null || slot.trailSamples.Length <= intervals) slot.trailSamples = new TrailSample[intervals + 1];
             var lifetime = main.startLifetime;
             var color = main.startColor;
@@ -4160,7 +4170,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                 sample.color = color.Evaluate(SwarmHash01(slot.smokeSeed,j,22),SwarmHash01(slot.smokeSeed,j,23));
                 sample.angle = 360f * SwarmHash01(slot.smokeSeed,j,18);
                 sample.offset = (j + (j > 0 && j < intervals ? (SwarmHash01(slot.smokeSeed,j,19) - 0.5f) * 0.1f : 0f)) / intervals;
-                sample.seed = 1u + (uint)(SwarmHash01(slot.smokeSeed,j,24) * 16777215f);
+                sample.seed = ((uint)(i + 1) << 16) | (uint)(SwarmHash01(slot.smokeSeed,j,24) * 65535f); // 高 16 位记录烟尾编号，低位保留随机性
                 // 每颗烟固定在轨迹上的发射点，用距离进度反解出生时间，回拖时也能重现。
                 float t = sample.offset;
                 float emitted = slot.isImpact ? t : 2f * t / (speed + Mathf.Sqrt(speed * speed + 4f * (1f - speed) * t));
@@ -4170,8 +4180,9 @@ public sealed class BurstSequenceController : MonoBehaviour
                 sample.drift = (right * Mathf.Cos(phase) + up * Mathf.Sin(phase)) * Mathf.Lerp(0.06f,0.22f,SwarmHash01(slot.smokeSeed,j,26));
             }
         }
-        PrepareRainTrailPool(rainTrails[0],false,3f / rain.fireDuration);
-        PrepareRainTrailPool(rainTrails[1],true,cfg.trailFireScale);
+        PrepareRainTrailPool(rainTrails[0],rainForeground,false,3f / rain.fireDuration);
+        PrepareRainTrailPool(rainTrails[1],rainMid,true,3f / rain.fireDuration);
+        PrepareRainTrailPool(rainTrails[2],null,false,cfg.trailFireScale);
         if (rainForeground != null) rainForeground.localScale = Vector3.one * foregroundScale; // 砸地槽位已转世界空间，保留原落点
         if (cfg.burstEnabled && burstMaterial != null)
         {
@@ -4363,41 +4374,61 @@ public sealed class BurstSequenceController : MonoBehaviour
         public ParticleSystem ps;
         public ParticleSystem.Particle[] particles = Array.Empty<ParticleSystem.Particle>();
         public readonly List<Vector4> data = new List<Vector4>();
-        public int capacity;
+        public Vector4[] trailData = Array.Empty<Vector4>();
+        public int capacity, writeCount;
+        public bool useCustom, customDirty;
 
-        public void Reserve()
+        public void Reserve(int trails)
         {
-            if (capacity <= particles.Length) return;
-            particles = new ParticleSystem.Particle[capacity];
-            data.Capacity = capacity;
+            if (capacity > particles.Length) particles = new ParticleSystem.Particle[capacity];
+            if (useCustom && trailData.Length <= trails) trailData = new Vector4[trails + 1];
+            if (useCustom && capacity > data.Capacity) data.Capacity = capacity;
             var main = ps.main;
-            main.maxParticles = capacity;
+            if (main.maxParticles != capacity) main.maxParticles = capacity;
         }
 
-        public void Submit()
+        public void SubmitRebuild()
         {
             if (ps == null) return;
-            if (data.Count == 0)
-            {
-                if (ps.particleCount != 0) ps.Clear(false);
-                return;
-            }
-            ps.SetParticles(particles,data.Count);
-            ps.SetCustomParticleData(data,ParticleSystemCustomData.Custom1);
+            if (writeCount == 0) ps.Clear(false);
+            else ps.SetParticles(particles,writeCount);
+            customDirty = useCustom && writeCount > 0;
+        }
+
+        public void SyncCustom()
+        {
+            if (!customDirty || ps == null) return;
+            customDirty = false;
+            int count = ps.particleCount;
+            if (count == 0) return;
+            if (particles.Length < count) particles = new ParticleSystem.Particle[count];
+            int live = ps.GetParticles(particles);
             data.Clear();
+            for (int i = 0; i < live; i++)
+            {
+                uint id = particles[i].randomSeed >> 16; // Unity may reorder surviving particles.
+                data.Add(id < (uint)trailData.Length ? trailData[id] : Vector4.zero);
+            }
+            if (live > 0) ps.SetCustomParticleData(data,ParticleSystemCustomData.Custom1);
         }
     }
 
-    private readonly RainTrailPool[] rainTrails = { new RainTrailPool(),new RainTrailPool() };
+    private readonly RainTrailPool[] rainTrails = { new RainTrailPool(),new RainTrailPool(),new RainTrailPool() };
+    private float rainTrailTime = -1f;
     private ParticleSystem trailSource;
 
-    private void PrepareRainTrailPool(RainTrailPool pool,bool impact,float fireScale)
+    private void PrepareRainTrailPool(RainTrailPool pool,Transform space,bool mid,float fireScale)
     {
-        if (pool.capacity == 0) return;
+        if (pool.capacity == 0)
+        {
+            if (pool.ps != null) pool.ps.Clear(false);
+            return;
+        }
+        bool impact = pool.useCustom = pool == rainTrails[2];
         if (pool.ps == null)
         {
             var ps = pool.ps = Instantiate(trailSource,swarmPoolRoot.transform,false);
-            ps.name = impact ? "RainImpactSmokePool" : "RainSmokePool";
+            ps.name = impact ? "RainImpactSmokePool" : mid ? "RainMidSmokePool" : "RainNearSmokePool";
             SetHideFlagsRecursive(ps.gameObject,HideFlags.HideAndDontSave);
             ps.transform.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
             ps.transform.localScale = Vector3.one;
@@ -4407,7 +4438,9 @@ public sealed class BurstSequenceController : MonoBehaviour
             main.playOnAwake = false;
             main.prewarm = false;
             main.stopAction = ParticleSystemStopAction.None;
-            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.simulationSpeed = 1f;
+            if (!impact) main.customSimulationSpace = space;
+            main.simulationSpace = impact ? ParticleSystemSimulationSpace.World : ParticleSystemSimulationSpace.Custom;
             main.scalingMode = ParticleSystemScalingMode.Local;
             main.startRotation3D = false;
             var emission = ps.emission;
@@ -4428,56 +4461,84 @@ public sealed class BurstSequenceController : MonoBehaviour
             renderer.alignment = ParticleSystemRenderSpace.View;
             renderer.sortMode = ParticleSystemSortMode.Distance;
             renderer.sharedMaterial = GetRainMaterial(renderer.sharedMaterial);
-            renderer.SetActiveVertexStreams(new List<ParticleSystemVertexStream>
+            var streams = new List<ParticleSystemVertexStream>
             {
                 ParticleSystemVertexStream.Position,ParticleSystemVertexStream.Tangent,ParticleSystemVertexStream.Normal,ParticleSystemVertexStream.Color,
-                ParticleSystemVertexStream.UV,ParticleSystemVertexStream.AgePercent,ParticleSystemVertexStream.Center,ParticleSystemVertexStream.SizeXY,ParticleSystemVertexStream.Custom1XY
-            });
+                ParticleSystemVertexStream.UV,ParticleSystemVertexStream.AgePercent,ParticleSystemVertexStream.Center,ParticleSystemVertexStream.SizeXY
+            };
+            if (impact) streams.Add(ParticleSystemVertexStream.Custom1XY);
+            renderer.SetActiveVertexStreams(streams);
         }
-        pool.Reserve();
+        pool.Reserve(rainPoolCount);
         var r = pool.ps.GetComponent<ParticleSystemRenderer>();
         editMpb ??= new MaterialPropertyBlock();
         r.GetPropertyBlock(editMpb);
-        editMpb.SetFloat("_PooledTrail",1f);
+        editMpb.SetFloat("_PooledTrail",impact ? 1f : 0f);
+        editMpb.SetFloat("_MidTrail",mid ? 1f : 0f);
+        editMpb.SetFloat("_ImpactTrailFade",1f);
+        editMpb.SetVector("_RainTint",mid ? new Vector4(0.65f,0.49f,0.31f,0.72f) : Vector4.one);
         editMpb.SetFloat(FireAgeScaleId,fireScale);
         editMpb.SetFloat(RainBrightnessId,Mathf.Max(0f,Stage2Rain.masterBrightness));
         r.SetPropertyBlock(editMpb);
     }
 
-    private void AppendRainTrail(SwarmSlot slot,float u,float progress,float afterHit,float fade)
+    private void AppendRainTrail(SwarmSlot slot,float elapsed,float progress,float fade,bool rebuild)
     {
-        if (!slot.drawTrail || progress <= 0f || fade <= 0f) return;
-        var pool = rainTrails[slot.isImpact ? 1 : 0];
-        int intervals = slot.trailIntervals;
-        float elapsed = u * (slot.rainEndTime - slot.rainStartTime) + afterHit;
+        if (!slot.drawTrail) return;
+        bool mid = slot.trailMid > 0f;
+        var pool = rainTrails[slot.isImpact ? 2 : mid ? 1 : 0];
+        if (pool.ps == null) return;
+        if (pool.useCustom)
+        {
+            uint id = slot.trailSamples[0].seed >> 16;
+            Vector4 custom = new Vector4(fade,slot.trailMid,0f,0f);
+            if (id < (uint)pool.trailData.Length && !pool.trailData[id].Equals(custom))
+            {
+                pool.trailData[id] = custom;
+                pool.customDirty = true;
+            }
+        }
+        if (fade <= 0f || elapsed < 0f || slot.nextTrailSample > slot.trailIntervals) return;
         Vector3 start = slot.rainFrom, path = slot.rainTo - start;
+        float scale = Mathf.Abs(slot.root.lossyScale.x) * slot.trailWidth;
+        float motionScale = scale;
         if (!slot.isImpact)
         {
-            var parent = slot.root.parent;
-            start = parent.TransformPoint(start);
-            path = parent.TransformVector(path);
+            Transform parent = slot.root.parent, space = mid ? rainMid : rainForeground;
+            if (parent != space)
+            {
+                start = space.InverseTransformPoint(parent.TransformPoint(start));
+                path = space.InverseTransformVector(parent.TransformVector(path));
+            }
+            motionScale /= Mathf.Max(0.0001f,Mathf.Abs(space.lossyScale.x)); // World size to simulation units.
         }
-        float scale = Mathf.Abs(slot.root.lossyScale.x) * slot.trailWidth;
-        Vector4 custom = new Vector4(fade,slot.trailMid,0f,0f);
-        int count = Mathf.Min(intervals + 1,Mathf.FloorToInt(progress * intervals + 0.05f) + 1);
-        for (int i = 0; i < count; i++)
+        for (int i = slot.nextTrailSample; i <= slot.trailIntervals; i++)
         {
             ref var sample = ref slot.trailSamples[i];
             if (sample.offset > progress) break;
+            slot.nextTrailSample = i + 1;
             float age = Mathf.Max(0f,elapsed - sample.birthTime);
             float remaining = sample.life - age;
-            if (remaining <= 0f) continue;
-            ref var particle = ref pool.particles[pool.data.Count];
-            particle.startSize = sample.size * scale;
-            float age01 = age / sample.life;
-            float spread = age01 * (2f - age01); // 轻微横向散开，火头保持紧实
-            particle.position = start + path * sample.offset + (sample.drift + Vector3.up * (0.16f * age01)) * (particle.startSize * spread);
-            particle.startColor = sample.color;
-            particle.rotation = sample.angle + sample.spin * age;
-            particle.randomSeed = sample.seed;
-            particle.startLifetime = sample.life;
-            particle.remainingLifetime = remaining;
-            pool.data.Add(custom);
+            if (!(remaining > 0.0001f)) continue;
+            float width = sample.size * motionScale;
+            Vector3 velocity = (sample.drift + Vector3.up * 0.14f) * (width / sample.life);
+            var particle = new ParticleSystem.Particle
+            {
+                position = start + path * sample.offset + sample.drift * (0.8f * width) + velocity * age,
+                velocity = velocity, startSize = sample.size * scale, startColor = sample.color,
+                rotation = sample.angle + sample.spin * age, angularVelocity = sample.spin,
+                startLifetime = sample.life, remainingLifetime = remaining, randomSeed = sample.seed
+            };
+            if (rebuild)
+            {
+                if (pool.writeCount >= pool.particles.Length) break;
+                pool.particles[pool.writeCount++] = particle;
+            }
+            else
+            {
+                pool.ps.Emit(new ParticleSystem.EmitParams { particle = particle, applyShapeToPosition = false },1);
+                if (pool.useCustom) pool.customDirty = true;
+            }
         }
     }
 
@@ -4909,6 +4970,28 @@ public sealed class BurstSequenceController : MonoBehaviour
         if (!useFire && burstFire != null && burstFireTime >= 0f) burstFire.Clear(false);
         float delta = timeSec - burstFireTime;
         bool rebuildFire = !playing || burstFireTime < 0f || delta < 0f || delta > 0.1f;
+        float trailDelta = timeSec - rainTrailTime;
+        bool rebuildTrails = !playing || refreshRain || rainTrailTime < 0f || trailDelta < 0f || trailDelta > 0.1f;
+        bool advanceTrails = rebuildTrails || trailDelta > 0f;
+        if (rebuildTrails)
+        {
+            foreach (var pool in rainTrails)
+            {
+                pool.writeCount = 0;
+                pool.data.Clear();
+                pool.customDirty = false;
+            }
+            for (int i = firstSlot; i < firstSlot + count; i++) swarmSlots[i].nextTrailSample = 0;
+        }
+        else if (advanceTrails)
+        {
+            foreach (var pool in rainTrails)
+            {
+                if (pool.ps == null || pool.ps.particleCount == 0) continue;
+                if (pool.useCustom ? impactActive : rainActive) pool.ps.Simulate(trailDelta,false,false,false);
+                else pool.ps.Clear(false);
+            }
+        }
         int written = 0;
         // Advance only by timeline time. Rebuild on seeks rather than replaying missed bursts.
         if (useFire && rebuildFire && playing) burstFire.Clear(false);
@@ -4942,6 +5025,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             {
                 if (slot.root.gameObject.activeSelf)
                 {
+                    if (advanceTrails && age >= 0f && !rebuildTrails) AppendRainTrail(slot,age,1f,0f,false);
                     float fade = age < 0f ? 1f : 0f;
                     if (slot.bowShock != null) slot.bowShock.SetImpactFade(fade);
                     slot.root.gameObject.SetActive(false);
@@ -4973,7 +5057,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                 float bowFade = 1f - Mathf.SmoothStep(0f,1f,fadeT / 0.55f);
                 float smokeFade = 1f - Mathf.SmoothStep(0f,1f,(fadeT - 0.05f) / 0.95f);
                 if (slot.bowShock != null) slot.bowShock.SetImpactFade(bowFade);
-                if (playing || track.impactSimulate) AppendRainTrail(slot,u,u,afterHit,smokeFade);
+                if (advanceTrails && (playing || track.impactSimulate)) AppendRainTrail(slot,age,u,smokeFade,rebuildTrails);
                 if ((playing && resetImpact) || (!playing && track.impactSimulate && (resetImpact || age != slot.lastAgeInPlay)))
                 {
                     foreach (var ps in slot.particles)
@@ -5000,7 +5084,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                 AccumulateLodStat(ref stats,slot.bowShock);
                 continue;
             }
-            if (playing || track.simulateParticlesInEditMode) AppendRainTrail(slot,u,progress,0f,1f);
+            if (advanceTrails && (playing || track.simulateParticlesInEditMode)) AppendRainTrail(slot,age,progress,1f,rebuildTrails);
             if (slot.particles.Length == 0)
             {
                 AccumulateLodStat(ref stats,slot.bowShock);
@@ -5027,7 +5111,9 @@ public sealed class BurstSequenceController : MonoBehaviour
             slot.wasVisibleInPlay = true;
             AccumulateLodStat(ref stats,slot.bowShock);
         }
-        foreach (var pool in rainTrails) pool.Submit();
+        if (rebuildTrails) foreach (var pool in rainTrails) pool.SubmitRebuild();
+        if (advanceTrails) rainTrails[2].SyncCustom();
+        rainTrailTime = timeSec;
         if (!playing) CollectRainFireballs();
         if (useFire && rebuildFire) burstFire.SetParticles(burstFireBuffer,written);
         burstFireTime = useFire ? timeSec : -1f;

@@ -56,7 +56,7 @@ Material:
     m_Floats:
     - _AOStrength: 0.495
     - _BottomEmissionScale: 2
-    - _BottomTintStrength: 2
+    - _BottomTintStrength: 0.82
     - _CollarBackIntensity: 0
     - _CollarBackOffsetDeg: 7.5
     - _CollarBandDeg: 1
@@ -102,7 +102,7 @@ Material:
     - _Metallic: 1
     - _NormalScale: 1
     - _OverlayBrightness: 1.18
-    - _OverlayContrast: 0.72
+    - _OverlayContrast: 0.94
     - _OverlayExposure: 2.2
     - _OverlayStrength: 0.815
     - _ParallaxStrength: 0
@@ -113,12 +113,12 @@ Material:
     - _TintFadeStart: 0.453
     - _UseCustomCubeMap: 0
     m_Colors:
-    - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
+    - _BaseColor: {r: 0.3333333, g: 0.3333333, b: 0.3333333, a: 1}
     - _BottomTint: {r: 1, g: 0.16015242, b: 0.13521993, a: 1}
     - _CollarCharColor: {r: 0.044999972, g: 0.01, b: 0.005, a: 1}
     - _CollarCoreColor: {r: 0.7490197, g: 0.28394005, b: 0, a: 1}
     - _CollarEdgeColor: {r: 22.854822, g: 0, b: 0.06823256, a: 1}
-    - _EmissionColor: {r: 1.6142806, g: 0, b: 0, a: 1}
+    - _EmissionColor: {r: 1.4639037, g: 0.26846892, b: 0, a: 1}
     - _FireRingCharColor: {r: 0.059999965, g: 0.018, b: 0.01, a: 1}
     - _FireRingCoreColor: {r: 5.726564, g: 1.1708045, b: 1.0984908, a: 1}
     - _FireRingMidColor: {r: 4.8062825, g: 1.3491367, b: 0, a: 1}
