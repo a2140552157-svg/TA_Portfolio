@@ -17,6 +17,9 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
         [HideInInspector] _BurstDome("双层穹顶", Vector) = (0.82,0.90,1.28,1)
         [HideInInspector] _BurstFlow("噪声与拉丝", Vector) = (1,1,1,0.23)
         [HideInInspector] _BurstCrater("地面裂坑", Vector) = (1.55,2.8,0.58,1.35)
+        [HideInInspector] _CrackParams("地裂范围、强度、时间、围圈倍率", Vector) = (3.4408,1,0.38,0.85)
+        [HideInInspector] _RidgeArmAngles("石板裂带方位", Vector) = (-0.0642241,1.629454,3.1313467,4.5649401)
+        [HideInInspector] _RidgeStretch("裂带纵向伸展", Float) = 1
         [HideInInspector] _MidImpact("中景砸地", Float) = 0
         [HideInInspector] _BurstRing("地面冲击环", Vector) = (2.2,0.32,1,1)
         [HideInInspector] _BurstFlash("爆闪与火花", Vector) = (0.1,1,1,1)
@@ -48,6 +51,10 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
             SAMPLER(sampler_NoiseTex);
             CBUFFER_START(UnityPerMaterial)
                 float4 _BurstData;
+                float4 _FgHoleOrigin, _FgHoleBounds;
+                float4 _CrackParams, _RidgeArmAngles; // 辐射半径、亮度、扩散时间、石板半径倍率
+                float4x4 _RidgeBends;
+                float _RidgeStretch;
                 float4 _BurstCrater; // 半径倍率、留存秒数、坑底暗度、熔岩亮度
                 float4 _WaveControls, _WaveStart, _WaveMiddle, _WaveEnd;
                 float4 _WaveCore, _WaveSpot, _WaveRimStart, _WaveRimEnd;
@@ -62,6 +69,7 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 float3 uv : TEXCOORD0;
                 half4 tint : TEXCOORD1;
                 float2 domeUV : TEXCOORD2;
+                float2 holeXZ : TEXCOORD3;
             };
             float3 Random3(float x)
             {
@@ -82,22 +90,27 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 o.uv = v;
                 o.tint = 0;
                 o.domeUV = 0;
+                o.holeXZ = 0;
                 o.pos = float4(0,0,0,1);
                 if (id < -0.5)
                 {
                     float ct = saturate(_BurstSeconds / max(_BurstCrater.y,0.05));
                     if (_BurstCrater.x <= 0.001 || _BurstCrater.y <= 0.001 || _BurstSeconds < 0 || ct >= 1) return o;
                     float expand = 1 - pow(1 - saturate(_BurstSeconds / 0.08),3);
-                    float extent = lerp(0.25,1.0,expand);
+                    float reach = _CrackParams.x;
+                    float spread = saturate((_BurstSeconds - 0.06) / max(0.01,_CrackParams.z));
+                    float extent = lerp(0.25,1.0,expand) + (reach - 1) * spread;
                     float2 sc = float2(sin(seed * TWO_PI),cos(seed * TWO_PI));
                     p = float3(v.x,0,v.y) * (_BurstCrater.x * extent);
                     float3 worldPos = TransformObjectToWorld(p);
-                    worldPos.y += -0.018 + frac(seed * 17.3) * 0.012; // 节点离地 0.035 米，高度偏移不乘爆炸半径
+                    worldPos.y += -0.018 + frac(seed * 17.3) * 0.022; // 节点离地 0.035 米，高度偏移不乘爆炸半径
                     o.pos = TransformWorldToHClip(worldPos);
                     o.uv.xy = (v.xy * sc.y + float2(-v.y,v.x) * sc.x) * extent; // 展开时固定裂纹，只有边界向外推进
                     float3 eye = GetWorldSpaceViewDir(worldPos);
                     o.domeUV = eye.xz * sc.y + float2(-eye.z,eye.x) * sc.x;
-                    o.tint = half4(ct,extent,eye.y,1 - smoothstep(lerp(0.72,0.78,_MidImpact),1.0,ct));
+                    float2 delta = worldPos.xz - _FgHoleOrigin.xy, fwd = _FgHoleOrigin.zw;
+                    o.holeXZ = float2(dot(delta,float2(fwd.y,-fwd.x)),dot(delta,fwd));
+                    o.tint = half4(ct,extent,eye.y,1 - smoothstep(lerp(0.72,0.78,saturate(_MidImpact)),1.0,ct));
                     return o;
                 }
                 if (t >= 1.0) return o;
@@ -188,20 +201,72 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     }
                     else
                     {
-                        // Eight triangular faces, spinning about two axes along a ballistic arc.
+                        //--------------------每个落点独立决定数量、喷射偏向和尺寸--------------------
+                        float3 hMeteor = Random3(seed * 97.31 + 11.7);
+                        float count = _MidImpact > 0.5 ? 9 + floor(hMeteor.z * 7) : 14 + floor(hMeteor.z * 11);
+                        if (id - 43 >= count || _BurstData.w <= 0)
+                        {
+                            o.tint = 0;
+                            o.pos = float4(0,0,0,1);
+                            return o;
+                        }
+                        float3 h2 = Random3(id * 3.71 + seed * 271.3 + 5.1);
+                        float3 h3 = Random3(id * 7.19 + seed * 419.7 + 19.3);
+                        float3 h4 = Random3(id * 11.37 + seed * 613.1 + 31.7);
+                        float scale = (0.014 + 0.145 * pow(h3.y,2.15)) * lerp(0.72,1.32,frac(hMeteor.x * 7.3 + hMeteor.z * 3.1));
+                        float heavy = saturate((scale - 0.03) / 0.14);
+                        float delay = h4.y * 0.14;
+                        float life = min(lerp(0.42,0.88,h.y) + heavy * 0.14,1 - delay);
+                        float age = saturate((t - delay) / life);
+                        if (age <= 0 || age >= 1)
+                        {
+                            o.tint = 0;
+                            o.pos = float4(0,0,0,1);
+                            return o;
+                        }
+                        //--------------------薄片、厚块、尖碴共用六个不对称角点--------------------
                         float3 signDir = frac(floor(v.x / float3(1,2,4)) * 0.5) * 4 - 1;
                         float3 axis = v.y < 0.5 ? float3(1,0,0) : (v.y < 1.5 ? float3(0,1,0) : float3(0,0,1));
-                        float age = saturate((t - 0.05 * h.z) / (0.58 + 0.42 * h.x));
-                        float3 stone = axis * signDir * float3(1,0.42,0.7);
-                        float spin = a + age * (5 + 9 * h.z);
-                        float2 sc = float2(sin(spin),cos(spin));
-                        stone.xy = stone.xy * sc.y + float2(-stone.y,stone.x) * sc.x;
-                        stone.xz = stone.xz * sc.y + float2(-stone.z,stone.x) * sc.x;
-                        p = dir * (0.07 + age * (0.5 + h.z * 1.42));
-                        p.y = (0.45 + h.y * 1.02) * 4 * age * (1 - age);
-                        p += stone * (0.026 + 0.10 * h.z * h.z) * _BurstData.w * (1 - smoothstep(0.78,1,age));
-                        float heat = (1 - smoothstep(0.03,0.42,age)) * (0.42 + signDir.y * 0.32);
-                        o.tint = half4(half3(0.035,0.015,0.012) * (1 + 0.55 * signDir.x) + half3(0.65,0.085,0.008) * heat,smoothstep(0,0.07,age) * (1 - smoothstep(0.79,1,age)));
+                        float3 shape = float3(h2.yz,h.z);
+                        float3 aspect = h2.x < 0.36 ? lerp(float3(1.15,0.16,0.65),float3(1.95,0.36,1.25),shape) :
+                            h2.x < 0.70 ? lerp(float3(0.75,0.55,0.70),float3(1.35,1.10,1.30),shape) :
+                            lerp(float3(1.30,0.22,0.26),float3(2.25,0.48,0.55),shape);
+                        float3 corner = axis * signDir;
+                        float cornerKey = dot(axis,float3(2,4,6) - step(0,signDir)); // 同一轴端的四个面使用同一随机键
+                        float3 hc = Random3(id * 17.13 + seed * 317.9 + cornerKey * 29.7);
+                        float3 stone = (corner * lerp(0.52,1.48,hc.x) + (1 - axis) * (hc - 0.5) * 0.42) * aspect;
+                        //--------------------三轴翻滚，面朝向随岩块同步旋转--------------------
+                        float3 spinSign = step(0.5,h4) * 2 - 1;
+                        float3 spinRate = lerp(float3(7,9,6),float3(1.8,2.6,1.5),heavy) * lerp(0.45,1.65,h2);
+                        float3 sn, cs;
+                        sincos(h3 * TWO_PI + age * spinRate * spinSign,sn,cs);
+                        float3 faceDir = normalize(signDir / aspect);
+                        stone.yz = stone.yz * cs.x + float2(-stone.z,stone.y) * sn.x;
+                        faceDir.yz = faceDir.yz * cs.x + float2(-faceDir.z,faceDir.y) * sn.x;
+                        stone.xz = stone.xz * cs.y + float2(stone.z,-stone.x) * sn.y;
+                        faceDir.xz = faceDir.xz * cs.y + float2(faceDir.z,-faceDir.x) * sn.y;
+                        stone.xy = stone.xy * cs.z + float2(-stone.y,stone.x) * sn.z;
+                        faceDir.xy = faceDir.xy * cs.z + float2(-faceDir.y,faceDir.x) * sn.z;
+                        //--------------------偏向喷射与分散抛飞--------------------
+                        float biasWeight = lerp(0.18,0.72,hMeteor.y);
+                        float fanYaw = hMeteor.x * TWO_PI + (h.x - 0.5) * lerp(2.6,1.05,biasWeight) + (h3.z - 0.5) * 0.9;
+                        float yaw = frac(h.y * 11.7 + h.z * 3.9) < lerp(0.35,0.75,hMeteor.y) ? fanYaw : h.x * TWO_PI + (h2.z - 0.5) * 1.4;
+                        float2 flyDir = float2(cos(yaw),sin(yaw));
+                        float speedRand = frac(h2.z * 6.41 + h4.y * 4.17 + h.x * 2.93);
+                        float arcRand = frac(h.z * 5.13 + h3.x * 7.79 + h4.x * 3.31);
+                        float speed = lerp(lerp(0.65,2.35,speedRand),lerp(0.32,1.38,speedRand),heavy);
+                        float arcH = lerp(lerp(0.18,1.95,pow(arcRand,1.35)),lerp(0.28,1.28,arcRand),heavy);
+                        float drag = 1 - 0.28 * age * (1 - heavy * 0.55);
+                        float rise = pow(age,lerp(0.78,0.98,h3.z));
+                        float shrink = 1 - smoothstep(0.76,1,age);
+                        p.xz = flyDir * (lerp(0.06,0.48,h4.z) + age * speed * drag);
+                        p.y = (arcH * 4 * rise + 0.02) * (1 - age);
+                        p += stone * scale * _BurstData.w * shrink;
+                        //--------------------朝下断面受火光，翻滚中逐渐冷却--------------------
+                        half3 rock = lerp(half3(0.026,0.024,0.028),half3(0.068,0.048,0.038),h3.x);
+                        float shade = 0.74 + 0.58 * dot(faceDir,float3(0.48,0.80,0.36));
+                        float heat = (1 - smoothstep(0.03,lerp(0.32,0.63,h4.x),age)) * saturate(-faceDir.y);
+                        o.tint = half4(rock * shade + half3(0.78,0.124,0.012) * heat,smoothstep(0,0.055,age) * shrink);
                     }
                 }
                 o.pos = o.tint.a > 0.001h || id >= 3 ? TransformObjectToHClip(p) : float4(0,0,0,1);
@@ -233,6 +298,21 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 d1 = sqrt(d1);
                 d2 = sqrt(d2);
             }
+            //--------------------裂槽、熔岩边、缝心、两侧干裂范围--------------------
+            float4 Fracture(float d,float depthShift,float width,float graze,float tip,float heat)
+            {
+                float aa = clamp(0.5 * fwidth(d),0.0025,0.16);
+                float baseWidth = max(width,aa * graze * 1.85);
+                float fireWidth = max(width * 0.46,aa * graze * 0.94);
+                float coreWidth = max(width * 0.15,aa * graze * 0.42);
+                float trench = 1 - smoothstep(baseWidth - aa,baseWidth + aa,abs(d));
+                float wall = abs(d + depthShift * min(0.004,width * 0.12));
+                float fire = 1 - smoothstep(fireWidth - aa,fireWidth + aa,wall);
+                float core = 1 - smoothstep(coreWidth - aa,coreWidth + aa,wall);
+                float coverage = saturate(max(width / aa,graze * 0.65));
+                float network = 1 - smoothstep(0.035,0.23 + width * 2,abs(d));
+                return float4(trench,fire * heat,core * heat * heat,network) * tip * float4(coverage,coverage,coverage,1);
+            }
             half4 Frag(Varyings i) : SV_Target
             {
                 half w = i.tint.a;
@@ -244,21 +324,64 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                 [branch] if (id < -0.5)
                 {
                     float ct = i.tint.r, extent = i.tint.g, seed = _BurstData.y;
-                    float r = length(uv), ang = atan2(uv.y,uv.x + 1e-6);
+                    float r = length(uv), reach = _CrackParams.x;
+                    clip(reach - r);
+                    float front = 1 - smoothstep(0.90,1.0,r / max(extent,0.01));
+                    if (_FgHoleBounds.x > 0)
+                    {
+                        float inside = min(_FgHoleBounds.x - abs(i.holeXZ.x),min(i.holeXZ.y - _FgHoleBounds.y,_FgHoleBounds.z - i.holeXZ.y));
+                        front *= 1 - smoothstep(0,_FgHoleBounds.w,inside);
+                    }
+                    clip(front - 0.001);
+                    float ang = atan2(uv.x,uv.y + 1e-6);
                     float2 noiseUV = uv * 0.82 + seed;
                     float warp = SAMPLE_TEXTURE2D(_NoiseTex,sampler_NoiseTex,noiseUV).r - 0.5;
                     float grit = SAMPLE_TEXTURE2D(_NoiseTex,sampler_NoiseTex,noiseUV * 4.7).r - 0.5;
                     float rJitter = r * (1 + warp * 0.15 + grit * 0.05);
-                    float outerMask = (1 - smoothstep(0.55,0.98,rJitter)) * (1 - smoothstep(0.82,1.0,r / extent));
+                    float pitMask = (1 - smoothstep(0.55,1.04,rJitter)) * front;
                     float3 viewDir = SafeNormalize(float3(i.domeUV.x,i.tint.b,i.domeUV.y));
-                    float graze = _MidImpact * (1 - smoothstep(0.05,0.28,abs(viewDir.y)));
-                    float cool = saturate(lerp(ct * 1.15 + r * 0.45,ct * 0.92 + r * 0.34,_MidImpact));
+                    float graze = 1 - smoothstep(0.03,0.28,abs(viewDir.y));
+                    float cool = saturate(lerp(ct * 1.15 + r * 0.45,ct * 0.92 + r * 0.34,saturate(_MidImpact)));
+                    int arm = (int)floor(frac(ang / TWO_PI + 0.125) * 4) & 3;
+                    float sa, ca;
+                    sincos(_RidgeArmAngles[arm],sa,ca);
+                    float2 axis = float2(sa,ca), side = float2(ca,-sa);
+                    float along = dot(uv,axis), lateral = dot(uv,side);
+                    float station = 1.15 + (along / max(0.01,_CrackParams.w) - 1.15) / max(0.01,_RidgeStretch);
+                    float4 bends = _RidgeBends[arm];
+                    float bend = lerp(bends.x,bends.y,smoothstep(1.86,2.06,station));
+                    bend = lerp(bend,bends.z,smoothstep(2.56,2.74,station));
+                    bend = lerp(bend,bends.w,smoothstep(3.15,3.29,station)) * _CrackParams.w;
+                    float3 h = Random3(seed * 79 + arm * 13.7);
+                    float zig = abs(frac(along * 3.7 + h.x) - 0.5) - 0.25;
+                    float tooth = abs(frac(along * 9.1 + h.z) - 0.5) - 0.25;
+                    float jag = zig * 0.102 + tooth * 0.048 + warp * 0.064 + grit * 0.021;
+                    float lineDist = lateral - bend + jag * lerp(1.55,0.55,smoothstep(0.65,1.16,station));
+                    float2 parallax = viewDir.xz / max(abs(viewDir.y),0.35);
+                    //--------------------沿石板中心缝延伸，每臂两条折线分叉--------------------
+                    float progress = r / (reach * lerp(0.89,1.0,h.y));
+                    float tip = 1 - smoothstep(0.76,1,progress);
+                    float root = smoothstep(0.21,0.46,r);
+                    float shift = dot(parallax,side);
+                    float heat = (1 - smoothstep(0.25,0.99,progress)) * (0.88 + warp * 0.28);
+                    float4 cracks = Fracture(lineDist,shift,lerp(0.065,0.011,saturate(progress)),graze,tip,heat);
+                    [unroll] for (int n = 0; n < 2; n++)
+                    {
+                        float signSide = n == 0 ? -1 : 1;
+                        float start = n == 0 ? 0.46 + h.x * 0.37 : 1.04 + h.z * 0.47;
+                        float span = n == 0 ? 0.86 + h.z * 1.05 : 0.78 + h.x * 0.85;
+                        float u = (along - start) / span;
+                        float fork = lineDist - signSide * (along - start) * (0.42 + h[n] * 0.29) + (tooth * 0.16 - zig * 0.21 + grit * 0.045) * saturate(u * 6);
+                        float taper = smoothstep(-0.01,0.05,u) * (1 - smoothstep(0.63,1,u));
+                        cracks = max(cracks,Fracture(fork,shift,lerp(0.035,0.007,saturate(u)),graze,taper,0.76 * (1 - smoothstep(0.08,0.88,u))));
+                    }
+                    clip(max(pitMask,max(cracks.x,cracks.w)) - 0.001);
                     //--------------------冷灰石板与干裂--------------------
-                    float2 stoneUV = (uv + float2(0.056,-0.038) * warp + uv * grit * 0.018) * 4.5 + seed * 7.3;
+                    float2 stoneUV = (uv + float2(0.056,-0.038) * warp + uv * grit * 0.018 / max(1,r)) * 4.5 + seed * 7.3;
                     float d1, d2, cellShade;
                     CraterVoronoi(stoneUV,d1,d2,cellShade);
                     float edgeDist = d2 - d1;
-                    float aa = clamp(0.5 * fwidth(edgeDist),0.003,0.095);
+                    float aa = clamp(0.5 * fwidth(edgeDist),0.0025,0.16);
                     float dryCrack = 1 - smoothstep(0.018,0.085 + aa * 1.5,edgeDist);
                     float pitWall = smoothstep(0.42,0.56,rJitter) * (1 - smoothstep(0.56,0.78,rJitter));
                     half3 slabColor = half3(0.095,0.112,0.132) * lerp(0.58,1.18,cellShade) * (1 + grit * 0.28);
@@ -267,25 +390,22 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     float poolR = rJitter / 0.24;
                     float poolMask = 1 - smoothstep(0.72,1.0,poolR);
                     float poolRim = smoothstep(0.45,0.88,poolR) * poolMask;
-                    float2 parallax = viewDir.xz / max(abs(viewDir.y),0.35);
                     float2 lavaUV = uv - parallax * lerp(0.035,0.009,saturate(r));
                     float crust = SAMPLE_TEXTURE2D(_DomeFireTex,sampler_DomeFireTex,lavaUV * 2.7 + seed + _BurstSeconds * float2(0.032,-0.021)).r;
                     float vents = smoothstep(0.56,0.86,crust + grit * 0.14);
                     float charred = max(dryCrack,poolMask);
                     half3 darkColor = lerp(slabColor,half3(0.012,0.011,0.014),charred);
-                    half darkAlpha = lerp(0.68,0.90,max(charred,pitWall)) * saturate(_BurstCrater.z * 1.35) * outerMask * w;
+                    half darkAlpha = lerp(0.68,0.90,max(charred,pitWall)) * lerp(1.0,0.68,smoothstep(0.65,1.0,rJitter) * (1 - dryCrack)) * saturate(_BurstCrater.z * 1.35) * pitMask * w;
                     //--------------------只点亮引导带内的石板缝--------------------
-                    float rays = 4 + floor(frac(seed * 23.71) * 3);
-                    float phase = ang * (rays / TWO_PI) + warp * 0.52 + grit * 0.08;
-                    float channelMask = 1 - smoothstep(0.055,0.21,abs(frac(phase + 0.5) - 0.5));
+                    float channelMask = 1 - smoothstep(0.04,0.22,abs(lineDist));
                     float patchNoise = SAMPLE_TEXTURE2D(_NoiseTex,sampler_NoiseTex,uv * 1.47 + seed + 0.37).r;
                     float patchMask = smoothstep(0.32,0.72,patchNoise + (1 - r) * 0.35);
                     float activeSeam = channelMask * patchMask * (1 - poolMask) * (1 - smoothstep(0.45,0.88,rJitter));
                     float width = lerp(0.086,0.012,smoothstep(0.12,0.84,r)) * (1 - cool * 0.66);
                     width = max(width,graze * 0.042 * (1 - cool * 0.5));
                     float coreWidth = width * 0.34;
-                    float lavaSeam = (1 - smoothstep(width - aa,width + aa,edgeDist)) * saturate(width / aa);
-                    float lavaCore = (1 - smoothstep(coreWidth - aa,coreWidth + aa,edgeDist)) * saturate(coreWidth / aa);
+                    float lavaSeam = (1 - smoothstep(width - aa,width + aa,edgeDist)) * saturate(max(width / aa,graze * 0.65));
+                    float lavaCore = (1 - smoothstep(coreWidth - aa,coreWidth + aa,edgeDist)) * saturate(max(coreWidth / aa,graze * 0.45));
                     float lavaHalo = (1 - smoothstep(width,width + 0.105,edgeDist)) * (1 - lavaSeam);
                     //--------------------橘红熔岩冷却--------------------
                     half3 colCool = half3(0.85,0.08,0.004), colMid = half3(2.45,0.48,0.012);
@@ -295,10 +415,20 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     half3 seam = molten * lavaSeam + (hot - molten) * lavaCore * activeSeam * 0.64;
                     half3 pool = lerp(colCool * (0.12 + crust * 0.18),molten * 0.78,vents) * poolMask;
                     pool = lerp(pool,lerp(molten,hot,0.38 * vents),saturate(poolRim * 1.35));
-                    float fade = 1 - smoothstep(lerp(0.78,0.86,_MidImpact),1.0,cool);
+                    float fade = 1 - smoothstep(lerp(0.78,0.86,saturate(_MidImpact)),1.0,cool);
                     half3 emissive = (pool + activeSeam * (seam + colHalo * lavaHalo * 0.22)) * 0.78;
-                    emissive *= _BurstCrater.w * _BurstData.z * outerMask * fade * w;
-                    return half4(darkColor * darkAlpha + emissive,darkAlpha);
+                    float glow = _BurstCrater.w * _BurstData.z;
+                    emissive *= glow * pitMask * fade * w;
+                    float mask = root * front * w * (1 - smoothstep(0.92,1,r / reach));
+                    float web = dryCrack * cracks.w * (0.53 + grit * 0.33);
+                    half trench = max(cracks.x * 0.96,web) * saturate(_BurstCrater.z * 1.35) * mask;
+                    float cooling = smoothstep(0.14,0.96,ct);
+                    half3 ember = lerp(half3(2.75,0.45,0.015),colCool,cooling);
+                    half3 fire = ember * (cracks.y + web * patchMask * 0.13) + half3(1.85,1.18,0.065) * cracks.z * (1 - cooling);
+                    emissive += fire * (1 - cooling * 0.93) * glow * _CrackParams.y * mask;
+                    darkColor = lerp(darkColor * darkAlpha,half3(0.012,0.011,0.015),trench);
+                    darkAlpha += trench * (1 - darkAlpha);
+                    return half4(darkColor + emissive,darkAlpha);
                 }
                 if (id < 0.5)
                 {

@@ -2710,6 +2710,14 @@ internal sealed class BurstTimelineGUI
             style.craterDuration = EditorGUILayout.Slider("裂坑留存时长（秒）",style.craterDuration,0.2f,5f);
             style.craterDarkness = EditorGUILayout.Slider("坑底暗度",style.craterDarkness,0f,1f);
             style.craterGlow = EditorGUILayout.Slider("裂缝熔岩亮度",style.craterGlow,0f,4f);
+            style.ridgeScale = EditorGUILayout.Slider("碎石突起大小",style.ridgeScale,0f,3f);
+            style.ridgeRadius = EditorGUILayout.Slider("碎石围圈范围",style.ridgeRadius,0.3f,1.6f);
+            style.ridgeTilt = EditorGUILayout.Slider("碎石掀翻角度",style.ridgeTilt,0.2f,1.8f);
+            style.ridgeGlow = EditorGUILayout.Slider("碎石熔岩烤亮",style.ridgeGlow,0f,4f);
+            style.ridgeHeight = EditorGUILayout.Slider("碎石翘起高度",style.ridgeHeight,0.2f,1.6f);
+            style.ridgeSpread = EditorGUILayout.Slider("外围裂带范围",style.ridgeSpread,2f,4f);
+            style.groundCrackWidth = EditorGUILayout.Slider("前景地裂宽度（0 关闭）",style.groundCrackWidth,0f,2f);
+            style.groundLavaGlow = EditorGUILayout.Slider("前景熔岩亮度",style.groundLavaGlow,0f,4f);
         }
         showBurstFlash = EditorGUILayout.Foldout(showBurstFlash,"爆闪与火花",true);
         if (showBurstFlash)

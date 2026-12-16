@@ -218,32 +218,32 @@ PrefabInstance:
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.x
-      value: 11924.308
+      value: 11924.659
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.y
-      value: 11924.308
+      value: 11924.659
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.z
-      value: 11924.308
+      value: 11924.659
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.x
-      value: 290.35995
+      value: 290.22424
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.y
-      value: 126.875824
+      value: 127.09183
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.z
-      value: -174.9742
+      value: -174.92612
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
@@ -772,7 +772,7 @@ Transform:
   m_GameObject: {fileID: 322285744}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 159.40778, y: 0, z: 39.181343}
+  m_LocalPosition: {x: 159.27219, y: 0, z: 39.229187}
   m_LocalScale: {x: 500, y: 100, z: 500}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1054,7 +1054,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 31321ba15b8f8eb4c954353edc038b1d, type: 2}
+  - {fileID: 2100000, guid: a886fb98eff34d62a34fd2774df2c857, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -1705,11 +1705,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   totalDuration: 5.0699997
-  currentTime: 4.2799997
+  currentTime: 4.19
   playbackSpeed: 1
   playOnEnable: 1
   loop: 1
-  previewLoopRange: 0
+  previewLoopRange: 1
   previewRange: {x: 3.05, y: 5.0699997}
   hideOnComplete: 0
   stageCutTime: 1.18
@@ -3234,6 +3234,10 @@ MonoBehaviour:
         craterDuration: 2.416
         craterDarkness: 0.829
         craterGlow: 1.316
+        ridgeScale: 1.373
+        ridgeRadius: 0.85
+        ridgeTilt: 1
+        ridgeGlow: 1.2
         flashTime: 0.275
         flashStrength: 1.585
         flare: 2.894
@@ -3276,9 +3280,10 @@ MonoBehaviour:
     endTime: 5.0699997
     templateOverride: {fileID: 0}
     rainSmokeSource: {fileID: 1214685754}
+    masterBrightness: 1
     settings:
       near:
-        count: 40
+        count: 30
         depth: {x: 150, y: 220}
         top: 1
         bottom: 0.408
@@ -3321,7 +3326,7 @@ MonoBehaviour:
       midSmokeWidth: 1.176
       farTintBrightness: 0.558
       rainWidthScale: 0.729
-      closeCount: 12
+      closeCount: 3
       closeRatio: 0.773
       fragments: 1
       fragmentLife: 1.05
@@ -4575,8 +4580,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1797391186}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.17685536, y: 0.71399313, z: 0.6485532, w: 0.19574174}
-  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.398989}
+  m_LocalRotation: {x: -0.1769072, y: 0.71401715, z: 0.6485235, w: 0.19570546}
+  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.398777}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -5537,7 +5542,7 @@ ParticleSystem:
     rateOverTime:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 1.2615958e-12
+      scalar: 6.938777e-13
       minScalar: 10
       maxCurve:
         serializedVersion: 2
@@ -5590,7 +5595,7 @@ ParticleSystem:
     rateOverDistance:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 6.307979e-13
+      scalar: 3.4693884e-13
       minScalar: 0
       maxCurve:
         serializedVersion: 2

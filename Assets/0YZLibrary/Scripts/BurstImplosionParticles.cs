@@ -37,8 +37,18 @@ public sealed class BurstImplosionParticles : MonoBehaviour
     {
         particleCount = Mathf.Clamp(particleCount, 1, 1200);
         boundsSize = Mathf.Max(boundsSize, 4f);
-        EnsureMesh(force: false);
+#if UNITY_EDITOR
+        EditorApplication.delayCall -= RefreshValidatedMesh;
+        EditorApplication.delayCall += RefreshValidatedMesh;
+#endif
     }
+
+#if UNITY_EDITOR
+    private void RefreshValidatedMesh()
+    {
+        if (this != null && isActiveAndEnabled && gameObject.scene.isLoaded) EnsureMesh(force: false);
+    }
+#endif
 
     private void OnDestroy()
     {

@@ -1,0 +1,370 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
+
+internal sealed class Stage2FracturedGround
+{
+    const float HalfW = 88f, Near = -2f, Far = 66f, Speed = 125f;
+    //--------------------确定性分区，双精度裁剪后统一到毫米--------------------
+    struct Point
+    {
+        public double x,z;
+        public Point(double x,double z) { this.x = x; this.z = z; }
+    }
+    static List<List<Point>> Partition()
+    {
+        uint state = 91371;
+        double Jitter()
+        {
+            state = unchecked(1664525u * state + 1013904223u);
+            return 0.1 + (state >> 8) * (0.8 / 16777216.0);
+        }
+        int[] counts = { 14,14,16,16,17,18,18,19,20,20,20 };
+        var seeds = new List<Point>(192);
+        for (int row = 0; row < counts.Length; row++)
+        {
+            double z = Near + (Far - Near) * Math.Pow((row + 0.5) / counts.Length,1.5);
+            double width = Math.Min(HalfW,Math.Max(18,z * 1.45) + 12);
+            int side = width > 80 ? 0 : width > 63 ? 1 : 2;
+            if (side == 0) width = HalfW;
+            int inner = counts[row] - 2 * side;
+            for (int i = -side; i < inner + side; i++)
+            {
+                double u = i + Jitter();
+                double x = i < 0 ? -width + u * (HalfW - width) / side : i >= inner ? width + (u - inner) * (HalfW - width) / side : width * (2 * u / inner - 1);
+                seeds.Add(new Point(x,Near + (Far - Near) * Math.Pow((row + Jitter()) / counts.Length,1.5)));
+            }
+        }
+        var cells = new List<List<Point>>(seeds.Count);
+        var a = new List<Point>(16);
+        var b = new List<Point>(16);
+        foreach (Point s in seeds)
+        {
+            a.Clear();
+            a.Add(new Point(-HalfW,Near)); a.Add(new Point(-HalfW,Far));
+            a.Add(new Point(HalfW,Far)); a.Add(new Point(HalfW,Near));
+            foreach (Point t in seeds)
+            {
+                double dx = t.x - s.x, dz = t.z - s.z;
+                if (dx == 0 && dz == 0) continue;
+                double mid = ((s.x + t.x) * dx + (s.z + t.z) * dz) * 0.5;
+                Point prev = a[a.Count - 1];
+                double d0 = prev.x * dx + prev.z * dz - mid;
+                b.Clear();
+                foreach (Point next in a)
+                {
+                    double d1 = next.x * dx + next.z * dz - mid;
+                    if ((d0 > 0) != (d1 > 0))
+                    {
+                        double k = d0 / (d0 - d1);
+                        b.Add(new Point(prev.x + (next.x - prev.x) * k,prev.z + (next.z - prev.z) * k));
+                    }
+                    if (d1 <= 0) b.Add(next);
+                    prev = next;
+                    d0 = d1;
+                }
+                var tmp = a; a = b; b = tmp;
+            }
+            var cell = new List<Point>(a.Count);
+            foreach (Point v in a) cell.Add(new Point(Math.Round(v.x,3),Math.Round(v.z,3)));
+            cells.Add(cell);
+        }
+        return cells;
+    }
+    //--------------------从原 Plane 的三角形恢复仿射 UV 和切线--------------------
+    Transform plane;
+    MeshRenderer original, ring, slabs, bed;
+    Material surface, lava, burst;
+    Vector3 origin;
+    Quaternion rotation;
+    Matrix4x4 planeMatrix;
+    Mesh source;
+    Vector2 uvOrigin, uvX, uvZ;
+    Vector4 tangent;
+    float wallScale;
+    bool visible;
+    readonly Vector4[] waves = new Vector4[16];
+    readonly float[] arrival = new float[16];
+    int count;
+    static readonly int TimeId = Shader.PropertyToID("_FractureTime"), HeatId = Shader.PropertyToID("_BedHeat");
+    static readonly int BoundsId = Shader.PropertyToID("_FgHoleBounds");
+    static readonly Vector4 Hole = new Vector4(HalfW,Near,Far,10f);
+    Vector3 Local(Vector3 world) => Quaternion.Inverse(rotation) * (world - origin);
+    Vector2 UV(Vector3 pos) => uvOrigin + uvX * pos.x + uvZ * pos.z;
+    bool MapPlane(out Vector3[] outer)
+    {
+        outer = new Vector3[4];
+        var vertices = source.vertices;
+        var uvs = source.uv;
+        var tangents = source.tangents;
+        var indices = source.triangles;
+        if (indices.Length < 3 || uvs.Length != vertices.Length || tangents.Length != vertices.Length) return false;
+        int i = indices[0], j = indices[1], k = indices[2];
+        Vector3 a = vertices[i], b = vertices[j] - a, c = vertices[k] - a;
+        float det = b.x * c.z - b.z * c.x;
+        if (Mathf.Abs(det) < 1e-7f) return false;
+        Vector2 du = ((uvs[j] - uvs[i]) * c.z - (uvs[k] - uvs[i]) * b.z) / det;
+        Vector2 dv = ((uvs[k] - uvs[i]) * b.x - (uvs[j] - uvs[i]) * c.x) / det;
+        Vector2 Map(Vector3 p) => du * p.x + dv * p.z;
+        uvOrigin = uvs[i] + Map(plane.InverseTransformPoint(origin) - a);
+        uvX = Map(plane.InverseTransformVector(rotation * Vector3.right));
+        uvZ = Map(plane.InverseTransformVector(rotation * Vector3.forward));
+        wallScale = (uvX.magnitude + uvZ.magnitude) * 0.5f;
+        Vector3 t = Quaternion.Inverse(rotation) * plane.TransformDirection((Vector3)tangents[i]);
+        tangent = new Vector4(t.x,t.y,t.z,tangents[i].w);
+        Bounds bounds = source.bounds;
+        Vector3 min = bounds.min, max = bounds.max;
+        Vector3[] corners = { new Vector3(min.x,0,min.z),new Vector3(min.x,0,max.z),new Vector3(max.x,0,max.z),new Vector3(max.x,0,min.z) };
+        int first = 0;
+        float best = float.MinValue;
+        for (int n = 0; n < 4; n++)
+        {
+            Vector3 p = plane.InverseTransformPoint(origin + rotation * Corner(n));
+            if (Mathf.Min(p.x - min.x,max.x - p.x) * plane.lossyScale.x < 10 || Mathf.Min(p.z - min.z,max.z - p.z) * plane.lossyScale.z < 10) return false;
+            Vector3 dir = Quaternion.Inverse(rotation) * plane.TransformDirection(corners[n] - bounds.center);
+            if (-dir.x - dir.z > best) { best = -dir.x - dir.z; first = n; }
+        }
+        for (int n = 0; n < 4; n++)
+        {
+            outer[n] = Local(plane.TransformPoint(corners[(n + first) % 4]));
+            outer[n].y = 0;
+        }
+        return true;
+    }
+    static Vector3 Corner(int n,float pad = 0) => new Vector3(n < 2 ? -HalfW - pad : HalfW + pad,0,n == 0 || n == 3 ? Near - pad : Far + pad);
+    static Mesh NewMesh(string name) => new Mesh { name = name, hideFlags = HideFlags.HideAndDontSave };
+    Mesh BuildRing(Vector3[] outer)
+    {
+        var mesh = NewMesh("Impact Ground Border");
+        var verts = new Vector3[8];
+        var uv = new Vector2[8];
+        var normals = new Vector3[8];
+        var tangents = new Vector4[8];
+        var tris = new List<int>(24);
+        for (int n = 0; n < 4; n++)
+        {
+            int j = (n + 1) % 4;
+            verts[n] = outer[n]; verts[n + 4] = Corner(n);
+            tris.Add(n); tris.Add(j); tris.Add(n + 4);
+            tris.Add(n + 4); tris.Add(j); tris.Add(j + 4);
+        }
+        for (int n = 0; n < 8; n++) { uv[n] = UV(verts[n]); normals[n] = Vector3.up; tangents[n] = tangent; }
+        mesh.vertices = verts; mesh.uv = uv; mesh.normals = normals; mesh.tangents = tangents; mesh.triangles = tris.ToArray();
+        return mesh;
+    }
+    static Mesh BuildBed()
+    {
+        var mesh = NewMesh("Impact Lava Bed");
+        var points = new Vector3[4];
+        for (int i = 0; i < 4; i++) points[i] = Corner(i,4) - Vector3.up * 1.05f;
+        mesh.vertices = points;
+        mesh.triangles = new[] { 0,1,2,0,2,3 };
+        return mesh;
+    }
+    //--------------------合并闭合地表与硬边断崖--------------------
+    Mesh BuildSlabs()
+    {
+        var verts = new List<Vector3>(6000);
+        var normals = new List<Vector3>(6000);
+        var tangents = new List<Vector4>(6000);
+        var uv = new List<Vector2>(6000);
+        var centers = new List<Vector2>(6000);
+        var shapes = new List<Vector4>(6000);
+        var edges = new List<Vector3>(6000);
+        var tris = new List<int>(10500);
+        Vector3 Point3(Point v) => new Vector3((float)v.x,0,(float)v.z);
+        Vector3 down = Vector3.down * 2;
+        foreach (var cell in Partition())
+        {
+            Vector3 center = Vector3.zero;
+            float margin = HalfW, area = 0;
+            Vector3 start = Point3(cell[0]);
+            for (int i = 0; i < cell.Count; i++)
+            {
+                Vector3 a = Point3(cell[i]), b = Point3(cell[(i + 1) % cell.Count]);
+                float weight = Vector3.Cross(a - start,b - start).y;
+                center += (start + a + b) * weight;
+                area += weight;
+                margin = Mathf.Min(margin,Mathf.Min(HalfW - Mathf.Abs(a.x),Mathf.Min(a.z - Near,Far - a.z)));
+            }
+            center /= 3 * area;
+            float radius = 0;
+            foreach (Point v in cell) radius = Mathf.Max(radius,(Point3(v) - center).magnitude);
+            float rand = Mathf.Repeat(center.x * 13.37f + center.z * 7.81f,1);
+            float mobility = Mathf.SmoothStep(0,1,Mathf.InverseLerp(0.6f,8f,margin));
+            float dist = HalfW;
+            for (int band = 0; band < 4; band++)
+            {
+                float zig = Mathf.PingPong(center.z * 0.58f + band * 3.71f,5f) - 2.5f;
+                float line = (band - 1.5f) * (6f + center.z * 0.51f) + zig + center.z * 0.09f;
+                dist = Mathf.Min(dist,Mathf.Abs(center.x - line));
+            }
+            float bias = Mathf.Lerp(0.16f + rand * 0.23f,1,1 - Mathf.SmoothStep(0,1,Mathf.InverseLerp(1,4 + center.z * 0.055f,dist)));
+            void Vertex(Vector3 pos,Vector3 normal,Vector4 tan,Vector2 tex,float top,float edge,float depth)
+            {
+                verts.Add(pos); normals.Add(normal); tangents.Add(tan); uv.Add(tex);
+                centers.Add(new Vector2(center.x,center.z)); shapes.Add(new Vector4(rand,mobility,top,bias)); edges.Add(new Vector3(edge,depth,radius));
+            }
+            int fan = verts.Count;
+            Vertex(center,Vector3.up,tangent,UV(center),1,0,0);
+            foreach (Point v in cell) Vertex(Point3(v),Vector3.up,tangent,UV(Point3(v)),1,1,0);
+            for (int i = 0; i < cell.Count; i++)
+            {
+                int j = (i + 1) % cell.Count;
+                tris.Add(fan); tris.Add(fan + 1 + i); tris.Add(fan + 1 + j);
+                Vector3 a = Point3(cell[i]), b = Point3(cell[j]), dir = (b - a).normalized;
+                Vector3 normal = Vector3.Cross(dir,Vector3.up);
+                Vector4 tan = new Vector4(dir.x,0,dir.z,-1);
+                float u = (b - a).magnitude * wallScale;
+                int k = verts.Count;
+                Vertex(a,normal,tan,Vector2.zero,0,1,0);
+                Vertex(b,normal,tan,new Vector2(u,0),0,1,0);
+                Vertex(a + down,normal,tan,new Vector2(0,2 * wallScale),0,1,1);
+                Vertex(b + down,normal,tan,new Vector2(u,2 * wallScale),0,1,1);
+                tris.Add(k); tris.Add(k + 2); tris.Add(k + 1);
+                tris.Add(k + 1); tris.Add(k + 2); tris.Add(k + 3);
+            }
+        }
+        Mesh mesh = NewMesh("Impact Fractured Ground");
+        mesh.SetVertices(verts); mesh.SetNormals(normals); mesh.SetTangents(tangents);
+        mesh.SetUVs(0,uv); mesh.SetUVs(1,centers); mesh.SetUVs(2,shapes); mesh.SetUVs(3,edges);
+        mesh.SetTriangles(tris,0,false);
+        mesh.bounds = new Bounds(Vector3.forward * ((Far + Near) * 0.5f),new Vector3(HalfW * 2 + 2,8,Far - Near + 2));
+        return mesh;
+    }
+    //--------------------保持同一套网格，重排冲击波不重建地皮--------------------
+    MeshRenderer Create(Transform parent,Mesh mesh,Material material,bool shadows)
+    {
+        var go = new GameObject(mesh.name) { hideFlags = HideFlags.HideAndDontSave, layer = plane.gameObject.layer };
+        go.transform.SetParent(parent,false);
+        go.transform.SetPositionAndRotation(origin,rotation);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var renderer = go.AddComponent<MeshRenderer>();
+        renderer.enabled = false;
+        renderer.sharedMaterial = material;
+        renderer.shadowCastingMode = shadows ? original.shadowCastingMode : ShadowCastingMode.Off;
+        renderer.receiveShadows = original.receiveShadows;
+        renderer.lightProbeUsage = original.lightProbeUsage;
+        renderer.reflectionProbeUsage = original.reflectionProbeUsage;
+        renderer.probeAnchor = original.probeAnchor != null ? original.probeAnchor : plane;
+        renderer.renderingLayerMask = original.renderingLayerMask;
+        return renderer;
+    }
+    public bool Prepare(Transform ground,Transform parent,Vector3 cameraEnd,Vector3 forward,Material burstMaterial,BurstSequenceController.ImpactBurstStyle style)
+    {
+        Hide();
+        count = 0;
+        if (ground == null || parent == null || style.groundCrackWidth <= 0 || style.craterDuration <= 0 || style.craterRadius <= 0) return false;
+        if (!ground.TryGetComponent<MeshRenderer>(out var renderer) || !renderer.enabled || !ground.gameObject.activeInHierarchy) return false;
+        if (!ground.TryGetComponent<MeshFilter>(out var filter) || !filter.sharedMesh || !filter.sharedMesh.isReadable) return false;
+        Material mat = renderer.sharedMaterial;
+        if (!mat || mat.shader.name != "YZ/GroundPBR" || ground.up.y < 0.99999f || forward.sqrMagnitude < 0.9f) return false;
+        cameraEnd.y = ground.position.y;
+        Quaternion basis = Quaternion.LookRotation(forward,Vector3.up);
+        if (!slabs || plane != ground || source != filter.sharedMesh || planeMatrix != ground.localToWorldMatrix || origin != cameraEnd || rotation != basis)
+        {
+            Dispose();
+            var shader = Resources.Load<Shader>("Stage2FracturedGround");
+            var lavaShader = Resources.Load<Shader>("Stage2LavaBed");
+            if (!shader || !lavaShader || !shader.isSupported || !lavaShader.isSupported) return false;
+            plane = ground; source = filter.sharedMesh; original = renderer;
+            planeMatrix = plane.localToWorldMatrix; origin = cameraEnd; rotation = basis;
+            if (!MapPlane(out var outer)) return false;
+            surface = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            lava = new Material(lavaShader) { hideFlags = HideFlags.HideAndDontSave };
+            ring = Create(parent,BuildRing(outer),mat,true);
+            bed = Create(parent,BuildBed(),lava,false);
+            slabs = Create(parent,BuildSlabs(),surface,true);
+        }
+        burst = burstMaterial;
+        burst.SetVector("_FgHoleOrigin",new Vector4(origin.x,origin.z,forward.x,forward.z));
+        ring.sharedMaterial = mat;
+        surface.CopyPropertiesFromMaterial(mat);
+        surface.SetVector("_GroundControls",new Vector4(style.groundCrackWidth,style.groundLavaGlow,style.ridgeHeight,style.ridgeTilt));
+        surface.SetFloat("_FractureDuration",style.craterDuration);
+        surface.SetFloat("_WaveSpeed",Speed);
+        lava.SetTexture("_DomeFireTex",burst.GetTexture("_DomeFireTex"));
+        lava.SetTexture("_NoiseTex",burst.GetTexture("_NoiseTex"));
+        lava.SetVector(BoundsId,Hole);
+        lava.SetFloat("_GroundGlow",style.groundLavaGlow);
+        return true;
+    }
+    public void AddWave(Vector3 hit,float time,float strength)
+    {
+        Vector3 p = Local(hit);
+        float eta = time + Vector2.Distance(new Vector2(p.x,p.z),new Vector2(0,(Near + Far) * 0.5f)) / Speed;
+        int i = count;
+        while (i > 0 && eta < arrival[i - 1])
+        {
+            if (i < waves.Length) { arrival[i] = arrival[i - 1]; waves[i] = waves[i - 1]; }
+            i--;
+        }
+        if (i == waves.Length) return;
+        arrival[i] = eta;
+        waves[i] = new Vector4(p.x,p.z,time,strength);
+        count = Mathf.Min(count + 1,waves.Length);
+    }
+    public void Evaluate(float time,bool active)
+    {
+        if (!active || count == 0 || !original || !ring || !slabs || !bed || !burst || !plane.gameObject.activeInHierarchy)
+        {
+            Hide();
+            return;
+        }
+        if (!visible)
+        {
+            if (!original.enabled) return;
+            surface.SetVectorArray("_ShockWaves",waves);
+            surface.SetInt("_ShockWaveCount",count);
+            burst.SetVector(BoundsId,Hole);
+            ring.enabled = slabs.enabled = bed.enabled = true;
+            original.enabled = false;
+            visible = true;
+        }
+        float heat = 0;
+        for (int i = 0; i < count; i++)
+        {
+            float elapsed = time - waves[i].z;
+            if (elapsed >= 0) heat = Mathf.Max(heat,waves[i].w * Mathf.Exp(-elapsed / 1.7f));
+        }
+        surface.SetFloat(TimeId,time);
+        lava.SetFloat(TimeId,time);
+        lava.SetFloat(HeatId,heat);
+    }
+    public void Hide()
+    {
+        if (!visible) return;
+        if (original) original.enabled = true;
+        if (ring) ring.enabled = false;
+        if (slabs) slabs.enabled = false;
+        if (bed) bed.enabled = false;
+        if (burst) burst.SetVector(BoundsId,Vector4.zero);
+        visible = false;
+    }
+    static void Release(Object obj)
+    {
+        if (!obj) return;
+        if (Application.isPlaying) Object.Destroy(obj);
+        else Object.DestroyImmediate(obj);
+    }
+    static void ReleaseMesh(MeshRenderer renderer)
+    {
+        if (!renderer) return;
+        Release(renderer.GetComponent<MeshFilter>().sharedMesh);
+        Release(renderer.gameObject);
+    }
+    public void Dispose()
+    {
+        Hide();
+        count = 0;
+        ReleaseMesh(ring); ReleaseMesh(slabs); ReleaseMesh(bed);
+        Release(surface); Release(lava);
+        ring = slabs = bed = original = null;
+        surface = lava = burst = null;
+        source = null;
+        plane = null;
+    }
+}
+

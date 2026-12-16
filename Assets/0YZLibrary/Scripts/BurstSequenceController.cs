@@ -623,6 +623,8 @@ public sealed class BurstSequenceController : MonoBehaviour
         public float warp, streak, scroll, dissolve;
         public float ringRadius, ringWidth, ringBrightness, ringWarp;
         public float craterRadius, craterDuration, craterDarkness, craterGlow;
+        public float ridgeScale, ridgeRadius, ridgeTilt, ridgeGlow;
+        public float ridgeHeight, ridgeSpread, groundCrackWidth, groundLavaGlow;
         public float flashTime, flashStrength, flare, spark;
         public Vector4 violetShape; // 起始半径、径向拉伸、横向宽度、纵向高度
         public Vector3 violetTiming; // 扩张结束、淡出开始、淡出结束（爆炸进度）
@@ -632,6 +634,8 @@ public sealed class BurstSequenceController : MonoBehaviour
             domeHeight = 0.82f, domeOpacity = 0.90f, shellRadius = 1.28f, shellBrightness = 1f,
             warp = 1f, streak = 1f, scroll = 1f, dissolve = 0.32f,
             craterRadius = 1.55f, craterDuration = 2.8f, craterDarkness = 0.58f, craterGlow = 1.35f,
+            ridgeScale = 1f, ridgeRadius = 0.85f, ridgeTilt = 1f, ridgeGlow = 1.2f, ridgeHeight = 1f, ridgeSpread = 3f,
+            groundCrackWidth = 1f, groundLavaGlow = 1.2f,
             ringRadius = 2.2f, ringWidth = 0.32f, ringBrightness = 1f, ringWarp = 1f,
             flashTime = 0.1f, flashStrength = 1f, flare = 1f, spark = 1f,
             violetShape = new Vector4(1.1f,0.7f,1.12f,1.25f), violetTiming = new Vector3(0.45f,0.42f,0.76f)
@@ -1452,6 +1456,24 @@ public sealed class BurstSequenceController : MonoBehaviour
             }
             if (stage2Rain.impact.burstStyle.domeHeight <= 0f) stage2Rain.impact.burstStyle = ImpactBurstStyle.Default;
             ref var style = ref stage2Rain.impact.burstStyle;
+            if (style.groundCrackWidth == 0f && style.groundLavaGlow == 0f)
+            {
+                style.groundCrackWidth = ImpactBurstStyle.Default.groundCrackWidth;
+                style.groundLavaGlow = ImpactBurstStyle.Default.groundLavaGlow;
+            }
+            if (style.ridgeHeight == 0f && style.ridgeSpread == 0f)
+            {
+                style.ridgeHeight = ImpactBurstStyle.Default.ridgeHeight;
+                style.ridgeSpread = ImpactBurstStyle.Default.ridgeSpread;
+            }
+            if (style.ridgeScale == 0f && style.ridgeRadius == 0f && style.ridgeTilt == 0f && style.ridgeGlow == 0f)
+            {
+                var defaults = ImpactBurstStyle.Default;
+                style.ridgeScale = defaults.ridgeScale;
+                style.ridgeRadius = defaults.ridgeRadius;
+                style.ridgeTilt = defaults.ridgeTilt;
+                style.ridgeGlow = defaults.ridgeGlow;
+            }
             if (style.wave.coolEnd <= 0f) style.wave = ImpactWaveStyle.Default;
             if (style.craterRadius == 0f && style.craterDuration == 0f && style.craterDarkness == 0f && style.craterGlow == 0f)
             {
@@ -1625,7 +1647,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         public int smokeSeed;
         public float impactGroundY, impactHoldEndTime;
         public Renderer[] bodyRenderers;
-        public MeshRenderer burst;
+        public MeshRenderer burst, burstRidges;
         public float burstSeed, burstScale, fireRadius;
         public Vector4 closeFaceParams;
         public bool burstFireEmitted;
@@ -1666,6 +1688,7 @@ public sealed class BurstSequenceController : MonoBehaviour
 
     private void OnEnable()
     {
+        validationPending = false;
         searchedFallbackMeteorRoot = false;
         cachedFallbackMeteorRoot = null;
         searchedFallbackGiantMeteor = false;
@@ -1719,6 +1742,7 @@ public sealed class BurstSequenceController : MonoBehaviour
 
     private void OnDisable()
     {
+        fracturedGround.Hide();
         ClearImpactPostIfActive();
 #if UNITY_EDITOR
         isPlayingInEditor = false;
@@ -1742,6 +1766,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         CleanupRuntimeMaterials();
     }
 
+    private bool validationPending;
     private void OnValidate()
     {
         RefreshStage2Rain();
@@ -1750,8 +1775,13 @@ public sealed class BurstSequenceController : MonoBehaviour
         lastEvaluatedTime = float.NaN;
         InvalidateCachedTrackValues();
 
-        if (!isActiveAndEnabled) return;
+        validationPending = true; // 场景反序列化期间不能创建粒子或调整层级
+    }
 
+    private void ApplyPendingValidation()
+    {
+        if (!validationPending || !gameObject.scene.isLoaded) return;
+        validationPending = false;
         if (Application.isPlaying)
         {
             if (yhSmokeTrack != null)
@@ -1779,6 +1809,7 @@ public sealed class BurstSequenceController : MonoBehaviour
     private void Update()
     {
         if (!Application.isPlaying) return;
+        ApplyPendingValidation();
 
         if (isPlayingRuntime)
         {
@@ -1882,7 +1913,7 @@ public sealed class BurstSequenceController : MonoBehaviour
 
     public void Evaluate(float timeSec)
     {
-        if (tracks == null) return;
+        if (tracks == null || !gameObject.scene.isLoaded) return;
         lastEvaluatedTime = timeSec;
 
         int trackCount = tracks.Count;
@@ -2912,7 +2943,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         if (!searchedFallbackMeteorRoot || !Application.isPlaying)
         {
             Scene sc = gameObject.scene;
-            if (sc.IsValid())
+            if (sc.IsValid() && sc.isLoaded)
             {
                 GameObject[] roots = sc.GetRootGameObjects();
                 for (int i = 0; i < roots.Length; i++)
@@ -3355,6 +3386,7 @@ public sealed class BurstSequenceController : MonoBehaviour
 
     public void RestoreMeteorSwarm()
     {
+        fracturedGround.Dispose();
         rainImpactGroup = impactPlane = null;
         burstFire = null;
         burstFireTime = -1f;
@@ -3363,6 +3395,18 @@ public sealed class BurstSequenceController : MonoBehaviour
             if (Application.isPlaying) Destroy(burstFireMaterial);
             else DestroyImmediate(burstFireMaterial);
             burstFireMaterial = null;
+        }
+        if (ridgeMesh != null)
+        {
+            if (Application.isPlaying) Destroy(ridgeMesh);
+            else DestroyImmediate(ridgeMesh);
+            ridgeMesh = null;
+        }
+        if (ridgeMaterial != null)
+        {
+            if (Application.isPlaying) Destroy(ridgeMaterial);
+            else DestroyImmediate(ridgeMaterial);
+            ridgeMaterial = null;
         }
         if (burstMesh != null)
         {
@@ -3411,6 +3455,7 @@ public sealed class BurstSequenceController : MonoBehaviour
 
     private void HideAllSwarmSlots()
     {
+        fracturedGround.Hide();
         stage2RainPrepared = false;
         burstFireTime = -1f;
         if (burstFire != null && burstFire.gameObject.activeSelf)
@@ -3424,6 +3469,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             if (slot == null || slot.root == null) continue;
             slot.burstFireEmitted = false;
             if (slot.burst != null) slot.burst.enabled = false;
+            if (slot.burstRidges != null) slot.burstRidges.enabled = false;
             if (slot.root.gameObject.activeSelf)
             {
                 slot.root.gameObject.SetActive(false);
@@ -4080,6 +4126,34 @@ public sealed class BurstSequenceController : MonoBehaviour
             burstMaterial.SetTexture("_ShapesTex",textures.impactBurstShapes != null ? textures.impactBurstShapes : Texture2D.blackTexture);
             burstMaterial.SetTexture("_DomeFireTex",textures.impactBurstDomeFire != null ? textures.impactBurstDomeFire : Texture2D.grayTexture);
             var style = cfg.burstStyle;
+            float stretch = (style.ridgeSpread - 1.15f) / 1.85f;
+            float reach = Mathf.Max(3.2f,(1.15f + 2.53f * stretch) * style.ridgeRadius * 1.1f);
+            burstMaterial.SetVector("_CrackParams",new Vector4(reach,1f,0.38f,style.ridgeRadius));
+            burstMaterial.SetFloat("_RidgeStretch",stretch);
+            Vector4 angles = Vector4.zero;
+            Matrix4x4 bends = Matrix4x4.zero;
+            for (int arm = 0; arm < 4; arm++)
+            {
+                angles[arm] = RidgeArmAngle(arm);
+                for (int step = 0; step < 4; step++) bends[arm,step] = RidgeBend(arm,step);
+            }
+            burstMaterial.SetVector("_RidgeArmAngles",angles);
+            burstMaterial.SetMatrix("_RidgeBends",bends);
+            if (ridgeMaterial != null)
+            {
+                ridgeMaterial.SetTexture("_NoiseTex",textures.impactBurstNoise != null ? textures.impactBurstNoise : Texture2D.grayTexture);
+                ridgeMaterial.SetVector("_BurstRidge",new Vector4(style.ridgeScale,style.craterRadius * style.ridgeRadius,style.ridgeTilt,style.ridgeGlow));
+                ridgeMaterial.SetFloat("_RidgeDuration",Mathf.Max(style.craterDuration,0.2f));
+                ridgeMaterial.SetVector("_SlabControls",new Vector4(style.ridgeHeight,style.ridgeSpread,0f,0f));
+            }
+            if (fracturedGround.Prepare(impactPlane,rainImpactGroup,rainCameraEnd,groundForward,burstMaterial,style))
+            {
+                for (int j = 0; j < rain.near.count + rain.mid.count; j++)
+                {
+                    var source = swarmSlots[firstSlot + j];
+                    if (source.isImpact) fracturedGround.AddWave(source.rainTo,source.rainEndTime,j < rain.near.count ? 1f : 0.78f);
+                }
+            }
             var wave = style.wave;
             burstMaterial.SetVector("_WaveControls",new Vector4(wave.brightness,wave.rimBrightness,wave.coolStart,wave.coolEnd));
             burstMaterial.SetVector("_WaveStart",wave.waveStart);
@@ -4251,6 +4325,124 @@ public sealed class BurstSequenceController : MonoBehaviour
     }
 
     //--------------------Stage 2 impact burst--------------------
+    //--------------------坑口碎石突起--------------------
+    private Mesh ridgeMesh;
+    private Material ridgeMaterial;
+    private static float RidgeArmAngle(int arm) => arm * Mathf.PI * 0.5f + (SwarmHash01(29,arm,0) - 0.5f) * 0.30f;
+    private static float RidgeBend(int arm,int step) => (SwarmHash01(29,arm,step + 1) - 0.5f) * 0.16f;
+    private static Mesh BuildRidgeMesh()
+    {
+        var vertices = new List<Vector3>(3000);
+        var normals = new List<Vector3>(3000);
+        var uv = new List<Vector3>(3000);
+        var anchors = new List<Vector2>(3000);
+        var directions = new List<Vector2>(3000);
+        var shapes = new List<Vector4>(3000);
+        var indices = new List<int>(3000);
+        Vector3[] top = new Vector3[6], foot = new Vector3[6];
+        int id = 0;
+        Vector2 Radial(float angle) => new Vector2(Mathf.Sin(angle),Mathf.Cos(angle));
+        float Hash(int channel) => SwarmHash01(731,id,channel);
+        void Slab(Vector2 anchor,Vector2 dir,int zone,float width,float depth,float taper,float weight)
+        {
+            // 局部 +Z 从外侧合页指向断口，顶面保持共面，侧裙埋到最大翘起高度以下。
+            float w = width * 0.5f, tip = w * taper, bias = Hash(6);
+            float shear = (Hash(7) - 0.5f) * w * 0.28f;
+            float skirt = zone == 0 ? 0.35f : zone == 1 ? 0.22f : 0.18f;
+            top[0] = new Vector3(-w,0,0);
+            top[1] = new Vector3(w,0,0);
+            top[2] = new Vector3(Mathf.Lerp(w,tip,0.6f) + shear * 0.6f,0,depth * (0.55f + Hash(8) * 0.22f));
+            top[3] = new Vector3(tip * (0.64f + bias * 0.26f) + shear,0,depth);
+            top[4] = new Vector3(-tip * (0.65f + Hash(9) * 0.26f) + shear,0,depth * (0.92f + Hash(10) * 0.08f));
+            top[5] = new Vector3(-Mathf.Lerp(w,tip,0.62f) + shear * 0.62f,0,depth * (0.52f + Hash(11) * 0.27f));
+            for (int j = 0; j < 6; j++) foot[j] = top[j] - Vector3.up * skirt;
+            void Triangle(Vector3 a,Vector3 b,Vector3 c,float face)
+            {
+                Vector3 normal = Vector3.Cross(b - a,c - a).normalized;
+                void Vertex(Vector3 v)
+                {
+                    indices.Add(vertices.Count);
+                    vertices.Add(v);
+                    normals.Add(normal);
+                    uv.Add(new Vector3(id,v.y < 0f ? 0f : 1f,depth));
+                    anchors.Add(anchor);
+                    directions.Add(dir);
+                    shapes.Add(new Vector4(zone,face,weight,bias));
+                }
+                Vertex(a);
+                Vertex(b);
+                Vertex(c);
+            }
+            for (int j = 0; j < 6; j++)
+            {
+                int k = (j + 1) % 6;
+                float face = j == 3 ? 0.5f : 0f;
+                Triangle(foot[j],top[j],foot[k],face);
+                Triangle(foot[k],top[j],top[k],face);
+                if (j == 0 || j == 5) continue;
+                Triangle(top[0],top[k],top[j],1f);
+                Triangle(foot[0],foot[j],foot[k],0f);
+            }
+            id++;
+        }
+        //--------------------错落坑沿--------------------
+        float Boundary(int j) => (j + (SwarmHash01(37,j % 14,2) - 0.5f) * 0.36f) * (2f * Mathf.PI / 14f);
+        for (int j = 0; j < 14; j++)
+        {
+            float a = Boundary(j), b = Boundary(j + 1);
+            Vector2 outDir = Radial((a + b) * 0.5f);
+            float outer = Mathf.Lerp(1.02f,1.16f,Hash(1)), inner = Mathf.Lerp(0.62f,0.76f,Hash(2));
+            float width = 2f * outer * Mathf.Tan((b - a) * 0.5f) * (j == 4 || j == 11 ? 0.68f : 0.96f);
+            Slab(outDir * outer,-outDir,0,width,outer - inner,inner / outer,j == 2 || j == 9 ? 1f : Mathf.Lerp(0.43f,0.86f,Hash(3)));
+        }
+        //--------------------两岸共用裂线，优先存入四条裂带的首对翻板--------------------
+        float[] stops = { 1.15f,1.96f,2.65f,3.22f,3.68f };
+        for (int step = 0; step < 4; step++)
+        for (int arm = 0; arm < 4; arm++)
+        {
+            float angle = RidgeArmAngle(arm);
+            Vector2 radial = Radial(angle), side = new Vector2(radial.y,-radial.x);
+            float bend = RidgeBend(arm,step);
+            Vector2 center = radial * ((stops[step] + stops[step + 1]) * 0.5f) + side * bend;
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                float depth = (0.38f - step * 0.068f) * Mathf.Lerp(0.82f,1.11f,Hash(1));
+                float width = (stops[step + 1] - stops[step]) * Mathf.Lerp(0.91f,1f,Hash(2));
+                Slab(center + side * (sign * (depth + 0.014f)),-sign * side,1,width,depth,0.98f,1f - step * 0.26f);
+            }
+        }
+        //--------------------裂带间的零散碎板--------------------
+        for (int j = 0; j < 14; j++)
+        {
+            float angle = (j % 4 + Mathf.Lerp(0.27f,0.73f,Hash(0))) * Mathf.PI * 0.5f;
+            float distance = 1.52f + (j / 4) * 0.76f + Hash(1) * 0.38f;
+            Slab(Radial(angle) * distance,-Radial(angle + Hash(2) - 0.5f),2,Mathf.Lerp(0.24f,0.56f,Hash(3)),Mathf.Lerp(0.10f,0.23f,Hash(4)),0.78f,Mathf.Lerp(0.3f,1f,Hash(5)));
+        }
+        var mesh = new Mesh { name = "Stage2 Crust Slabs", hideFlags = HideFlags.HideAndDontSave };
+        mesh.SetVertices(vertices);
+        mesh.SetNormals(normals);
+        mesh.SetUVs(0,uv);
+        mesh.SetUVs(1,anchors);
+        mesh.SetUVs(2,directions);
+        mesh.SetUVs(3,shapes);
+        mesh.SetTriangles(indices,0,false);
+        mesh.bounds = new Bounds(Vector3.zero,new Vector3(80f,6f,80f));
+        mesh.UploadMeshData(true);
+        return mesh;
+    }
+    private readonly Stage2FracturedGround fracturedGround = new Stage2FracturedGround();
+    private MeshRenderer CreateRidges(string label)
+    {
+        var go = new GameObject(label) { hideFlags = HideFlags.HideAndDontSave };
+        go.transform.SetParent(rainImpactGroup,false);
+        go.AddComponent<MeshFilter>().sharedMesh = ridgeMesh;
+        var renderer = go.AddComponent<MeshRenderer>();
+        renderer.sharedMaterial = ridgeMaterial;
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.enabled = false;
+        return renderer;
+    }
     private Mesh burstMesh;
     private readonly List<int> nearImpactOrder = new List<int>(16);
     private Material burstMaterial;
@@ -4301,7 +4493,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             Quad(-1,-1,2,2,2);
             Quad(-1,-1,2,2,2.6f);
             for (int id = 3; id < 43; id++) Quad(-1,-1,2,2,id);
-            for (int id = 43; id < 57; id++)
+            for (int id = 43; id < 67; id++)
                 for (int face = 0; face < 8; face++)
                     for (int corner = 0; corner < 3; corner++)
                     {
@@ -4311,7 +4503,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             burstMesh = new Mesh { name = "Stage2 Meteor Burst", hideFlags = HideFlags.HideAndDontSave };
             burstMesh.SetVertices(vertices);
             burstMesh.SetTriangles(indices,0,false);
-            burstMesh.bounds = new Bounds(Vector3.up * 1.5f,new Vector3(20f,18f,20f));
+            burstMesh.bounds = new Bounds(Vector3.up * 1.5f,new Vector3(80f,18f,80f));
             burstMesh.UploadMeshData(true);
         }
         if (slot.burst == null)
@@ -4328,6 +4520,20 @@ public sealed class BurstSequenceController : MonoBehaviour
         slot.burst.transform.position = slot.rainTo + Vector3.up * 0.035f;
         slot.burst.transform.localScale = Vector3.one * size;
         slot.burstSeed = seed;
+        var style = Stage2Rain.impact.burstStyle;
+        if (style.craterRadius <= 0.001f || style.craterDuration <= 0.001f) return;
+        if (ridgeMaterial == null)
+        {
+            var shader = Resources.Load<Shader>("Stage2ImpactRidges");
+            if (shader == null) return;
+            ridgeMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave, enableInstancing = true };
+            ridgeMesh = BuildRidgeMesh();
+        }
+        if (style.ridgeScale <= 0.001f) return;
+        if (slot.burstRidges == null) slot.burstRidges = CreateRidges("Impact Ridges");
+        slot.burstRidges.enabled = false;
+        slot.burstRidges.transform.position = slot.rainTo;
+        slot.burstRidges.transform.localScale = Vector3.one * size;
     }
 
     private void EvaluateImpactBurst(SwarmSlot slot,float elapsed,Stage2ImpactSettings cfg,bool midImpact)
@@ -4336,6 +4542,8 @@ public sealed class BurstSequenceController : MonoBehaviour
         float totalDuration = cfg.burstStyle.craterRadius > 0.001f ? Mathf.Max(duration,cfg.burstStyle.craterDuration) : duration;
         bool visible = cfg.burstEnabled && elapsed >= 0f && elapsed < totalDuration;
         if (slot.burst.enabled != visible) slot.burst.enabled = visible;
+        bool ridgeVisible = visible && slot.burstRidges != null && cfg.burstStyle.ridgeScale > 0.001f && cfg.burstStyle.craterRadius > 0.001f && elapsed < cfg.burstStyle.craterDuration;
+        if (slot.burstRidges != null && slot.burstRidges.enabled != ridgeVisible) slot.burstRidges.enabled = ridgeVisible;
         if (!visible) return;
         float t = elapsed / duration;
         burstBlock.SetVector(BurstDataId,new Vector4(t,slot.burstSeed,cfg.burstBrightness,cfg.burstDebris));
@@ -4343,6 +4551,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         burstBlock.SetFloat(MidImpactId,midImpact ? 1f : 0f);
         burstBlock.SetVector(CloseFaceId,slot.closeFaceParams);
         slot.burst.SetPropertyBlock(burstBlock);
+        if (ridgeVisible) slot.burstRidges.SetPropertyBlock(burstBlock);
     }
 
     //--------------------Shared impact fire--------------------
@@ -4506,6 +4715,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         PositionRainForeground(cameraPos);
         bool playing = Application.isPlaying;
         var impact = track.impact;
+        fracturedGround.Evaluate(timeSec,impactActive && impact.burstEnabled && impact.burstStyle.groundCrackWidth > 0);
         bool useFire = impactActive && burstFire != null && burstFire.gameObject.activeSelf && impact.burstEnabled && impact.burstFireEnabled;
         if (!useFire && burstFire != null && burstFireTime >= 0f) burstFire.Clear(false);
         float delta = timeSec - burstFireTime;
@@ -4522,6 +4732,7 @@ public sealed class BurstSequenceController : MonoBehaviour
             {
                 if (slot.root.gameObject.activeSelf) slot.root.gameObject.SetActive(false);
                 if (slot.burst != null && slot.burst.enabled) slot.burst.enabled = false;
+                if (slot.burstRidges != null && slot.burstRidges.enabled) slot.burstRidges.enabled = false;
                 slot.burstFireEmitted = slot.wasVisibleInPlay = false;
                 slot.lastAgeInPlay = -1f;
                 continue;
@@ -4579,7 +4790,7 @@ public sealed class BurstSequenceController : MonoBehaviour
                     {
                         if (!ps || !ps.gameObject.activeInHierarchy) continue;
                         if (resetImpact) ps.Clear(false);
-                        if (ps != slot.rainSmoke)
+                        if (ps != slot.rainSmoke && (!playing || hit || age > Time.deltaTime))
                         {
                             var emission = ps.emission;
                             emission.enabled = true;
@@ -4868,7 +5079,7 @@ public sealed class BurstSequenceController : MonoBehaviour
         if (!searchedFallbackGiantMeteor || !Application.isPlaying)
         {
             Scene sc = gameObject.scene;
-            if (sc.IsValid())
+            if (sc.IsValid() && sc.isLoaded)
             {
                 GameObject[] roots = sc.GetRootGameObjects();
                 for (int i = 0; i < roots.Length; i++)
@@ -5701,7 +5912,14 @@ public sealed class BurstSequenceController : MonoBehaviour
 
     private void EditorTick()
     {
-        if (Application.isPlaying || !isPlayingInEditor || !previewInEditMode) return;
+        if (Application.isPlaying || !gameObject.scene.isLoaded) return;
+        ApplyPendingValidation();
+        if (!previewInEditMode) return;
+        if (!isPlayingInEditor)
+        {
+            if (float.IsNaN(lastEvaluatedTime)) Evaluate(currentTime);
+            return;
+        }
 
         double now = EditorApplication.timeSinceStartup;
         float dt = Mathf.Clamp((float)(now - lastEditorTime), 0f, 0.05f);
