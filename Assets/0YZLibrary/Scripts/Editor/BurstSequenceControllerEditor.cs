@@ -35,6 +35,7 @@ internal sealed class BurstTimelineGUI
     private const int GiantMeteorDescentPostTrackIndex = -13;
     private const int Stage2RainTrackIndex = -14;
     private const int Stage2ImpactTrackIndex = -15;
+    private const int Stage3MeteorTrackIndex = -16;
 
     private DragMode dragMode = DragMode.None;
     private int draggingTrack = -1;
@@ -94,6 +95,7 @@ internal sealed class BurstTimelineGUI
             && selectedTrack != MeteorSwarmTrackIndex
             && selectedTrack != Stage2RainTrackIndex
             && selectedTrack != Stage2ImpactTrackIndex
+            && selectedTrack != Stage3MeteorTrackIndex
             && selectedTrack != CameraCutPullbackTrackIndex)
         {
             selectedTrack = Mathf.Clamp(selectedTrack, 0, ctrl.tracks.Count - 1);
@@ -311,7 +313,7 @@ internal sealed class BurstTimelineGUI
     private void DrawVisualTimeline(BurstSequenceController ctrl, bool isStandaloneWindow, System.Action repaint)
     {
         int count = ctrl.tracks.Count;
-        float totalH = RulerHeight + (count + 14) * RowHeight + PostDividerGap + 4f;
+        float totalH = RulerHeight + (count + 15) * RowHeight + PostDividerGap + 4f;
         Rect outerRect = GUILayoutUtility.GetRect(100f, totalH, GUILayout.ExpandWidth(true));
 
         float labelColW = isStandaloneWindow ? 190f : Mathf.Clamp(outerRect.width * 0.34f, 112f, 165f);
@@ -1583,6 +1585,68 @@ internal sealed class BurstTimelineGUI
             }
         }
 
+        //--------------------第三镜主陨石压顶--------------------
+        {
+            var gm = ctrl.giantMeteor;
+            const int rowIndex = Stage3MeteorTrackIndex;
+            const string title = "第三镜主陨石压顶";
+            bool rowEnabled = gm.stage3Enabled;
+            float y = outerRect.y + RulerHeight + (count + 14) * RowHeight + PostDividerGap;
+            bool selected = selectedTrack == rowIndex;
+            float start = gm.stage3StartTime, end = Mathf.Max(gm.stage3EndTime, start + 0.05f);
+            float x = timelineArea.x + start * pxPerSec;
+            Rect lane = new Rect(timelineArea.x,y,timelineArea.width,RowHeight);
+            Rect clip = new Rect(x,y + 3f,Mathf.Max(1f,(end - start) * pxPerSec),RowHeight - 6f);
+            float grip = Mathf.Min(HandleWidth,clip.width * 0.25f);
+            Rect leftHandle = new Rect(x - 3f,clip.y,grip + 3f,clip.height);
+            Rect rightHandle = new Rect(clip.xMax - grip,clip.y,grip + 3f,clip.height);
+            EditorGUIUtility.AddCursorRect(leftHandle,MouseCursor.ResizeHorizontal);
+            EditorGUIUtility.AddCursorRect(rightHandle,MouseCursor.ResizeHorizontal);
+            EditorGUIUtility.AddCursorRect(new Rect(x + grip,clip.y,clip.width - grip * 2f,clip.height),MouseCursor.MoveArrow);
+            if (e.type == EventType.Repaint)
+            {
+                Color accent = new Color(1f,0.46f,0.35f);
+                if (selected) EditorGUI.DrawRect(new Rect(outerRect.x,y,outerRect.width,RowHeight),new Color(0.36f,0.17f,0.16f));
+                EditorGUI.DrawRect(new Rect(outerRect.x + 25f,y + 10f,6f,8f),accent);
+                EditorGUI.DrawRect(clip,rowEnabled && gm.enabled ? new Color(0.64f,0.21f,0.16f) : new Color(0.28f,0.26f,0.25f));
+                if (selected) EditorGUI.DrawRect(new Rect(x,clip.y,clip.width,2f),accent);
+                EditorGUI.DrawRect(new Rect(x,clip.y,Mathf.Min(grip,3f),clip.height),accent);
+                EditorGUI.DrawRect(new Rect(clip.xMax - Mathf.Min(grip,3f),clip.y,Mathf.Min(grip,3f),clip.height),accent);
+                if (clip.width > 90f) GUI.Label(clip,$"  {start:0.00} - {end:0.00}s",EditorStyles.miniBoldLabel);
+            }
+            bool enabled = GUI.Toggle(new Rect(outerRect.x + 4f,y + 6f,16f,16f),rowEnabled,GUIContent.none);
+            if (enabled != rowEnabled)
+            {
+                Undo.RecordObject(ctrl,"切换" + title);
+                gm.stage3Enabled = enabled;
+                ctrl.previewInEditMode = true;
+                selectedTrack = rowIndex;
+                ctrl.Evaluate(ctrl.currentTime);
+                EditorUtility.SetDirty(ctrl);
+                SceneView.RepaintAll();
+                EditorApplication.QueuePlayerLoopUpdate();
+                repaint?.Invoke();
+            }
+            Rect name = new Rect(outerRect.x + 36f,y + 2f,labelColW - 36f,RowHeight - 4f);
+            if (GUI.Button(name,title,selected ? EditorStyles.boldLabel : EditorStyles.miniLabel) || (e.type == EventType.MouseDown && e.button == 0 && lane.Contains(e.mousePosition)))
+            {
+                selectedTrack = rowIndex;
+                if (e.type == EventType.MouseDown)
+                {
+                    if (leftHandle.Contains(e.mousePosition)) BeginClipDrag(ctrl,rowIndex,DragMode.ResizeLeft,e.mousePosition.x);
+                    else if (rightHandle.Contains(e.mousePosition)) BeginClipDrag(ctrl,rowIndex,DragMode.ResizeRight,e.mousePosition.x);
+                    else if (clip.Contains(e.mousePosition)) BeginClipDrag(ctrl,rowIndex,DragMode.MoveClip,e.mousePosition.x);
+                    else
+                    {
+                        dragMode = DragMode.Playhead;
+                        ScrubPlayhead(ctrl,e.mousePosition.x,timelineArea,totalDur);
+                    }
+                    e.Use();
+                }
+                repaint?.Invoke();
+            }
+        }
+
         // 3. 顶部标尺点击拖拽播放头
         if (e.type == EventType.MouseDown && e.button == 0 && rulerRect.Contains(e.mousePosition))
         {
@@ -1601,11 +1665,12 @@ internal sealed class BurstTimelineGUI
                 {
                     ScrubPlayhead(ctrl, e.mousePosition.x, timelineArea, totalDur);
                 }
-                else if (draggingTrack == SpaceCollapseTrackIndex || draggingTrack == ImpactTrackIndex || draggingTrack == BlackHoleTrackIndex || draggingTrack == CameraRecoilTrackIndex || draggingTrack == MeteorEmergenceTrackIndex || draggingTrack == YHSmokeTrackIndex || draggingTrack == MeteorSwarmTrackIndex || draggingTrack == GiantMeteorTrackIndex || draggingTrack == CameraBumpySwayTrackIndex || draggingTrack == MeteorDescentPostTrackIndex || draggingTrack == GiantMeteorDescentPostTrackIndex || draggingTrack == CameraCutPullbackTrackIndex || draggingTrack == Stage2RainTrackIndex || draggingTrack == Stage2ImpactTrackIndex || (draggingTrack >= 0 && draggingTrack < ctrl.tracks.Count))
+                else if (draggingTrack == SpaceCollapseTrackIndex || draggingTrack == ImpactTrackIndex || draggingTrack == BlackHoleTrackIndex || draggingTrack == CameraRecoilTrackIndex || draggingTrack == MeteorEmergenceTrackIndex || draggingTrack == YHSmokeTrackIndex || draggingTrack == MeteorSwarmTrackIndex || draggingTrack == GiantMeteorTrackIndex || draggingTrack == CameraBumpySwayTrackIndex || draggingTrack == MeteorDescentPostTrackIndex || draggingTrack == GiantMeteorDescentPostTrackIndex || draggingTrack == CameraCutPullbackTrackIndex || draggingTrack == Stage2RainTrackIndex || draggingTrack == Stage2ImpactTrackIndex || draggingTrack == Stage3MeteorTrackIndex || (draggingTrack >= 0 && draggingTrack < ctrl.tracks.Count))
                 {
                     float deltaSec = (e.mousePosition.x - dragStartMouseX) / pxPerSec;
                     float snap = e.shift ? 0.05f : 0.01f;
                     float maxDragBound = Mathf.Max(totalDur, dragOrigEnd);
+                    float minClipLength = draggingTrack == Stage3MeteorTrackIndex ? 0.05f : 0.03f;
 
                     float newStart = dragOrigStart;
                     float newEnd = dragOrigEnd;
@@ -1617,11 +1682,11 @@ internal sealed class BurstTimelineGUI
                     }
                     else if (dragMode == DragMode.ResizeLeft)
                     {
-                        newStart = Mathf.Clamp(SnapTime(dragOrigStart + deltaSec, snap), 0f, dragOrigEnd - 0.03f);
+                        newStart = Mathf.Clamp(SnapTime(dragOrigStart + deltaSec, snap), 0f, dragOrigEnd - minClipLength);
                     }
                     else if (dragMode == DragMode.ResizeRight)
                     {
-                        newEnd = Mathf.Clamp(SnapTime(dragOrigEnd + deltaSec, snap), dragOrigStart + 0.03f, maxDragBound);
+                        newEnd = Mathf.Clamp(SnapTime(dragOrigEnd + deltaSec, snap), dragOrigStart + minClipLength, maxDragBound);
                     }
 
                     if (draggingTrack == SpaceCollapseTrackIndex)
@@ -1658,6 +1723,11 @@ internal sealed class BurstTimelineGUI
                     {
                         ctrl.meteorSwarm.startTime = newStart;
                         ctrl.meteorSwarm.endTime = newEnd;
+                    }
+                    else if (draggingTrack == Stage3MeteorTrackIndex)
+                    {
+                        ctrl.giantMeteor.stage3StartTime = newStart;
+                        ctrl.giantMeteor.stage3EndTime = newEnd;
                     }
                     else if (draggingTrack == GiantMeteorTrackIndex)
                     {
@@ -1789,6 +1859,11 @@ internal sealed class BurstTimelineGUI
         if (selectedTrack == MeteorSwarmTrackIndex)
         {
             DrawMeteorSwarmDetail(ctrl, repaint);
+            return;
+        }
+        if (selectedTrack == Stage3MeteorTrackIndex)
+        {
+            DrawStage3MeteorDetail(ctrl, repaint);
             return;
         }
         if (selectedTrack == GiantMeteorTrackIndex)
@@ -3190,6 +3265,64 @@ internal sealed class BurstTimelineGUI
         }
     }
 
+    private void DrawStage3MeteorDetail(BurstSequenceController ctrl, System.Action repaint)
+    {
+        var gm = ctrl.giantMeteor;
+        using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+        {
+            EditorGUILayout.LabelField("第三镜：主陨石压顶构图（仅位置与机位）", EditorStyles.boldLabel);
+            EditorGUI.BeginChangeCheck();
+            bool stage3Enabled = EditorGUILayout.Toggle("启用第三镜压顶构图", gm.stage3Enabled);
+            EditorGUI.BeginDisabledGroup(!stage3Enabled);
+                bool stage3EnableMeteorVfx = EditorGUILayout.Toggle("启用第三镜火焰与气浪壳", gm.stage3EnableMeteorVfx);
+                EditorGUI.BeginDisabledGroup(!stage3EnableMeteorVfx);
+                    float stage3VaporTiltDeg = EditorGUILayout.Slider("气浪前倾角（°；正值压向底弧）", gm.stage3VaporTiltDeg, -60f, 60f);
+                EditorGUI.EndDisabledGroup();
+                float stage3StartTime = Mathf.Max(0f, EditorGUILayout.FloatField("开始时间（秒）", gm.stage3StartTime));
+                float stage3EndTime = Mathf.Max(stage3StartTime + 0.05f, EditorGUILayout.FloatField("结束时间（秒）", gm.stage3EndTime));
+                float stage3ElevationStartDeg = EditorGUILayout.Slider("起始球心仰角", gm.stage3ElevationStartDeg, 5f, 130f);
+                float stage3ElevationEndDeg = EditorGUILayout.Slider("结束球心仰角", gm.stage3ElevationEndDeg, 5f, 130f);
+                float stage3AngularRadiusStartDeg = EditorGUILayout.Slider("起始半张角", gm.stage3AngularRadiusStartDeg, 8f, 66f);
+                float stage3AngularRadiusEndDeg = EditorGUILayout.Slider("结束半张角", gm.stage3AngularRadiusEndDeg, 8f, 66f);
+                float stage3YawOffsetDeg = EditorGUILayout.Slider("水平偏角", gm.stage3YawOffsetDeg, -45f, 45f);
+                float stage3DescentPower = EditorGUILayout.Slider("坠落加速幂次", gm.stage3DescentPower, 0.25f, 5f);
+                bool stage3CameraEnabled = EditorGUILayout.Toggle("同步压低第三镜机位（方案 B）", gm.stage3CameraEnabled);
+                EditorGUI.BeginDisabledGroup(!stage3CameraEnabled);
+                    float stage3CameraPitchDeg = EditorGUILayout.Slider("机位俯仰角 Pitch（负值抬头）", gm.stage3CameraPitchDeg, -85f, 45f);
+                    float stage3CameraYawOffsetDeg = EditorGUILayout.Slider("机位水平偏角", gm.stage3CameraYawOffsetDeg, -45f, 45f);
+                    float stage3CameraFov = EditorGUILayout.Slider("机位 FOV", gm.stage3CameraFov, 20f, 135f);
+                    Vector3 stage3CameraOffset = EditorGUILayout.Vector3Field("相对二镜终点偏移", gm.stage3CameraOffset);
+                EditorGUI.EndDisabledGroup();
+            EditorGUI.EndDisabledGroup();
+            if (EditorGUI.EndChangeCheck())
+            {
+                Undo.RecordObject(ctrl, "Edit Giant Meteor Stage 3 Composition");
+                gm.stage3Enabled = stage3Enabled;
+                gm.stage3EnableMeteorVfx = stage3EnableMeteorVfx;
+                gm.stage3VaporTiltDeg = stage3VaporTiltDeg;
+                gm.stage3StartTime = stage3StartTime;
+                gm.stage3EndTime = stage3EndTime;
+                gm.stage3ElevationStartDeg = stage3ElevationStartDeg;
+                gm.stage3ElevationEndDeg = stage3ElevationEndDeg;
+                gm.stage3AngularRadiusStartDeg = stage3AngularRadiusStartDeg;
+                gm.stage3AngularRadiusEndDeg = stage3AngularRadiusEndDeg;
+                gm.stage3YawOffsetDeg = stage3YawOffsetDeg;
+                gm.stage3DescentPower = stage3DescentPower;
+                gm.stage3CameraEnabled = stage3CameraEnabled;
+                gm.stage3CameraPitchDeg = stage3CameraPitchDeg;
+                gm.stage3CameraYawOffsetDeg = stage3CameraYawOffsetDeg;
+                gm.stage3CameraFov = stage3CameraFov;
+                gm.stage3CameraOffset = stage3CameraOffset;
+                ctrl.previewInEditMode = true;
+                ctrl.Evaluate(ctrl.currentTime);
+                EditorUtility.SetDirty(ctrl);
+                SceneView.RepaintAll();
+                EditorApplication.QueuePlayerLoopUpdate();
+                repaint?.Invoke();
+            }
+        }
+    }
+
     private void DrawGiantMeteorDetail(BurstSequenceController ctrl, System.Action repaint)
     {
         var gm = ctrl.giantMeteor;
@@ -4031,6 +4164,11 @@ internal sealed class BurstTimelineGUI
             var post = trackIndex == GiantMeteorDescentPostTrackIndex ? ctrl.giantMeteorDescentPost : ctrl.meteorDescentPost;
             dragOrigStart = post.startTime;
             dragOrigEnd = post.endTime;
+        }
+        else if (trackIndex == Stage3MeteorTrackIndex)
+        {
+            dragOrigStart = ctrl.giantMeteor.stage3StartTime;
+            dragOrigEnd = Mathf.Max(ctrl.giantMeteor.stage3EndTime, dragOrigStart + 0.05f);
         }
         else if (trackIndex == Stage2ImpactTrackIndex)
         {

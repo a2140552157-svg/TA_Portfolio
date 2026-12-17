@@ -345,8 +345,11 @@ public sealed partial class BurstSequenceController
         float start = giantMeteor.startTime;
         float end = Mathf.Max(giantMeteor.endTime, start + 0.05f);
         bool inWindow = timeSec >= start && timeSec <= end;
+        float s3Start = giantMeteor.stage3StartTime;
+        float s3End = Mathf.Max(giantMeteor.stage3EndTime, s3Start + 0.05f);
+        bool inStage3 = giantMeteor.stage3Enabled && timeSec >= s3Start - 0.0001f && timeSec <= s3End + 0.0001f;
 
-        if (!inWindow)
+        if (!inWindow && !inStage3)
         {
             if (giantMeteor.hideOutsideWindow)
             {
@@ -376,19 +379,14 @@ public sealed partial class BurstSequenceController
         Vector3 stage2Dir = Vector3.up;
         float stage2HalfAngle = 46f;
         Vector3 stage2HorizFwd = Vector3.forward;
-        if (giantMeteor.stage2OverrideEnabled)
+        if (inStage3 || giantMeteor.stage2OverrideEnabled)
         {
             float switchTime = (giantMeteor.stage2SyncWithCameraCut && cameraCutPullback != null && cameraCutPullback.enabled)
                 ? cameraCutPullback.startTime
                 : giantMeteor.stage2SwitchTime;
-            if (timeSec >= switchTime - 0.0001f)
+            if (inStage3 || timeSec >= switchTime - 0.0001f)
             {
                 useStage2 = true;
-                float s2End = Mathf.Max(end, cameraCutPullback != null ? cameraCutPullback.endTime : end, switchTime + 0.1f);
-                float s2U = Mathf.Clamp01((timeSec - switchTime) / Mathf.Max(s2End - switchTime, 0.0001f));
-                // 柔和压境曲线（前中段稳沉压下）
-                float pressEased = 1f - (1f - s2U) * (1f - s2U);
-
                 // 取出切场后纯净的世界水平前向（不受相机震荡或甩镜顿挫影响，陨石稳稳钉在天空云洞里）
                 Vector3 horizFwd = Vector3.forward;
                 if (TryGetCutPullbackControlPoints(
@@ -420,9 +418,10 @@ public sealed partial class BurstSequenceController
                     }
                 }
 
-                if (Mathf.Abs(giantMeteor.stage2YawOffsetDeg) > 1e-3f)
+                float yawOffsetDeg = inStage3 ? giantMeteor.stage3YawOffsetDeg : giantMeteor.stage2YawOffsetDeg;
+                if (Mathf.Abs(yawOffsetDeg) > 1e-3f)
                 {
-                    horizFwd = (Quaternion.AngleAxis(giantMeteor.stage2YawOffsetDeg, Vector3.up) * horizFwd).normalized;
+                    horizFwd = (Quaternion.AngleAxis(yawOffsetDeg, Vector3.up) * horizFwd).normalized;
                 }
 
                 stage2HorizFwd = horizFwd;
@@ -430,10 +429,25 @@ public sealed partial class BurstSequenceController
                 float holeElevDeg = Mathf.Clamp(giantMeteor.stage2ElevationDeg, 10f, 125f);
                 float holeElevRad = holeElevDeg * Mathf.Deg2Rad;
                 Vector3 holeCenterDir = (horizFwd * Mathf.Cos(holeElevRad) + Vector3.up * Mathf.Sin(holeElevRad)).normalized;
-                float elevDeg = Mathf.Clamp(giantMeteor.stage2ElevationDeg + giantMeteor.stage2LiftDegrees - giantMeteor.stage2DescentDegrees * pressEased, 5f, 130f);
+                float elevDeg;
+                if (inStage3)
+                {
+                    float u3 = Mathf.Clamp01((timeSec - s3Start) / (s3End - s3Start));
+                    float eased3 = Mathf.Pow(u3, Mathf.Clamp(giantMeteor.stage3DescentPower, 0.25f, 5f));
+                    elevDeg = Mathf.Clamp(Mathf.Lerp(giantMeteor.stage3ElevationStartDeg, giantMeteor.stage3ElevationEndDeg, eased3), 5f, 130f);
+                    stage2HalfAngle = Mathf.Clamp(Mathf.Lerp(giantMeteor.stage3AngularRadiusStartDeg, giantMeteor.stage3AngularRadiusEndDeg, eased3), 8f, 66f);
+                }
+                else
+                {
+                    float s2End = Mathf.Max(end, cameraCutPullback != null ? cameraCutPullback.endTime : end, switchTime + 0.1f);
+                    float s2U = Mathf.Clamp01((timeSec - switchTime) / Mathf.Max(s2End - switchTime, 0.0001f));
+                    // 柔和压境曲线（前中段稳沉压下）
+                    float pressEased = 1f - (1f - s2U) * (1f - s2U);
+                    elevDeg = Mathf.Clamp(giantMeteor.stage2ElevationDeg + giantMeteor.stage2LiftDegrees - giantMeteor.stage2DescentDegrees * pressEased, 5f, 130f);
+                    stage2HalfAngle = Mathf.Clamp(giantMeteor.stage2AngularRadiusDeg * (1f + giantMeteor.stage2ScaleGrowth * pressEased), 8f, 66f);
+                }
                 float elevRad = elevDeg * Mathf.Deg2Rad;
                 stage2Dir = (horizFwd * Mathf.Cos(elevRad) + Vector3.up * Mathf.Sin(elevRad)).normalized;
-                stage2HalfAngle = Mathf.Clamp(giantMeteor.stage2AngularRadiusDeg * (1f + giantMeteor.stage2ScaleGrowth * pressEased), 8f, 66f);
 
                 // 同步叠加切场后独立的超级风暴漩涡云扩环/前移/压低覆写（仅 >= 3.05s 生效，绝不动前半段与全局资产）
                 if (giantMeteor.stage2StormCloudOverride)
@@ -477,8 +491,8 @@ public sealed partial class BurstSequenceController
             }
         }
 
-        bool useFrontCloudOcc = useStage2 && giantMeteor.stage2UseStormFrontCloudOcclusion;
-        bool pureSolid = useStage2 && !useFrontCloudOcc && giantMeteor.stage2PureSolidEntity;
+        bool useFrontCloudOcc = !inStage3 && useStage2 && giantMeteor.stage2UseStormFrontCloudOcclusion;
+        bool pureSolid = inStage3 || (useStage2 && !useFrontCloudOcc && giantMeteor.stage2PureSolidEntity);
         Vector2 frontDirXZ = new Vector2(stage2HorizFwd.x, stage2HorizFwd.z);
         if (frontDirXZ.sqrMagnitude > 1e-4f) frontDirXZ.Normalize();
         else frontDirXZ = Vector2.up;
@@ -489,6 +503,9 @@ public sealed partial class BurstSequenceController
             screenRatioMultiplier = useStage2 ? 1f : scaleMul,
             viewportOffsetDelta = giantMeteor.viewportOffsetDelta,
             useStage2Override = useStage2,
+            overrideMeteorVfx = inStage3,
+            meteorVfxEnabled = giantMeteor.stage3EnableMeteorVfx,
+            vaporForwardTiltDeg = inStage3 ? giantMeteor.stage3VaporTiltDeg : 0f,
             stage2SkyDirection = stage2Dir,
             stage2AngularRadiusDeg = stage2HalfAngle,
             stage2OverrideCloudComposite = useFrontCloudOcc || pureSolid || giantMeteor.stage2OverrideCloudComposite,

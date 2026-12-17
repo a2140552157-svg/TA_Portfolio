@@ -48,6 +48,23 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
     [InspectorName("边缘气膜强度"),Range(0,5)] public float fresnelStrength = 2.6f;
     [InspectorName("正面透岩浆通透度"),Range(0,1)] public float centerTransparency = 0.79f;
     [InspectorName("气浪噪声贴图 (R扭曲 G拉丝 B侵蚀)")] public Texture2D vaporNoiseMap;
+    [Header("径向光束")]
+    [InspectorName("丝绸汽波纹理 (留空关闭径向光束)")] public Texture2D waveRibbonMap;
+    [InspectorName("丝绸角度重复次数 (整数)"),Min(1)] public int waveRibbonTilingU = 6;
+    [InspectorName("丝绸纵向拉丝重复"),Min(0.1f)] public float waveRibbonTilingV = 1.2f;
+    [InspectorName("径向光束强度"),Range(0,6f)] public float waveRibbonBlend = 1.8f;
+    [InspectorName("丝绸锐利度 (越小越粗实)"),Range(0.25f,4f)] public float waveRibbonPower = 1f;
+    [InspectorName("径向流速"),Range(0,2)] public float raySpeed = 0.32f;
+    [InspectorName("径向扰动"),Range(0,1)] public float rayWarp = 0.38f;
+    [InspectorName("径向镂空"),Range(0,1)] public float rayCutoff = 0.49f;
+    [Header("纬向环波")]
+    [InspectorName("环波强度"),Range(0,6)] public float ringStrength = 1.55f;
+    [InspectorName("外扩速度 (度/秒)"),Range(0,90)] public float ringSpeed = 17;
+    [InspectorName("环间距 (度)"),Range(5,90)] public float ringSpacing = 26;
+    [InspectorName("环半宽 (度)"),Range(0.1f,8)] public float ringWidth = 1.55f;
+    [InspectorName("环波扰动 (度)"),Range(0,6)] public float ringWarp = 1.15f;
+    [Header("气浪公共设置")]
+    [InspectorName("最外圈柔边宽度"),Range(0,0.6f)] public float edgeSoftness = 0.18f;
     [InspectorName("波浪噪声周向重复"),Min(1)] public int waveNoiseTilingU = 2;
     [InspectorName("波浪噪声纵向重复"),Min(0.01f)] public float waveNoiseTilingV = 1;
     [InspectorName("波前扭曲"),Range(0,1)] public float waveDistort = 0.29f;
@@ -84,6 +101,13 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
     static readonly int CoreId = Shader.PropertyToID("_Core");
     static readonly int StyleId = Shader.PropertyToID("_Style");
     static readonly int VaporNoiseMapId = Shader.PropertyToID("_VaporNoiseMap");
+    static readonly int WaveRibbonMapId = Shader.PropertyToID("_WaveRibbonMap");
+    static readonly int WaveRibbonId = Shader.PropertyToID("_WaveRibbon");
+    static readonly int RayParamsId = Shader.PropertyToID("_RayParams");
+    static readonly int RingParamsId = Shader.PropertyToID("_RingParams");
+    static readonly int RingWarpId = Shader.PropertyToID("_RingWarp");
+    static readonly int ShellAngleId = Shader.PropertyToID("_ShellAngle");
+    static readonly int EdgeSoftnessId = Shader.PropertyToID("_EdgeSoftness");
     static readonly int WaveNoiseTilingUId = Shader.PropertyToID("_WaveNoiseTilingU");
     static readonly int WaveNoiseTilingVId = Shader.PropertyToID("_WaveNoiseTilingV");
     static readonly int WaveDistortId = Shader.PropertyToID("_WaveDistort");
@@ -94,6 +118,10 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
     static readonly int WarmEdgeTintId = Shader.PropertyToID("_WarmEdgeTint");
     static readonly int Flow = Shader.PropertyToID("_Flow");
     Texture2D boundNoiseMap;
+    Texture2D boundRibbonMap;
+    Vector4 boundRibbon, boundRays, boundRings;
+    float boundRingWarp;
+    float boundEdgeSoftness;
     bool dirty = true, shown;
     double startTime, previewStart;
     CloudEyeScreenSpaceMeteor meteor;
@@ -122,7 +150,7 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
 #if UNITY_EDITOR
     void AnimatePreview()
     {
-        if (Application.isPlaying || !enableVapor || !previewInEditor || !meteor || !meteor.enabled || !meteor.enableStage2MeteorVfx) return;
+        if (Application.isPlaying || !enableVapor || !previewInEditor || !meteor || !meteor.enabled || !meteor.EffectiveMeteorVfxEnabled) return;
         EditorApplication.QueuePlayerLoopUpdate();
         SceneView.RepaintAll();
     }
@@ -159,7 +187,7 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
     public void SyncTransformAndState(CloudEyeScreenSpaceMeteor source)
     {
         bool preview = !Application.isPlaying && previewInEditor;
-        if (!source.enableStage2MeteorVfx || !enableVapor || (!preview && !source.IsStage2Active) || !source.enabled || globalOpacity <= 0 || !vaporShader)
+        if (!source.EffectiveMeteorVfxEnabled || !enableVapor || (!preview && !source.IsStage2Active) || !source.enabled || globalOpacity <= 0 || !vaporShader)
         {
             Hide();
             return;
@@ -174,12 +202,18 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
         float fade = preview || stage2FadeInDuration <= 0 ? 1 : Mathf.SmoothStep(0,1,age / stage2FadeInDuration);
         Texture2D noiseMap = vaporNoiseMap ? vaporNoiseMap : Texture2D.grayTexture;
         if (boundNoiseMap != noiseMap) dirty = true;
+        Vector4 ribbon = new Vector4(Mathf.Max(1,waveRibbonTilingU),Mathf.Max(0.05f,waveRibbonTilingV),waveRibbonMap ? Mathf.Max(0f, waveRibbonBlend) : 0f,waveRibbonPower);
+        if (boundRibbonMap != waveRibbonMap || !boundRibbon.Equals(ribbon) || boundEdgeSoftness != edgeSoftness) dirty = true;
+        Vector4 rays = new Vector4(raySpeed,rayWarp,rayCutoff,0);
+        Vector4 rings = new Vector4(ringStrength,ringSpeed,Mathf.Max(5,ringSpacing),Mathf.Max(0.1f,ringWidth));
+        if (!boundRays.Equals(rays) || !boundRings.Equals(rings) || boundRingWarp != ringWarp) dirty = true;
         if (dirty || !cachedTilt.Equals(airflowTiltEuler))
         {
             cachedTilt = airflowTiltEuler;
             rotation = Quaternion.Euler(cachedTilt);
         }
         Vector3 scale = Vector3.one * source.CurrentWorldRadius, center = source.CurrentWorldCenter;
+        Quaternion shellRot = source.VaporRotationOffset * rotation;
         for (int i = 0; i < 3; i++)
         {
             LayerConfig c = layers != null && i < layers.Length ? layers[i] : null;
@@ -230,6 +264,13 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
                 mat.SetVector(CoreId,new Vector4(bottomCoreHeight,bottomCoreStrength,fresnelPower,fresnelStrength));
                 mat.SetVector(StyleId,new Vector4(1 - centerTransparency,frontCloudOcclusion,frontCloudPenetration,i == 1 ? 0.35f : 0.7f));
                 mat.SetTexture(VaporNoiseMapId,noiseMap);
+                mat.SetTexture(WaveRibbonMapId,waveRibbonMap ? waveRibbonMap : Texture2D.blackTexture);
+                mat.SetVector(WaveRibbonId,ribbon);
+                mat.SetVector(RayParamsId,rays);
+                mat.SetVector(RingParamsId,rings);
+                mat.SetFloat(RingWarpId,ringWarp);
+                mat.SetFloat(ShellAngleId,c.maxPolarAngleDeg);
+                mat.SetFloat(EdgeSoftnessId,edgeSoftness);
                 mat.SetFloat(WaveNoiseTilingUId,waveNoiseTilingU);
                 mat.SetFloat(WaveNoiseTilingVId,waveNoiseTilingV);
                 mat.SetFloat(WaveDistortId,waveDistort);
@@ -242,11 +283,17 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
             shells[i].enabled = c.enabled && fade * c.layerOpacity > 0;
             if (!shells[i].enabled) continue;
             Transform tr = shells[i].transform;
-            tr.SetPositionAndRotation(center,rotation);
+            tr.SetPositionAndRotation(center,shellRot);
             tr.localScale = scale;
             mat.SetVector(Flow,new Vector4(age * flowSpeed,fade * globalOpacity * c.layerOpacity,fadeStarts[i],c.topFadeEnd));
         }
         boundNoiseMap = noiseMap;
+        boundRibbonMap = waveRibbonMap;
+        boundRibbon = ribbon;
+        boundRays = rays;
+        boundRings = rings;
+        boundRingWarp = ringWarp;
+        boundEdgeSoftness = edgeSoftness;
         dirty = false;
     }
     //--------------------从南极向上展开，按径向导数修正外翻法线--------------------

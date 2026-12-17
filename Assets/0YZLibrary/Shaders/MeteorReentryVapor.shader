@@ -3,6 +3,13 @@ Shader "0YZLibrary/MeteorReentryVapor"
     Properties
     {
         [NoScaleOffset] _VaporNoiseMap("气浪噪声图 (R扭曲 G拉丝 B侵蚀)",2D) = "gray" {}
+        [NoScaleOffset] _WaveRibbonMap("丝绸汽波纹理",2D) = "black" {}
+        [HideInInspector] _WaveRibbon("丝绸重复、混合与幂次",Vector) = (6,1.2,0,1.35)
+        [HideInInspector] _RayParams("径向流速、扰动、镂空",Vector) = (0.32,0.38,0.49,0)
+        [HideInInspector] _RingParams("环波强度、速度、间距、半宽",Vector) = (1.55,17,26,1.55)
+        [HideInInspector] _RingWarp("环波扰动",Float) = 1.15
+        [HideInInspector] _ShellAngle("壳层极角",Float) = 118
+        [HideInInspector] _EdgeSoftness("最外圈柔边宽度",Float) = 0.18
         _WaveNoiseTilingU("波浪噪声周向重复",Float) = 2
         _WaveNoiseTilingV("波浪噪声纵向重复",Float) = 1
         _StreakWarp("拉丝扭曲",Float) = 0.08
@@ -37,9 +44,14 @@ Shader "0YZLibrary/MeteorReentryVapor"
                 float4 _Style, _MainColor, _ShadowTint, _BottomCoreColor;
                 float4 _WarmEdgeTint;
                 float _WaveNoiseTilingU, _WaveNoiseTilingV, _StreakWarp, _WaveDistort;
+                float4 _WaveRibbon, _RayParams, _RingParams;
+                float _RingWarp, _ShellAngle;
+                float _EdgeSoftness;
             CBUFFER_END
             TEXTURE2D(_VaporNoiseMap);
             SAMPLER(sampler_VaporNoiseMap);
+            TEXTURE2D(_WaveRibbonMap);
+            SAMPLER(sampler_WaveRibbonMap);
             TEXTURE2D(_CloudTex_LSPP);
             float4 _CloudMeteorStormCenter_LSPP, _CloudMeteorOccParams_LSPP, _CloudMeteorFrontPlane_LSPP, _CloudWorldOffset_LSPP;
             float _CloudDistanceScale_LSPP, _SolarTime;
@@ -57,10 +69,19 @@ Shader "0YZLibrary/MeteorReentryVapor"
                 float2 uv : TEXCOORD2;
                 nointerpolation float4 noiseShift : TEXCOORD3;
                 nointerpolation float3 waveShift : TEXCOORD4;
+                nointerpolation float3 bowlRight : TEXCOORD5;
+                nointerpolation float3 bowlDown : TEXCOORD6;
             };
             Varyings Vert(Attributes input)
             {
                 Varyings o;
+                // 以壳心和壳轴构造投影基，三层共用同一参考半径，避免交叠出重影。
+                float3 toCenter = TransformObjectToWorld(float3(0,0,0)) - GetCameraPositionWS();
+                float3 forward = SafeNormalize(toCenter);
+                float3 right = cross(TransformObjectToWorldDir(float3(0,1,0)),forward);
+                float scale = length(toCenter) / max(0.001,length(TransformObjectToWorldDir(float3(1,0,0),false)));
+                o.bowlRight = SafeNormalize(right) * scale;
+                o.bowlDown = cross(o.bowlRight,forward);
                 float v = input.uv.y, t = _Flow.x;
                 o.noiseShift = float4(t * _Wave.y * 0.35,t * _Streak.z,t * (_Streak.z * 1.42),round(_Streak.x * 1.65));
                 o.waveShift = float3(t * _Wave.y,t * _Wave.y * 1.32,1 + smoothstep(0.45,0.55,_SolarTime));
@@ -104,6 +125,46 @@ Shader "0YZLibrary/MeteorReentryVapor"
                 }
                 return lerp(1,_Style.z,saturate(coverage * strength));
             }
+            //--------------------径向光束--------------------
+            float RadialRays(float u,float angle)
+            {
+                // 同一段光丝、侵蚀和亮度共用径向位移，沿途保持方位角不变。
+                float travel = _Flow.x * _RayParams.x;
+                float flow = angle / 120 * _WaveRibbon.y - travel;
+                float repeats = max(1,round(_WaveRibbon.x));
+                float laneU = u * max(1,round(repeats * 0.5));
+                float3 noise = SAMPLE_TEXTURE2D(_VaporNoiseMap,sampler_VaporNoiseMap,float2(laneU,flow * 0.4)).rgb;
+                float bend = (SAMPLE_TEXTURE2D(_VaporNoiseMap,sampler_VaporNoiseMap,float2(laneU,0.37)).r - 0.5) * 1.63 * _RayParams.y;
+                float lane = smoothstep(_RayParams.z - 0.08,_RayParams.z + 0.23,noise.r + (noise.b - 0.5) * 0.25);
+                float2 uv = float2(flow,u * repeats + bend * 0.32);
+                float2 uv2 = float2(flow * 1.43 + 0.37,uv.y + 0.5 - bend * 0.18);
+                float r1 = SAMPLE_TEXTURE2D(_WaveRibbonMap,sampler_WaveRibbonMap,uv).r;
+                float r2 = SAMPLE_TEXTURE2D(_WaveRibbonMap,sampler_WaveRibbonMap,uv2).r;
+                float2 seam = smoothstep(0,0.065,abs(frac(float2(uv.x,uv2.x) + 0.5) - 0.5));
+                r1 = r1 * seam.x + 0.22 * noise.g * noise.g * noise.g;
+                float strands = smoothstep(0.01,0.54,r1 + r2 * seam.y * 0.83);
+                float rays = lerp(0.035,1,lane) * strands * 0.8 + smoothstep(0.1,0.76,r1) * 0.18;
+                float root = (1 - smoothstep(5,28,angle)) * lerp(0.64,0.32 + lane * 0.55,smoothstep(0,12,angle));
+                return pow(saturate(root + rays * smoothstep(0,9,angle)),max(0.2,_WaveRibbon.w)) * _WaveRibbon.z;
+            }
+            //--------------------纬向环波--------------------
+            float LatitudeRings(float u,float angle,float ndotv)
+            {
+                float travel = _Flow.x * _RingParams.y;
+                float flow = angle - travel;
+                float3 noise = SAMPLE_TEXTURE2D(_VaporNoiseMap,sampler_VaporNoiseMap,float2(u * 4 + 0.17,flow * 0.014)).rgb;
+                float offset = ((noise.r - 0.5) * 1.5 + (noise.b - 0.5) * 0.55) * _RingWarp;
+                // 保留原来的投影间距，只循环波形，波峰和扰动一起向外平移。
+                float spacing = max(5,_RingParams.z) * 0.77;
+                float d = (frac((flow + offset - 32) / spacing + 0.5) - 0.5) * spacing;
+                float width = min(_RingParams.w * (0.47 + noise.b * 0.54),_RingParams.z * 0.16);
+                float crest = 1 - smoothstep(0,width,abs(d));
+                float skirt = 1 - smoothstep(0,width * 2.6,abs(d + width * 0.55));
+                float ripple = 0.85 + 0.15 * cos((flow + offset) * 2.2);
+                float envelope = smoothstep(8,22,angle) * (1 - smoothstep(58,74,angle));
+                float edge = smoothstep(30,52,angle) * (1 - smoothstep(0.055,0.19,ndotv));
+                return ((crest + skirt * 0.28) * (0.42 + noise.g * 0.85) * ripple * 0.36 * envelope + edge * 0.21) * _RingParams.x;
+            }
             float4 Frag(Varyings i) : SV_Target
             {
                 float v = i.uv.y;
@@ -132,14 +193,36 @@ Shader "0YZLibrary/MeteorReentryVapor"
                 float core = 0;
                 UNITY_BRANCH
                 if (v < _Core.x) core = pow(saturate(1 - smoothstep(0,_Core.x,v)),1.8) * _Core.y;
-                float rim = pow(1 - saturate(dot(normalize(i.normalWS),viewDir)),_Core.z);
+                float ndotv = saturate(dot(normalize(i.normalWS),viewDir));
+                float rim = pow(1 - ndotv,_Core.z);
+                float edgeFade = _EdgeSoftness > 0.0001 ? smoothstep(0,_EdgeSoftness,ndotv) : 1;
                 float keep = lerp(_Style.x,1,saturate(rim * _Core.w + core));
-                float weight = top * topFade * _Flow.y * visibility;
+                float weight = top * topFade * _Flow.y * visibility * edgeFade;
+                // 原汽波完整保留作打底薄雾
                 float alpha = saturate((density * keep * band + core) * weight);
                 float3 col = lerp(_ShadowTint.rgb,_MainColor.rgb,saturate(waves * 0.8 + rim * 0.5));
                 col = lerp(col,_WarmEdgeTint.rgb,(1 - waves) * 0.35 * (1 - rim));
                 float3 glow = _MainColor.rgb * (rim * waves * band * 1.45) + _BottomCoreColor.rgb * (core * 0.68);
-                return float4(col * alpha + glow * weight,alpha);
+                //--------------------碗形投影，仅作用于光束和环波--------------------
+                float2 p = -float2(dot(viewDir,i.bowlRight),dot(viewDir,i.bowlDown));
+                float angle = v * _ShellAngle, azimuth = u;
+                float bowlWeight = weight;
+                if (dot(i.bowlRight,i.bowlRight) > 0.0001)
+                {
+                    // 球面切线处深度为零。向内偏移汇聚点，留出碗底前缘。
+                    float depth = 1 - dot(p,p) / (1.027 * 1.027);
+                    float2 bowl = float2(p.x * (1.34 / 1.02),sqrt(max(0,depth)) * 1.24 - 0.36);
+                    angle = length(bowl) * 55;
+                    azimuth = atan2(bowl.y,bowl.x + 0.000001) / TWO_PI;
+                    bowlWeight *= smoothstep(0.08,0.42,p.y) * smoothstep(-0.045,0.005,depth);
+                }
+                float rays = 0, rings = 0;
+                UNITY_BRANCH
+                if (_WaveRibbon.z > 0) rays = RadialRays(azimuth,angle) * bowlWeight;
+                UNITY_BRANCH
+                if (_RingParams.x > 0) rings = LatitudeRings(azimuth,angle,ndotv) * bowlWeight;
+                float3 ribbonRgb = _MainColor.rgb * (rays * 1.18 + rings * 1.48);
+                return float4(col * alpha + glow * weight + ribbonRgb,saturate(alpha + rays * 0.36 + rings * 0.44));
             }
             ENDHLSL
         }

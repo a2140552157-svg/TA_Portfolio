@@ -920,6 +920,24 @@ public sealed partial class BurstSequenceController
         [Tooltip("切场后风暴外圈云底/云顶平滑落回普通云壳高度的贴合强度（1 = 完全消除上下两层悬空断层）")]
         [Range(0f, 1f)] public float stage2HeightMergeStrength = 1.0f;
 
+        [Header("切场后 Stage-3 主陨石压顶构图（仅位置与机位，不影响前 5.07s）")]
+        public bool stage3Enabled = false;
+        public bool stage3EnableMeteorVfx = true;
+        [Range(-60f, 60f)] public float stage3VaporTiltDeg = 20f; // 正值将气浪南极往前倾压回底弧边缘
+        [Min(0f)] public float stage3StartTime = 5.07f;
+        [Min(0f)] public float stage3EndTime = 7.0f;
+        [Range(5f, 130f)] public float stage3ElevationStartDeg = 88f;
+        [Range(5f, 130f)] public float stage3ElevationEndDeg = 80f;
+        [Range(8f, 66f)] public float stage3AngularRadiusStartDeg = 54f;
+        [Range(8f, 66f)] public float stage3AngularRadiusEndDeg = 60f;
+        [Range(-45f, 45f)] public float stage3YawOffsetDeg = 0f;
+        [Range(0.25f, 5f)] public float stage3DescentPower = 2.0f; // 1=匀速，>1 缓入加速坠落
+        public bool stage3CameraEnabled = true;
+        [Range(-85f, 45f)] public float stage3CameraPitchDeg = -14f; // Unity X 欧拉角，负值抬头
+        [Range(-45f, 45f)] public float stage3CameraYawOffsetDeg = 0f;
+        [Range(20f, 135f)] public float stage3CameraFov = 90f;
+        public Vector3 stage3CameraOffset = Vector3.zero; // 水平局部偏移，X 右、Y 上、Z 前
+
         public void ApplyStage2PressDownPreset(float cutTime = 3.05f)
         {
             stage2OverrideEnabled = true;

@@ -37,6 +37,9 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
         public Vector2 stage2FrontPlaneDirXZ;
         public float stage2FrontCutoffRatio;
         public float stage2FrontFeatherRatio;
+        public bool overrideMeteorVfx;
+        public bool meteorVfxEnabled;
+        public float vaporForwardTiltDeg;
     }
 
     [Header("天空云洞锚定（固定在天上，绝不跟镜头转）")]
@@ -115,6 +118,18 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
     private TimelineControlState timelineControl;
     [System.NonSerialized] internal MeteorReentryVaporShell vaporShell;
     public bool IsStage2Active => timelineControl.active && timelineControl.visible && timelineControl.useStage2Override;
+    internal bool EffectiveMeteorVfxEnabled => !(timelineControl.active && !timelineControl.visible)
+        && (timelineControl.active && timelineControl.overrideMeteorVfx ? timelineControl.meteorVfxEnabled : enableStage2MeteorVfx);
+    internal Quaternion VaporRotationOffset
+    {
+        get
+        {
+            if (!timelineControl.active || Mathf.Abs(timelineControl.vaporForwardTiltDeg) <= 1e-4f) return Quaternion.identity;
+            Vector3 fwd = new Vector3(timelineControl.stage2FrontPlaneDirXZ.x, 0f, timelineControl.stage2FrontPlaneDirXZ.y);
+            if (fwd.sqrMagnitude <= 1e-4f) fwd = Vector3.forward;
+            return Quaternion.AngleAxis(-timelineControl.vaporForwardTiltDeg, Vector3.Cross(Vector3.up, fwd).normalized);
+        }
+    }
     public Vector3 CurrentWorldCenter => transform.TransformPoint(cachedLocalBounds.center);
     public float CurrentWorldRadius
     {
@@ -468,7 +483,7 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
             }
             top = Mathf.Clamp01(top);
             float invSpan = 1f / Mathf.Max(top - Mathf.Clamp01(bottom),0.0001f);
-            SetHeightMask(true,new Vector4(top,invSpan,enableStage2MeteorVfx ? 1f : 0f,0f));
+            SetHeightMask(true,new Vector4(top,invSpan,EffectiveMeteorVfxEnabled ? 1f : 0f,0f));
         }
 
         // 5. 将巨型陨石实时世界包围球同步给体积云合成 Pass，使前景云层与洞口金光能真实盖在陨石前方

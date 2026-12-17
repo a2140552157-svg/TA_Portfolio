@@ -564,12 +564,16 @@ public sealed partial class BurstSequenceController
         // 先严格抵消上一帧施加的增量，保证读取到的永远是相机真实基准姿态（绝不漂移或抢控制权）
         RestoreCameraRecoil();
 
+        bool allowStage3Cam = giantMeteor != null && giantMeteor.enabled && giantMeteor.stage3Enabled && giantMeteor.stage3CameraEnabled
+            && (Application.isPlaying || (previewInEditMode && giantMeteor.previewInEditMode))
+            && timeSec >= giantMeteor.stage3StartTime - 0.0001f
+            && (timeSec <= Mathf.Max(giantMeteor.stage3EndTime, giantMeteor.stage3StartTime + 0.05f) + 0.0001f || (cameraCutPullback != null && cameraCutPullback.holdAtEnd));
         bool allowCutPullback = cameraCutPullback != null && cameraCutPullback.enabled
             && (Application.isPlaying || (previewInEditMode && cameraCutPullback.previewInEditMode));
         if (allowCutPullback)
         {
             bool afterCutEnd = timeSec > cameraCutPullback.endTime;
-            if (timeSec < cameraCutPullback.startTime || (afterCutEnd && !cameraCutPullback.holdAtEnd))
+            if (timeSec < cameraCutPullback.startTime || (afterCutEnd && !cameraCutPullback.holdAtEnd && !allowStage3Cam))
             {
                 allowCutPullback = false;
             }
@@ -639,38 +643,61 @@ public sealed partial class BurstSequenceController
                 camTf = cam.transform;
             }
 
-            float span = Mathf.Max(cameraCutPullback.endTime - cameraCutPullback.startTime, 0.0001f);
-            float localT = Mathf.Max(0f, timeSec - cameraCutPullback.startTime);
-            float u = Mathf.Clamp01(localT / span);
-
-            float moveS = cameraCutPullback.MotionAt(u);
-            float pitchS = moveS;
-            if (cameraCutPullback.lockEndPose)
+            Vector3 desiredWorldPos;
+            Quaternion desiredWorldRot;
+            if (allowStage3Cam)
             {
-                float remaining = 1f - Mathf.Clamp01(localT / Mathf.Clamp(cameraCutPullback.pitchReturnSeconds,0.001f,span));
-                pitchS = 1f - remaining * remaining; // 前段快速压回，末端角速度归零
+                Vector3 horizFwd = endRot * Vector3.forward;
+                horizFwd.y = 0f;
+                horizFwd = horizFwd.sqrMagnitude > 1e-4f ? horizFwd.normalized : Vector3.forward;
+                Vector3 horizRight = Vector3.Cross(Vector3.up, horizFwd).normalized;
+                Vector3 offset = giantMeteor.stage3CameraOffset;
+                desiredWorldPos = p2 + horizRight * offset.x + Vector3.up * offset.y + horizFwd * offset.z;
+                desiredWorldRot = Quaternion.Normalize(Quaternion.LookRotation(horizFwd, Vector3.up) * Quaternion.Euler(giantMeteor.stage3CameraPitchDeg, giantMeteor.stage3CameraYawOffsetDeg, 0f));
+                if (!cam.orthographic) clampedFov = Mathf.Clamp(giantMeteor.stage3CameraFov, 10f, 150f);
             }
-            float fovS = cameraCutPullback.fovCurve != null
-                ? Mathf.Clamp01(cameraCutPullback.fovCurve.Evaluate(u))
-                : u;
-
-            Vector3 desiredWorldPos = EvaluateQuadraticBezier(p0, p1, p2, moveS);
-            Quaternion desiredWorldRot = Quaternion.Slerp(startRot,endRot,pitchS);
-
-            // 切场瞬间绝对秒数临界阻尼冲量（与轨道总时长解耦，保证瞬间抽拽顿挫干脆利落）
-            float peakSec = Mathf.Clamp(cameraCutPullback.whipImpulsePeakSec, 0.03f, 0.30f);
-            float impulseT = localT / peakSec;
-            float whipImpulse = (impulseT > 0f && impulseT < 14f)
-                ? impulseT * Mathf.Exp(1f - impulseT) * (1f - u * u)
-                : 0f;
-
-            if (whipImpulse > 1e-4f && (Mathf.Abs(cameraCutPullback.whipPitchKick) > 1e-4f || Mathf.Abs(cameraCutPullback.whipRollKick) > 1e-4f))
+            else
             {
-                Quaternion whipKickRot = Quaternion.Euler(
-                    cameraCutPullback.whipPitchKick * whipImpulse,
-                    0f,
-                    cameraCutPullback.whipRollKick * whipImpulse);
-                desiredWorldRot = Quaternion.Normalize(desiredWorldRot * whipKickRot);
+                float span = Mathf.Max(cameraCutPullback.endTime - cameraCutPullback.startTime, 0.0001f);
+                float localT = Mathf.Max(0f, timeSec - cameraCutPullback.startTime);
+                float u = Mathf.Clamp01(localT / span);
+
+                float moveS = cameraCutPullback.MotionAt(u);
+                float pitchS = moveS;
+                if (cameraCutPullback.lockEndPose)
+                {
+                    float remaining = 1f - Mathf.Clamp01(localT / Mathf.Clamp(cameraCutPullback.pitchReturnSeconds,0.001f,span));
+                    pitchS = 1f - remaining * remaining; // 前段快速压回，末端角速度归零
+                }
+                float fovS = cameraCutPullback.fovCurve != null
+                    ? Mathf.Clamp01(cameraCutPullback.fovCurve.Evaluate(u))
+                    : u;
+
+                desiredWorldPos = EvaluateQuadraticBezier(p0, p1, p2, moveS);
+                desiredWorldRot = Quaternion.Slerp(startRot,endRot,pitchS);
+
+                // 切场瞬间绝对秒数临界阻尼冲量（与轨道总时长解耦，保证瞬间抽拽顿挫干脆利落）
+                float peakSec = Mathf.Clamp(cameraCutPullback.whipImpulsePeakSec, 0.03f, 0.30f);
+                float impulseT = localT / peakSec;
+                float whipImpulse = (impulseT > 0f && impulseT < 14f)
+                    ? impulseT * Mathf.Exp(1f - impulseT) * (1f - u * u)
+                    : 0f;
+
+                if (whipImpulse > 1e-4f && (Mathf.Abs(cameraCutPullback.whipPitchKick) > 1e-4f || Mathf.Abs(cameraCutPullback.whipRollKick) > 1e-4f))
+                {
+                    Quaternion whipKickRot = Quaternion.Euler(
+                        cameraCutPullback.whipPitchKick * whipImpulse,
+                        0f,
+                        cameraCutPullback.whipRollKick * whipImpulse);
+                    desiredWorldRot = Quaternion.Normalize(desiredWorldRot * whipKickRot);
+                }
+                if (!cam.orthographic)
+                {
+                    float targetFov = Mathf.Clamp(cameraCutPullback.targetFov, 10f, 150f);
+                    float baseCutFov = Mathf.Lerp(resolvedStartFov, targetFov, fovS);
+                    float overshootFov = cameraCutPullback.fovOvershoot * whipImpulse;
+                    clampedFov = Mathf.Clamp(baseCutFov + overshootFov, 10f, 150f);
+                }
             }
 
             Quaternion desiredLocalRot = camTf.parent != null
@@ -680,14 +707,7 @@ public sealed partial class BurstSequenceController
             totalPosDelta = desiredWorldPos - camTf.position;
             totalRotDelta = Quaternion.Normalize(Quaternion.Inverse(camTf.localRotation) * desiredLocalRot);
 
-            if (!cam.orthographic)
-            {
-                float targetFov = Mathf.Clamp(cameraCutPullback.targetFov, 10f, 150f);
-                float baseCutFov = Mathf.Lerp(resolvedStartFov, targetFov, fovS);
-                float overshootFov = cameraCutPullback.fovOvershoot * whipImpulse;
-                clampedFov = Mathf.Clamp(baseCutFov + overshootFov, 10f, 150f);
-                actualFovDelta = clampedFov - cam.fieldOfView;
-            }
+            if (!cam.orthographic) actualFovDelta = clampedFov - cam.fieldOfView;
 
             swayUpAxis = desiredWorldRot * Vector3.up;
             swayRightAxis = desiredWorldRot * Vector3.right;

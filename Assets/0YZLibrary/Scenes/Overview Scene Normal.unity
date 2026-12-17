@@ -218,32 +218,32 @@ PrefabInstance:
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.x
-      value: 11917.38
+      value: 11924.6
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.y
-      value: 11917.38
+      value: 11924.6
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.z
-      value: 11917.38
+      value: 11924.6
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.x
-      value: 290.7607
+      value: 290.33347
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.y
-      value: 127.151985
+      value: 127.054886
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.z
-      value: -175.50243
+      value: -174.88174
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
@@ -772,7 +772,7 @@ Transform:
   m_GameObject: {fileID: 322285744}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 159.80869, y: 0, z: 38.652817}
+  m_LocalPosition: {x: 159.3814, y: 0, z: 39.2736}
   m_LocalScale: {x: 500, y: 100, z: 500}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1704,12 +1704,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4ca17d8ce8893634d9da672297831c81, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  totalDuration: 5.0699997
-  currentTime: 3.2177668
+  totalDuration: 7
+  currentTime: 5.93
   playbackSpeed: 1
   playOnEnable: 1
   loop: 1
-  previewLoopRange: 1
+  previewLoopRange: 0
   previewRange: {x: 3.05, y: 5.0699997}
   hideOnComplete: 0
   stageCutTime: 1.18
@@ -3424,6 +3424,22 @@ MonoBehaviour:
     stage2SeamlessCloudMerge: 1
     stage2EdgeErosionStrength: 1
     stage2HeightMergeStrength: 1
+    stage3Enabled: 1
+    stage3EnableMeteorVfx: 1
+    stage3VaporTiltDeg: 10
+    stage3StartTime: 5.07
+    stage3EndTime: 7
+    stage3ElevationStartDeg: 74.4
+    stage3ElevationEndDeg: 64
+    stage3AngularRadiusStartDeg: 50
+    stage3AngularRadiusEndDeg: 54
+    stage3YawOffsetDeg: 0
+    stage3DescentPower: 2
+    stage3CameraEnabled: 1
+    stage3CameraPitchDeg: -7.8
+    stage3CameraYawOffsetDeg: 0
+    stage3CameraFov: 70
+    stage3CameraOffset: {x: 0, y: 0, z: 0}
   meteorDescentPost:
     enabled: 1
     startTime: 1.55
@@ -4561,7 +4577,7 @@ Camera:
     height: 1
   near clip plane: 0.3
   far clip plane: 1000
-  field of view: 74.18835
+  field of view: 90
   orthographic: 0
   orthographic size: 5
   m_Depth: -1
@@ -4587,8 +4603,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1797391186}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.17691064, y: 0.71401817, z: 0.6485221, w: 0.1957035}
-  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.398628}
+  m_LocalRotation: {x: -0.17685722, y: 0.71399426, z: 0.6485524, w: 0.19573846}
+  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.399895}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4637,7 +4653,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!199 &1888880257
 ParticleSystemRenderer:
   serializedVersion: 6
@@ -5549,7 +5565,7 @@ ParticleSystem:
     rateOverTime:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 2.0989802e-13
+      scalar: 3.8163274e-13
       minScalar: 10
       maxCurve:
         serializedVersion: 2
@@ -5602,7 +5618,7 @@ ParticleSystem:
     rateOverDistance:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 1.0494901e-13
+      scalar: 1.9081637e-13
       minScalar: 0
       maxCurve:
         serializedVersion: 2
@@ -9863,7 +9879,7 @@ MonoBehaviour:
     topFadeStart: 0.23
     topFadeEnd: 0.45
   - enabled: 1
-    radiusScale: 1.049
+    radiusScale: 1
     flareAmount: 0.415
     flarePower: 1.46
     maxPolarAngleDeg: 165
