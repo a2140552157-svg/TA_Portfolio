@@ -285,10 +285,10 @@ MonoBehaviour:
     anvilStrength: 1.5
     bottomRaggedness: 1
     spiralArmContrast: 1
-    innerSpiralGapWidth: 1
+    innerSpiralGapWidth: 0.181
     outerSpiralGapWidth: 0.77
-    spiralIrregularity: 1
-    cloudBreakup: 1
+    spiralIrregularity: 0.387
+    cloudBreakup: 0.767
     outerCloudAmount: 2
     outerSkirtAmount: 1.001
     outerSkirtSpread: 1.5
@@ -313,11 +313,11 @@ MonoBehaviour:
     radialColorGradient: 0.724
     glowColor: {r: 0.328787, g: 0, b: 3.9248872, a: 1}
     glowCoreColor: {r: 5.9190283, g: 5.9190283, b: 5.9190283, a: 1}
-    glowIntensity: 1.78
-    glowRadiusRatio: 1.15
+    glowIntensity: 3.16
+    glowRadiusRatio: 0.87
     glowHeight01: 0.484
     glowFalloffPower: 2.85
-    pseudoAttenuationScale: 4.79
+    pseudoAttenuationScale: 4.32
     breachLightEnabled: 1
     breachLightIntensity: 0.99
     breachLightRadiusRatio: 1.064
@@ -347,7 +347,7 @@ MonoBehaviour:
     stormLightStepModifier: 0.0359
     stormAbsorption: 0.052
     stormExtinction: 0.0191
-    stormMultiScatterStrength: 1
+    stormMultiScatterStrength: 0.332
     stormMultiScatterFalloff: 0.231
     stormAmbientFloor: 0
     stormExposure: 0.76

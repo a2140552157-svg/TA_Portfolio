@@ -15,6 +15,7 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
     private const string TargetMeteorName = "陨石";
     private static readonly int Stage2HeightId = Shader.PropertyToID("_Stage2MeteorHeight");
     private static readonly int Stage2ScreenId = Shader.PropertyToID("_Stage2MeteorScreen");
+    private static readonly int Stage3GlowId = Shader.PropertyToID("_Stage3BottomGlow");
     private MaterialPropertyBlock heightBlock;
     private bool heightApplied;
 
@@ -40,6 +41,7 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
         public bool overrideMeteorVfx;
         public bool meteorVfxEnabled;
         public float vaporForwardTiltDeg;
+        public float stage3BottomGlowStrength;
     }
 
     [Header("天空云洞锚定（固定在天上，绝不跟镜头转）")]
@@ -131,6 +133,7 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
         }
     }
     public Vector3 CurrentWorldCenter => transform.TransformPoint(cachedLocalBounds.center);
+    public float LastBottomViewportY { get; private set; } = 0.7f;
     public float CurrentWorldRadius
     {
         get
@@ -482,8 +485,16 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
                 bottom = 0.5f + Mathf.Tan(Mathf.Clamp(angle - arc,-halfFov,halfFov)) * scale;
             }
             top = Mathf.Clamp01(top);
-            float invSpan = 1f / Mathf.Max(top - Mathf.Clamp01(bottom),0.0001f);
-            SetHeightMask(true,new Vector4(top,invSpan,EffectiveMeteorVfxEnabled ? 1f : 0f,0f));
+            float bottomY = Mathf.Clamp01(bottom);
+            LastBottomViewportY = bottomY;
+            float invSpan = 1f / Mathf.Max(top - bottomY,0.0001f);
+            Vector4 stage3Glow = Vector4.zero;
+            if (timelineControl.active && timelineControl.stage3BottomGlowStrength > 0.001f)
+            {
+                Vector3 bottomDir = VaporRotationOffset * Vector3.down;
+                stage3Glow = new Vector4(bottomDir.x, bottomDir.y, bottomDir.z, timelineControl.stage3BottomGlowStrength);
+            }
+            SetHeightMask(true,new Vector4(top,invSpan,EffectiveMeteorVfxEnabled ? 1f : 0f,0f),stage3Glow);
         }
 
         // 5. 将巨型陨石实时世界包围球同步给体积云合成 Pass，使前景云层与洞口金光能真实盖在陨石前方
@@ -527,7 +538,7 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
         if (vaporShell) vaporShell.SyncTransformAndState(this);
     }
 
-    private void SetHeightMask(bool active,Vector4 screen = default)
+    private void SetHeightMask(bool active,Vector4 screen = default,Vector4 stage3Glow = default)
     {
         if ((!active && !heightApplied) || cachedRenderers == null) return;
         heightBlock ??= new MaterialPropertyBlock();
@@ -540,7 +551,8 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
             Bounds bounds = r.bounds;
             float hadOverrides = previous.z > 0f ? previous.w : (heightBlock.isEmpty ? 0f : 1f);
             Vector4 height = new Vector4(bounds.min.y,1f / Mathf.Max(bounds.size.y,0.0001f),1f,hadOverrides);
-            if (active && previous == height && heightBlock.GetVector(Stage2ScreenId) == screen) continue;
+            if (active && previous == height && heightBlock.GetVector(Stage2ScreenId) == screen && heightBlock.GetVector(Stage3GlowId) == stage3Glow) continue;
+            heightBlock.SetVector(Stage3GlowId,active ? stage3Glow : Vector4.zero);
             heightBlock.SetVector(Stage2ScreenId,screen);
             heightBlock.SetVector(Stage2HeightId,active ? height : Vector4.zero);
             r.SetPropertyBlock(active || hadOverrides > 0f ? heightBlock : null);

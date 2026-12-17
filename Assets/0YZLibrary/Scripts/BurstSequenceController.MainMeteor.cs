@@ -484,7 +484,7 @@ public sealed partial class BurstSequenceController
                     }
                     pulse.bottomHeightOffset = giantMeteor.stage2StormBottomHeightOffset;
                     pulse.funnelDroopAdd = giantMeteor.stage2StormFunnelDroopAdd;
-                    pulse.glowIntensityAdd += giantMeteor.stage2StormGlowBoost;
+                    pulse.glowIntensityAdd += inStage3 ? giantMeteor.stage3StormGlowBoost : giantMeteor.stage2StormGlowBoost;
                     cloudEyePulseActive = true;
                     CloudExerRendererFeatureV3.SetSuperstormPulse(this, pulse);
                 }
@@ -506,6 +506,7 @@ public sealed partial class BurstSequenceController
             overrideMeteorVfx = inStage3,
             meteorVfxEnabled = giantMeteor.stage3EnableMeteorVfx,
             vaporForwardTiltDeg = inStage3 ? giantMeteor.stage3VaporTiltDeg : 0f,
+            stage3BottomGlowStrength = inStage3 ? giantMeteor.stage3BottomGlowStrength : 0f,
             stage2SkyDirection = stage2Dir,
             stage2AngularRadiusDeg = stage2HalfAngle,
             stage2OverrideCloudComposite = useFrontCloudOcc || pureSolid || giantMeteor.stage2OverrideCloudComposite,

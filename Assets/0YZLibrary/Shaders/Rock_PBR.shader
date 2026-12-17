@@ -27,6 +27,7 @@ Shader "0YZLibrary/Rock_PBR"
         [Header(Giant Meteor Bottom)]
         [HideInInspector] _Stage2MeteorScreen ("第二镜屏幕范围", Vector) = (0,0,0,0)
         [HideInInspector] _Stage2MeteorHeight ("第二镜高度参数", Vector) = (0,0,0,0)
+        [HideInInspector] _Stage3BottomGlow ("第三镜底部金光", Vector) = (0,-1,0,0)
         [HDR] _BottomTint ("整颗陨石环境色", Color) = (1,0.46,0.21,1)
         _BottomTintStrength ("环境染色强度", Range(0,2)) = 0.32
         _TintAddStrength ("加法强度", Range(0,2)) = 0.1
@@ -120,6 +121,7 @@ Shader "0YZLibrary/Rock_PBR"
             half   _IndirectSpecIntensity;
             half4 _BottomTint;
             float4 _Stage2MeteorHeight, _Stage2MeteorScreen;
+            float4 _Stage3BottomGlow;
             half _BottomTintStrength, _TintCoverage, _BottomEmissionScale, _TintAddStrength;
             float _EmissionFadeStart, _EmissionFadeEnd;
             half _OverlayStrength, _OverlayExposure, _OverlayContrast, _OverlayBrightness;
@@ -575,6 +577,24 @@ Shader "0YZLibrary/Rock_PBR"
                         float polarDeg = acos(clamp(-radialWS.y,-1.0,1.0)) * 57.29578;
                         float rockOffset = (maskSample.b - 0.5) * 2.5;
                         ApplyFireCollar(ringU,polarDeg,rockOffset,i.collarLimits,finalColor,emission);
+                    }
+                    //--------------------第三镜底部金白日冕自发光--------------------
+                    UNITY_BRANCH
+                    if (_Stage3BottomGlow.w > 0.001)
+                    {
+                        float3 centerWS = GetObjectToWorldMatrix()._m03_m13_m23;
+                        float3 dirWS = normalize(i.positionWS - centerWS);
+                        float alignRaw = dot(dirWS,_Stage3BottomGlow.xyz);
+                        float align = saturate(alignRaw);
+                        float safeAlign = max(align,1e-4);
+                        float coreGlow = align > 0.0 ? pow(safeAlign,20.0) : 0.0;
+                        float bellyGlow = align > 0.0 ? pow(safeAlign,6.5) : 0.0;
+                        float rim = saturate(1.0 - saturate(dot(dirWS,(float3)V)));
+                        float rimGlow = (rim > 0.0 ? pow(max(rim,1e-4),3.0) : 0.0) * smoothstep(-0.35,0.25,alignRaw);
+                        half3 goldCol = half3(9.5h,3.0h,0.12h);
+                        half3 rimCol = half3(7.0h,1.45h,0.02h);
+                        half3 coreCol = half3(11.0h,5.5h,1.1h);
+                        emission += (goldCol * (half)(bellyGlow * 0.28) + rimCol * (half)(rimGlow * 1.15) + coreCol * (half)coreGlow) * (half)_Stage3BottomGlow.w;
                     }
                 }
                 finalColor += emission;

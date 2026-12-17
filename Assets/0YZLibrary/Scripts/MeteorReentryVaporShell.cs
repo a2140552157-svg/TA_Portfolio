@@ -42,6 +42,7 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
     [InspectorName("薄纱乳白色")] public Color shadowTint = new Color(0.84f,0.87f,0.93f);
     [InspectorName("底部压缩核白金色"),ColorUsage(false,true)] public Color bottomCoreColor = new Color(3,2.55f,1.86f);
     [InspectorName("岩浆边缘暖橙透光色"),ColorUsage(false,true)] public Color warmEdgeTint = new Color(1.8f,0.65f,0.28f);
+    [InspectorName("最外圈边缘橙光 (HDR)"),ColorUsage(false,true)] public Color outerRimColor = new Color(5.5f,1.35f,0.02f,1f);
     [InspectorName("底部压缩核高度"),Range(0.01f,1)] public float bottomCoreHeight = 0.29f;
     [InspectorName("压缩核强度"),Range(0,3)] public float bottomCoreStrength = 1;
     [InspectorName("边缘气膜幂次"),Range(0.1f,6)] public float fresnelPower = 1.65f;
@@ -116,6 +117,7 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
     static readonly int ShadowTintId = Shader.PropertyToID("_ShadowTint");
     static readonly int BottomCoreColorId = Shader.PropertyToID("_BottomCoreColor");
     static readonly int WarmEdgeTintId = Shader.PropertyToID("_WarmEdgeTint");
+    static readonly int OuterRimColorId = Shader.PropertyToID("_OuterRimColor");
     static readonly int Flow = Shader.PropertyToID("_Flow");
     Texture2D boundNoiseMap;
     Texture2D boundRibbonMap;
@@ -279,6 +281,7 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
                 mat.SetColor(ShadowTintId,shadowTint);
                 mat.SetColor(BottomCoreColorId,bottomCoreColor);
                 mat.SetColor(WarmEdgeTintId,warmEdgeTint);
+                mat.SetColor(OuterRimColorId,outerRimColor);
             }
             shells[i].enabled = c.enabled && fade * c.layerOpacity > 0;
             if (!shells[i].enabled) continue;

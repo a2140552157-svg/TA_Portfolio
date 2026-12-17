@@ -23,6 +23,7 @@ Shader "0YZLibrary/MeteorReentryVapor"
         _ShadowTint("薄纱乳白色",Color) = (0.84,0.87,0.93,1)
         [HDR] _BottomCoreColor("压缩核白金色",Color) = (3,2.55,1.86,1)
         [HDR] _WarmEdgeTint("暖橙透光色",Color) = (1.8,0.65,0.28,1)
+        [HDR] _OuterRimColor("最外圈边缘橙光",Color) = (5.5,1.35,0.02,1)
     }
     SubShader
     {
@@ -42,7 +43,7 @@ Shader "0YZLibrary/MeteorReentryVapor"
             CBUFFER_START(UnityPerMaterial)
                 float4 _Wave, _Streak, _Flow, _Core;
                 float4 _Style, _MainColor, _ShadowTint, _BottomCoreColor;
-                float4 _WarmEdgeTint;
+                float4 _WarmEdgeTint, _OuterRimColor;
                 float _WaveNoiseTilingU, _WaveNoiseTilingV, _StreakWarp, _WaveDistort;
                 float4 _WaveRibbon, _RayParams, _RingParams;
                 float _RingWarp, _ShellAngle;
@@ -200,9 +201,12 @@ Shader "0YZLibrary/MeteorReentryVapor"
                 float weight = top * topFade * _Flow.y * visibility * edgeFade;
                 // 原汽波完整保留作打底薄雾
                 float alpha = saturate((density * keep * band + core) * weight);
+                float edgeFactor = saturate(1.0 - ndotv);
+                float outerRim = (edgeFactor > 0.0 ? pow(max(edgeFactor,1e-4),1.7) : 0.0) * smoothstep(0.02,0.25,v);
                 float3 col = lerp(_ShadowTint.rgb,_MainColor.rgb,saturate(waves * 0.8 + rim * 0.5));
                 col = lerp(col,_WarmEdgeTint.rgb,(1 - waves) * 0.35 * (1 - rim));
-                float3 glow = _MainColor.rgb * (rim * waves * band * 1.45) + _BottomCoreColor.rgb * (core * 0.68);
+                col = lerp(col,_OuterRimColor.rgb,outerRim * 0.92);
+                float3 glow = lerp(_MainColor.rgb,_OuterRimColor.rgb,outerRim) * (rim * waves * band * 1.45) + _BottomCoreColor.rgb * (core * 0.68) + _OuterRimColor.rgb * (outerRim * 0.95 * band);
                 //--------------------碗形投影，仅作用于光束和环波--------------------
                 float2 p = -float2(dot(viewDir,i.bowlRight),dot(viewDir,i.bowlDown));
                 float angle = v * _ShellAngle, azimuth = u;
@@ -221,7 +225,7 @@ Shader "0YZLibrary/MeteorReentryVapor"
                 if (_WaveRibbon.z > 0) rays = RadialRays(azimuth,angle) * bowlWeight;
                 UNITY_BRANCH
                 if (_RingParams.x > 0) rings = LatitudeRings(azimuth,angle,ndotv) * bowlWeight;
-                float3 ribbonRgb = _MainColor.rgb * (rays * 1.18 + rings * 1.48);
+                float3 ribbonRgb = lerp(_MainColor.rgb,_OuterRimColor.rgb,outerRim * 0.78) * (rays * 1.18 + rings * 1.48);
                 return float4(col * alpha + glow * weight + ribbonRgb,saturate(alpha + rays * 0.36 + rings * 0.44));
             }
             ENDHLSL
