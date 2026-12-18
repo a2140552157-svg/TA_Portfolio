@@ -41,6 +41,8 @@ Shader "0YZLibrary/Stage3GroundWave"
         _SunRimStrength("浪脊薄边透光强度", Float) = 1.8
         _SunWrap("光照包覆柔度", Float) = 0.55
         _LightGradient("垂向受光 (底倍 顶倍 起始 陡度)", Vector) = (0.50, 1.85, 0.18, 1.35)
+        _SoftDepthFade("地面软接触羽化距离", Range(0,10)) = 2.8
+        _ContactGlow("石头接触泛金雾强度", Range(0,1.5)) = 0.35
         _MaxBrightness("高亮上限防过曝", Float) = 6.0
     }
     SubShader
@@ -50,7 +52,7 @@ Shader "0YZLibrary/Stage3GroundWave"
         {
             Cull Off
             ZWrite Off
-            ZTest Always
+            ZTest LEqual
             Blend SrcAlpha OneMinusSrcAlpha
 
             HLSLPROGRAM
@@ -58,8 +60,10 @@ Shader "0YZLibrary/Stage3GroundWave"
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
+                float _SoftDepthFade, _ContactGlow;
                 float _WaveTime, _Progress;
                 float _CenterGap;
                 float _WingWidth;
@@ -201,15 +205,15 @@ Shader "0YZLibrary/Stage3GroundWave"
                     float mainMask = smoothstep(_CutThreshold, _CutThreshold + max(0.015, _EdgeSoftness), eroded);
                     float fringe = style.a * lerp(0.5, 1.2, ctrlFast.g) * _DustFringeStrength * smoothstep(0.18, 0.85, v) * (1.0 - mainMask * 0.75);
                     // 保留完整浪身底色纹理，由垂向受光梯度拉出“上亮下暗”HDR 层次
-                    float shade = saturate(style.b * 0.72 + v * 0.40 + (ctrlFast.a - 0.5) * _DetailStrength * 0.42 + (eroded - _CutThreshold) * 0.25);
+                    float shade = saturate(style.b * 0.72 + v * 0.40 + (ctrlFast.a - 0.5) * _DetailStrength * lerp(0.42, 0.15, smoothstep(0.35, 0.9, v)) + (eroded - _CutThreshold) * 0.25);
                     col = lerp(_ShadowColor.rgb, _MidColor.rgb, smoothstep(0.18, 0.56, shade));
                     col = lerp(col, _CoreColor.rgb, smoothstep(0.54, 0.86, shade));
                     col *= verticalLight;
-                    float directSun = smoothstep(0.22, 0.95, wrapDiff) * lightGrad * centerSunPool;
+                    float directSun = smoothstep(0.22, 0.95, wrapDiff) * lightGrad * centerSunPool * lerp(0.55, 1.15, fold);
                     float thinEdge = 1.0 - smoothstep(_CutThreshold, _CutThreshold + 0.34, eroded);
                     float crestRim = thinEdge * smoothstep(lightStart, max(lightStart + 0.12, 0.74), v) * saturate(0.45 + 0.55 * wrapDiff) * (0.65 + 0.35 * forwardScatter) * centerSunPool;
                     col += sun * (directSun * _SunLightIntensity * 0.85 + crestRim * _SunRimStrength * 1.15);
-                    col = lerp(col, _GroundEdgeColor.rgb * max(0.35, _LightGradient.x * meteorBottomScale), (1.0 - smoothstep(bottomStart, bottomStart + 0.12, v)) * 0.30);
+                    col = lerp(col, _GroundEdgeColor.rgb * max(0.35, _LightGradient.x * meteorBottomScale), (1.0 - smoothstep(bottomStart, bottomStart + 0.12, v)) * 0.12);
                     float3 litDust = lerp(_MidColor.rgb * verticalLight, sun * 1.15, saturate(lightGrad * 0.80));
                     col = lerp(col, litDust, saturate(fringe * (1.0 - mainMask)));
                     alpha = saturate(mainMask * _Opacity + fringe * _Opacity * 0.60);
@@ -226,6 +230,16 @@ Shader "0YZLibrary/Stage3GroundWave"
 
                 float innerEdge = smoothstep(0.0, 0.18, u + (ctrlFast.g - 0.5) * 0.08);
                 float edgeFade = innerEdge * bottomFade * (1.0 - smoothstep(0.92, 1.0, v)) * smoothstep(0.0, 0.06, saturate(_Progress));
+                if (_SoftDepthFade > 0.001)
+                {
+                    float rawZ = SampleSceneDepth(GetNormalizedScreenSpaceUV(i.positionCS));
+                    float sceneZ = unity_OrthoParams.w > 0.5 ? LinearDepthToEyeDepth(rawZ) : LinearEyeDepth(rawZ, _ZBufferParams);
+                    float selfZ = unity_OrthoParams.w > 0.5 ? LinearDepthToEyeDepth(i.positionCS.z) : LinearEyeDepth(i.positionCS.z, _ZBufferParams);
+                    float gap = max(0.0, sceneZ - selfZ);
+                    float fade = saturate(gap / _SoftDepthFade);
+                    edgeFade *= fade;
+                    col += sun * ((1.0 - fade) * smoothstep(0.0, 0.25, gap) * _ContactGlow);
+                }
                 return half4(min(col, _MaxBrightness), saturate(alpha * edgeFade));
             }
             ENDHLSL

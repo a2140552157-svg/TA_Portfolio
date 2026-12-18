@@ -970,10 +970,40 @@ public sealed partial class BurstSequenceController
         [Range(0f, 3f)] public float stage3CameraShakeRamp = 1.35f;
         public bool stage3LavaFlow = true, stage3DisableGroundShadows = true;
         public bool stage3ReuseGround = true;
+        public bool stage3DetailedGround = true, stage3FloatEnabled = true;
+        [Range(0f, 8f)] public float stage3FloatHeight = 2.2f;
+        [Range(0f, 1f)] public float stage3FloatVariation = 0.75f;
+        [Range(0f, 3f)] public float stage3FloatSmall = 1.4f;
+        [Range(0f, 0.8f)] public float stage3FloatDelay = 0.35f;
+        [Range(0.4f, 3f)] public float stage3FloatPower = 1.35f;
+        [Range(0f, 45f)] public float stage3FloatRotation = 14f;
+        [Range(2f, 16f)] public float stage3FloatGuard = 7.5f;
         [Range(0f, 3f)] public float stage3LavaGlow = 1f;
         [HideInInspector] public float stage3FractureStrength = 1f, stage3CrackWidth = 1f;
         public bool stage3KeepRidges = true, stage3PeakRidges = true;
         [Range(0f, 3f)] public float stage3SlabLift = 1f, stage3RidgeLift = 1f;
+        public float stage3FloatRiseEndTime = 5.61f;
+        [Range(0f, 0.6f)] public float stage3FloatHoverDrift = 0.12f;
+        [Range(0f, 75f)] public float stage3FloatFaceCamDeg = 38f;
+        [Range(0f, 1f)] public float stage3FloatEmberKeep = 0.12f;
+        [Range(0f, 1f)] public float stage3FloatScaleVariation = 0.55f;
+        [Range(0f, 0.7f)] public float stage3FloatFlatRatio = 0.3f;
+        [Range(1f, 2.5f)] public float stage3FloatFlatWidth = 1.65f;
+        [Range(0.15f, 1f)] public float stage3FloatFlatThickness = 0.32f;
+
+        public void EnsureFloatSettings()
+        {
+            if (stage3FloatFlatWidth > 0f || stage3FloatFlatThickness > 0f) return; // 旧场景整组缺失，保留用户手调的零值。
+            stage3FloatRiseEndTime = 5.61f;
+            stage3FloatHoverDrift = 0.12f;
+            stage3FloatFaceCamDeg = 38f;
+            stage3FloatEmberKeep = 0.12f;
+            stage3FloatScaleVariation = 0.55f;
+            stage3FloatFlatRatio = 0.3f;
+            stage3FloatFlatWidth = 1.65f;
+            stage3FloatFlatThickness = 0.32f;
+        }
+
         public bool stage3WindEnabled = true;
         public bool stage3WindContinuousFlow = true;
         public Texture2D stage3WindTexture;
@@ -1051,8 +1081,22 @@ public sealed partial class BurstSequenceController
         [Range(0.3f, 4f)] public float stage3GroundWaveMeteorLightPower = 1.15f;
         [HideInInspector] public bool stage3GroundWaveHeightLinkInitialized;
 
+        [Range(0f, 10f)] public float stage3GroundWaveSoftDepthFade = 2.8f;
+        [Range(0f, 1.5f)] public float stage3GroundWaveContactGlow = 0.35f;
+        [SerializeField, HideInInspector] private bool stage3ContactInitialized;
+        [Range(0f, 1f)] public float stage3GroundWarmStrength = 0.65f;
+        [Range(0f, 1.5f)] public float stage3GroundSunRim = 0.45f;
+        public Color stage3HorizonFogColor = new Color(0.96f, 0.54f, 0.26f);
+        public Vector2 stage3HorizonFogRange = new Vector2(26f, 95f);
+
         public void EnsureStage3GroundWaveLighting()
         {
+            if (!stage3ContactInitialized)
+            {
+                stage3GroundWaveSoftDepthFade = 2.8f;
+                stage3GroundWaveContactGlow = 0.35f;
+                stage3ContactInitialized = true;
+            }
             if (stage3GroundWaveTopLightScale <= 0.001f && stage3GroundWaveBottomLightScale <= 0.001f)
             {
                 stage3GroundWaveBottomLightScale = 0.50f;
@@ -1074,6 +1118,7 @@ public sealed partial class BurstSequenceController
 
         //--------------------第三镜背景陨石雨--------------------
         public bool stage3BgRainEnabled = true;
+        [Range(0f, 1f)] public float stage3BgRainPostInfluence = 0.3f;
         public bool stage3BgRainContinuousFlow = true;
         [HideInInspector] public bool stage3BgRainUseLayerCounts = false;
         [HideInInspector] [Range(0, 48)] public int stage3BgRainMidCount = 20;

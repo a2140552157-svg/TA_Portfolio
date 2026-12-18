@@ -2,6 +2,7 @@ Shader "Custom/URP/MeteorBowShock"
 {
     Properties
     {
+        [HideInInspector] _Stage3RainAfterPost("第三镜雨后绘制", Float) = 0
         [Header(Textures)]
         _StreakTex("气浪拉丝噪声 (Streak Noise)", 2D) = "white" {}
         _TurbulenceTex("空气扰动与边缘撕裂噪声 (RGBA Noise)", 2D) = "gray" {}
@@ -59,22 +60,7 @@ Shader "Custom/URP/MeteorBowShock"
             "IgnoreProjector" = "True"
         }
 
-        Pass
-        {
-            Name "MeteorBowShockForward"
-            Tags { "LightMode" = "UniversalForward" }
-
-            // 预乘混合 + 硬件背面剔除 + GPU Instancing：多颗同屏自动按 LOD 合批成 1~3 个 Draw Call
-            Blend One OneMinusSrcAlpha
-            ZWrite Off
-            Cull Back
-
-            HLSLPROGRAM
-            #pragma vertex Vert
-            #pragma fragment Frag
-            #pragma target 3.0
-            #pragma multi_compile_instancing
-            #pragma shader_feature_local_fragment _SOFT_DEPTH_FADE
+        HLSLINCLUDE
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #if defined(_SOFT_DEPTH_FADE)
@@ -86,7 +72,9 @@ Shader "Custom/URP/MeteorBowShock"
             TEXTURE2D(_TurbulenceTex);
             SAMPLER(sampler_TurbulenceTex);
 
+            float _BurstDeferStage3Rain;
             CBUFFER_START(UnityPerMaterial)
+                float _Stage3RainAfterPost;
                 half4 _NoseColor;
                 half4 _MidColor;
                 half4 _TailColor;
@@ -402,6 +390,49 @@ Shader "Custom/URP/MeteorBowShock"
                 half  outAlpha  = saturate(finalMask * i.colorAlpha.a);
 
                 return half4(premulRGB, outAlpha);
+            }
+        ENDHLSL
+        Pass
+        {
+            Name "MeteorBowShockForward"
+            Tags { "LightMode" = "UniversalForward" }
+
+            // 预乘混合 + 硬件背面剔除 + GPU Instancing：多颗同屏自动按 LOD 合批成 1~3 个 Draw Call
+            Blend One OneMinusSrcAlpha
+            ZWrite Off
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma vertex ForwardVert
+            #pragma fragment Frag
+            #pragma target 3.0
+            #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _SOFT_DEPTH_FADE
+            Varyings ForwardVert(Attributes v)
+            {
+                if (_BurstDeferStage3Rain > 0.5 && _Stage3RainAfterPost > 0.5) return (Varyings)0;
+                return Vert(v);
+            }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "Stage3RainAfterPost"
+            Tags { "LightMode"="Stage3RainAfterPost" }
+            Blend One OneMinusSrcAlpha
+            ZWrite Off
+            ZTest LEqual
+            Cull Back
+            HLSLPROGRAM
+            #pragma vertex LateRainVert
+            #pragma fragment Frag
+            #pragma target 3.0
+            #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _SOFT_DEPTH_FADE
+            Varyings LateRainVert(Attributes v)
+            {
+                if (_Stage3RainAfterPost < 0.5) return (Varyings)0;
+                return Vert(v);
             }
             ENDHLSL
         }

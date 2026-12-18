@@ -52,6 +52,10 @@ internal sealed class Stage3BackgroundRain
     Material original, midMat, farMat;
     int midCount, farCount;
     float entrance, flowSpeed;
+    static readonly int LateDrawId = Shader.PropertyToID("_Stage3RainAfterPost");
+
+    static readonly HashSet<Stage3BackgroundRain> activePools = new HashSet<Stage3BackgroundRain>();
+    internal static bool HasActiveRain => activePools.Count > 0;
     public bool IsVisible => pool && pool.activeSelf && midCount + farCount > 0;
 
     static Material CreateMaterial(Material template, bool distant)
@@ -60,6 +64,7 @@ internal sealed class Stage3BackgroundRain
         {
             hideFlags = HideFlags.HideAndDontSave, enableInstancing = true, renderQueue = distant ? 2994 : 2995
         };
+        mat.SetFloat(LateDrawId, 1f);
         if (mat.HasProperty("_AdditiveMix")) mat.SetFloat("_AdditiveMix", Mathf.Clamp(mat.GetFloat("_AdditiveMix"), 0.42f, 0.62f));
         return mat;
     }
@@ -139,6 +144,8 @@ internal sealed class Stage3BackgroundRain
         Layout(mid, ref midCount, cfg.midLayer, cfg.midBaseScale, false, cam, distance, limit, time, cfg);
         Layout(far, ref farCount, cfg.farLayer, cfg.farBaseScale, true, cam, distance, limit, time, cfg);
         if (!pool.activeSelf) pool.SetActive(true);
+        if (IsVisible) activePools.Add(this);
+        else activePools.Remove(this);
         PrepareTrail(trailSource, cam, time, cfg);
         SetFlowTime(time);
     }
@@ -284,6 +291,7 @@ internal sealed class Stage3BackgroundRain
             ParticleSystemVertexStream.UV, ParticleSystemVertexStream.AgePercent, ParticleSystemVertexStream.Center, ParticleSystemVertexStream.SizeXY
         });
         trailMat = new Material(material) { hideFlags = HideFlags.HideAndDontSave, renderQueue = 2994 };
+        if (trailMat.HasProperty(LateDrawId)) trailMat.SetFloat(LateDrawId, 1f);
         trailRenderer.sharedMaterial = trailMat;
         trailBlock ??= new MaterialPropertyBlock();
         trailBlock.SetFloat("_PooledTrail", 0f);
@@ -372,6 +380,7 @@ internal sealed class Stage3BackgroundRain
 
     public void Hide()
     {
+        activePools.Remove(this);
         ClearTrail();
         if (pool && pool.activeSelf) pool.SetActive(false);
     }

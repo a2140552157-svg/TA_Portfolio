@@ -3289,6 +3289,7 @@ internal sealed class BurstTimelineGUI
         if (gm == null) return;
         ctrl.EnsureStage3Post();
         gm.EnsureStage3RainLayers();
+        gm.EnsureFloatSettings();
         gm.EnsureStage3GroundWaveLighting();
         bool edited = false;
 
@@ -3405,6 +3406,30 @@ internal sealed class BurstTimelineGUI
             if (Header("Ground", "地面碎裂（沿用二镜末态）", $"岩浆 {gm.stage3LavaGlow:0.##}×", ref gm.stage3ReuseGround))
             using (new EditorGUI.DisabledScope(!gm.stage3ReuseGround))
             {
+                Toggle("二、三镜细碎地面（关闭用 192 块）", ref gm.stage3DetailedGround);
+                Toggle("第三镜碎石浮空上升", ref gm.stage3FloatEnabled);
+                using (new EditorGUI.DisabledScope(!gm.stage3FloatEnabled))
+                {
+                    float earliest = gm.stage3StartTime + 0.05f;
+                    Slider("完全升起时间（秒）", ref gm.stage3FloatRiseEndTime, earliest, Mathf.Max(earliest, gm.stage3EndTime));
+                    Slider("升起后悬停微飘强度", ref gm.stage3FloatHoverDrift, 0f, 0.6f);
+                    Slider("顶面朝向摄像机倾角（°）", ref gm.stage3FloatFaceCamDeg, 0f, 75f);
+                    Slider("浮空石块余烬保留强度", ref gm.stage3FloatEmberKeep, 0f, 1f);
+                    Slider("碎石随机缩放差异度", ref gm.stage3FloatScaleVariation, 0f, 1f);
+                    Slider("大平石比例", ref gm.stage3FloatFlatRatio, 0f, 0.7f);
+                    using (new EditorGUI.DisabledScope(gm.stage3FloatFlatRatio <= 0f))
+                    {
+                        Slider("大平石水平展宽（XZ）", ref gm.stage3FloatFlatWidth, 1f, 2.5f);
+                        Slider("大平石厚度倍率（Y）", ref gm.stage3FloatFlatThickness, 0.15f, 1f);
+                    }
+                    Slider("浮空上升幅度（米）", ref gm.stage3FloatHeight, 0f, 8f);
+                    Slider("不同地点幅度差异", ref gm.stage3FloatVariation, 0f, 1f);
+                    Slider("小碎石额外飘升倍率", ref gm.stage3FloatSmall, 0f, 3f);
+                    Slider("起飞时间错开幅度", ref gm.stage3FloatDelay, 0f, 0.8f);
+                    Slider("上升曲线幂次", ref gm.stage3FloatPower, 0.4f, 3f);
+                    Slider("浮空旋转角度（°）", ref gm.stage3FloatRotation, 0f, 45f);
+                    Slider("近镜头保护距离（米）", ref gm.stage3FloatGuard, 2f, 16f);
+                }
                 Toggle("延续坑沿立体大岩板", ref gm.stage3KeepRidges);
                 using (new EditorGUI.DisabledScope(!gm.stage3KeepRidges))
                 {
@@ -3412,6 +3437,15 @@ internal sealed class BurstTimelineGUI
                     Slider("第三镜坑沿岩板翘起倍率", ref gm.stage3RidgeLift, 0f, 3f);
                 }
                 Slider("第三镜底层碎板错位 / 倾斜倍率", ref gm.stage3SlabLift, 0f, 3f);
+                Slider("地面暖金烤色强度", ref gm.stage3GroundWarmStrength, 0f, 1f);
+                Slider("石块太阳金边强度", ref gm.stage3GroundSunRim, 0f, 1.5f);
+                EditorGUI.BeginChangeCheck();
+                Apply(ref gm.stage3HorizonFogColor, EditorGUILayout.ColorField("远景地平线暖雾色", gm.stage3HorizonFogColor));
+                EditorGUI.BeginChangeCheck();
+                Vector2 fog = EditorGUILayout.Vector2Field("远景暖雾起止距离（近 / 远）", gm.stage3HorizonFogRange);
+                fog.x = Mathf.Max(0f, fog.x);
+                fog.y = Mathf.Max(fog.x + 0.1f, fog.y);
+                Apply(ref gm.stage3HorizonFogRange, fog);
                 Toggle("岩浆流动", ref gm.stage3LavaFlow);
                 Slider("第三镜岩浆发光倍率", ref gm.stage3LavaGlow, 0f, 3f);
                 Toggle("关闭第三镜碎板阴影", ref gm.stage3DisableGroundShadows);
@@ -3467,6 +3501,24 @@ internal sealed class BurstTimelineGUI
             if (Header("Wave", "贴地金色气浪", $"流速 {gm.stage3GroundWaveSpeed:0.##}×", ref gm.stage3GroundWaveEnabled))
             using (new EditorGUI.DisabledScope(!gm.stage3GroundWaveEnabled))
             {
+                if (GUILayout.Button("一键套用「白厄 PV 奶金合围」预设"))
+                {
+                    Record();
+                    gm.stage3GroundWaveCenterGap = 0.65f;
+                    gm.stage3GroundWaveWingWidth = 5.2f;
+                    gm.stage3GroundWaveOriginOffset.y = -2.9f;
+                    gm.stage3GroundWaveCoreColor = new Color(1.65f, 1.48f, 1.12f);
+                    gm.stage3GroundWaveMidColor = new Color(1f, 0.80f, 0.40f);
+                    gm.stage3GroundWaveShadowColor = new Color(0.96f, 0.56f, 0.24f);
+                    gm.stage3GroundWaveGroundEdgeColor = new Color(0.95f, 0.64f, 0.30f);
+                    gm.stage3GroundWaveBackDustColor = new Color(1f, 0.76f, 0.48f);
+                    gm.stage3GroundWaveEdgeSoftness = 0.16f;
+                    gm.stage3GroundWaveDetailStrength = 0.35f;
+                    gm.stage3GroundWaveBottomLightScale = 0.72f;
+                    gm.stage3GroundWaveTopLightScale = 1.85f;
+                    gm.stage3GroundWaveSoftDepthFade = 2.8f;
+                    gm.stage3GroundWaveContactGlow = 0.35f;
+                }
                 Toggle("持续流动预览，暂停也流动", ref gm.stage3GroundWaveContinuousFlow);
                 if (GUILayout.Button("一键套用「贴地斜冲向镜头」默认构图"))
                 {
@@ -3569,6 +3621,8 @@ internal sealed class BurstTimelineGUI
                     Slider("底部受光倍率（压暗下方）", ref gm.stage3GroundWaveBottomLightScale, 0.1f, 1.5f);
                     Slider("顶部受光倍率（提亮上方）", ref gm.stage3GroundWaveTopLightScale, 0.5f, 6f);
                     Slider("顶光起始高度", ref gm.stage3GroundWaveLightStartV, 0f, 0.75f);
+                    Slider("地面软接触羽化距离（米）", ref gm.stage3GroundWaveSoftDepthFade, 0f, 10f);
+                    Slider("石头接触泛金雾强度", ref gm.stage3GroundWaveContactGlow, 0f, 1.5f);
                     Slider("上下明暗过渡陡度", ref gm.stage3GroundWaveLightPower, 0.4f, 4f);
                     Slider("HDR 高亮上限（>1.2 触发泛光）", ref gm.stage3GroundWaveMaxBrightness, 0.8f, 16f);
                     EditorGUILayout.Space(4f);
@@ -3591,6 +3645,7 @@ internal sealed class BurstTimelineGUI
             if (Header("Rain", "背景陨石雨（中景 / 远景独立）", $"中 {gm.stage3BgRainMid.count} 颗 / 远 {gm.stage3BgRainFar.count} 颗", ref gm.stage3BgRainEnabled))
             using (new EditorGUI.DisabledScope(!gm.stage3BgRainEnabled))
             {
+                Slider("陨石雨后处理影响", ref gm.stage3BgRainPostInfluence, 0f, 1f);
                 Toggle("持续下落预览，暂停也下落", ref gm.stage3BgRainContinuousFlow);
                 EditorGUI.BeginChangeCheck();
                 Apply(ref gm.stage3BgRainSeed, EditorGUILayout.IntField("随机种子", gm.stage3BgRainSeed));

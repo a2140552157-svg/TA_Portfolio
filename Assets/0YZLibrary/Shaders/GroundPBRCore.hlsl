@@ -4,6 +4,7 @@
         TEXTURE2D(_NormalMap); SAMPLER(sampler_NormalMap);
         TEXTURE2D(_PackedMap); SAMPLER(sampler_PackedMap);
         TEXTURE2D(_BRDFLUT); SAMPLER(sampler_BRDFLUT);
+        float4 _Stage3GroundAtmo, _Stage3GroundWarmTint, _Stage3HorizonFogColor;
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
             half4 _BaseColor;
@@ -13,6 +14,11 @@
                 float4 _ShockWaves[16], _GroundControls;
                 float _ShockWaveCount, _FractureTime, _FractureDuration, _WaveSpeed;
                 float _SlabLimitScale;
+                float4 _SlabView;  // 稳定机位的局部坐标、升完后的秒数
+                float4 _SlabStyle; // 微飘、朝镜倾角、余烬、尺寸差异
+                float4 _SlabFlat;  // 大平石比例、展宽、厚度
+                float4 _Stage3FloatParams; // 进度、高度、区域差异、小块加成
+                float4 _Stage3FloatExtra;  // 错峰、幂次、弧度、保护距离
             #endif
         CBUFFER_END
         struct Attributes
@@ -24,7 +30,7 @@
             #if defined(FRACTURED_GROUND)
                 float2 center : TEXCOORD1;
                 float4 shape : TEXCOORD2;
-                float3 edge : TEXCOORD3;
+                float4 edge : TEXCOORD3; // 边界、深度、半径、厚度
             #endif
         };
         struct Varyings
@@ -41,6 +47,64 @@
             #endif
         };
         #if defined(FRACTURED_GROUND)
+        //--------------------第三镜整块浮空--------------------
+        float3 RotateSlab(float3 p, float3 axis, float sn, float cs)
+        {
+            return p * cs + cross(axis, p) * sn + axis * (dot(axis, p) * (1 - cs));
+        }
+
+        void FloatSlab(inout Attributes v, float centerY, float cameraDistance, inout float2 state)
+        {
+            float4 cfg = _Stage3FloatParams, extra = _Stage3FloatExtra;
+            float small = 1 - smoothstep(0.7, 3.8, v.edge.z);
+            float3 seed = frac(float3(v.center.xy, v.shape.x) * float3(0.1031, 0.11369, 0.13787));
+            seed += dot(seed, seed.yzx + 19.19);
+            float3 rnd = frac((seed.xxy + seed.yzz) * seed.zyx);
+            float region = 0.5 + 0.25 * (sin(dot(v.center, float2(0.27, 0.17))) + cos(dot(v.center, float2(-0.12, 0.41))));
+            float mask = smoothstep(0.18, 0.85, lerp(region, rnd.x, 0.36));
+            float delay = extra.x * (0.55 * rnd.y + 0.3 * (1 - small) + 0.15 * (1 - mask));
+            float u = saturate((cfg.x - delay) / max(0.001, 1 - delay));
+            float3 variation = frac((seed.yzx + seed.zxy) * float3(13.31, 37.17, 51.71));
+            bool flat = variation.x < _SlabFlat.x;
+            float width = _SlabFlat.y;
+            float aspect = lerp(0.88, 1.12, variation.y);
+            float uniformScale = lerp(1, 0.45 + variation.z, _SlabStyle.w);
+            float3 targetScale = flat ? float3(width * aspect, _SlabFlat.z, width / aspect) : uniformScale.xxx;
+            float guard = smoothstep(extra.w, extra.w + 4, cameraDistance - v.edge.z * max(1, max(targetScale.x, targetScale.z)));
+            float amount = guard * v.shape.y * lerp(1, mask, cfg.z);
+            float rise = pow(u, extra.y);
+            float brake = saturate((rise - 0.8) * 5);
+            rise += 0.2 * brake * brake * (1 - brake); // 末段减速，到位时速度归零。
+            float motion = rise * amount;
+            if (motion <= 0) return;
+            float lift = cfg.y * motion * lerp(0.42, 1 + cfg.w, small) * (flat ? 0.78 : 1);
+            state.y *= lerp(1, _SlabStyle.z, smoothstep(0.12, 1.15, lift));
+
+            float hoverTime = _SlabView.w;
+            float hover = _SlabStyle.x * smoothstep(0, 0.32, hoverTime) * motion;
+            lift += min(hover, lift * 0.25) * sin(hoverTime * (1.2 + rnd.y) + rnd.z * TWO_PI);
+            float3 pivot = float3(v.center.x, centerY - v.edge.w * 0.45, v.center.y);
+            float3 scale = lerp(1, targetScale, motion);
+            float3 pos = (v.positionOS.xyz - pivot) * scale;
+            float3 normal = normalize(v.normalOS / scale);
+            float3 tangent = normalize(v.tangentOS.xyz * scale);
+
+            float2 toCamera = _SlabView.xz - v.center;
+            float3 faceAxis = float3(toCamera.y, 0, -toCamera.x) * rsqrt(max(dot(toCamera, toCamera), 1e-6));
+            float sn, cs;
+            sincos(_SlabStyle.y * (0.55 + 0.45 * rnd.x) * motion, sn, cs);
+            pos = RotateSlab(pos, faceAxis, sn, cs);
+            normal = RotateSlab(normal, faceAxis, sn, cs);
+            tangent = RotateSlab(tangent, faceAxis, sn, cs);
+
+            float3 axis = normalize(float3(rnd.x - 0.5, rnd.y - 0.5, (rnd.z < 0.5 ? -1 : 1) * (0.15 + abs(rnd.z - 0.5))));
+            float spin = extra.z * lerp(0.45, 1, small) * (0.65 + 0.35 * rnd.z) * (flat ? 0.7 : 1);
+            sincos(spin * (motion + hover * hoverTime), sn, cs);
+            v.positionOS.xyz = pivot + RotateSlab(pos, axis, sn, cs) + float3(0, lift, 0);
+            v.normalOS = RotateSlab(normal, axis, sn, cs);
+            v.tangentOS.xyz = RotateSlab(tangent, axis, sn, cs);
+        }
+
         //--------------------按当前时间求波前，不积累帧状态--------------------
         void EvalSlabVertex(inout Attributes v,out float2 state)
         {
@@ -64,10 +128,12 @@
                 shake += sin(age * 95 + v.shape.x * TWO_PI) * exp(-age * 8) * strength;
             }
             float opening = saturate(crack) * v.shape.y;
-            if (opening <= 0.0001) return;
+            bool floating = _Stage3FloatParams.y > 0 && _Stage3FloatParams.x > 0;
+            if (opening <= 0.0001 && !floating) return;
             state = float2(opening,heat);
             float3 centerWS = TransformObjectToWorld(float3(v.center.x,0,v.center.y));
-            float guard = smoothstep(3,9,distance(GetCameraPositionWS(),centerWS));
+            float cameraDistance = floating ? distance(_SlabView.xyz, float3(v.center.x, 0, v.center.y)) : distance(GetCameraPositionWS(), centerWS);
+            float guard = smoothstep(3, 9, cameraDistance);
             float shrink = opening * lerp(0.035,0.115,v.shape.w) * _GroundControls.x;
             float2 rel = (v.positionOS.xz - v.center) * (1 - shrink);
             float angle = radians(lerp(2,9.5,frac(v.shape.x * 9.13 + v.shape.w * 0.5))) * _GroundControls.w;
@@ -78,10 +144,13 @@
             float2 slope = axis * min(tan(angle),0.52 * max(1.0, _SlabLimitScale) / max(0.1,v.edge.z)) * opening * guard;
             float offset = lerp(-0.18,0.14,frac(v.shape.x * 5.37)) * _GroundControls.z;
             v.positionOS.xz = v.center + rel;
-            v.positionOS.y += dot(slope,rel) + guard * (opening * offset + v.shape.y * 0.025 * clamp(shake,-1,1));
-            if (v.shape.z > 0.5) v.normalOS = normalize(float3(-slope.x,1,-slope.y));
+            float centerY = guard * (opening * offset + v.shape.y * 0.025 * clamp(shake, -1, 1));
+            v.positionOS.y += dot(slope, rel) + centerY;
+            v.normalOS.xz = v.normalOS.xz / max(0.001, 1 - shrink) - slope * v.normalOS.y;
+            v.normalOS = normalize(v.normalOS);
             v.tangentOS.y += dot(slope,v.tangentOS.xz);
             v.tangentOS.xyz = normalize(v.tangentOS.xyz);
+            [branch] if (floating) FloatSlab(v, centerY, cameraDistance, state);
         }
         #endif
         Varyings Vert(Attributes v)
@@ -171,7 +240,8 @@
             #else
                 float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
             #endif
-            float3 direct = GroundLight(s,GetMainLight(shadowCoord,i.positionWS,half4(1,1,1,1)));
+            Light sun = GetMainLight(shadowCoord, i.positionWS, half4(1,1,1,1));
+            float3 direct = GroundLight(s, sun);
             #if defined(_ADDITIONAL_LIGHTS)
                 uint lightCount = GetAdditionalLightsCount();
                 LIGHT_LOOP_BEGIN(lightCount)
@@ -192,5 +262,17 @@
                 float3 ember = lerp(float3(1.35,0.095,0.008),float3(6.1,1.58,0.075),i.slab.y);
                 color += ember * fire * lerp(0.046 * rim,0.095 + depthGlow,wall);
             #endif
+            if (_Stage3GroundAtmo.w > 0.0)
+            {
+                float sunRim = saturate(s.N.y) * (1.0 - s.NoV);
+                #if defined(FRACTURED_GROUND)
+                    float edgeLight = i.slab.z * rim * saturate(dot(s.N, sun.direction)) * sun.shadowAttenuation;
+                    sunRim *= lerp(1, edgeLight, smoothstep(0, 0.25, _Stage3FloatParams.x) * saturate(_Stage3FloatParams.y));
+                #endif
+                color *= lerp(1.0, _Stage3GroundWarmTint.rgb * 0.88, _Stage3GroundAtmo.x);
+                color += _Stage3GroundWarmTint.rgb * (sunRim * sunRim * _Stage3GroundAtmo.y);
+                float d = distance(i.positionWS.xz, GetCameraPositionWS().xz);
+                color = lerp(color, _Stage3HorizonFogColor.rgb, smoothstep(_Stage3GroundAtmo.z, _Stage3GroundAtmo.z + _Stage3GroundAtmo.w, d));
+            }
             return half4(MixFog(color,i.fog),1);
         }

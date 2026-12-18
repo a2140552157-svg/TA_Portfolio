@@ -765,9 +765,11 @@ public sealed partial class BurstSequenceController : MonoBehaviour
         {
             stage3Plane = null;
             fracturedGround.HideStage3();
+            fracturedGround.SetDetail(giantMeteor == null || giantMeteor.stage3DetailedGround);
             EvaluateMeteorSwarm(timeSec);
         }
         else if (!stage3SwarmSuppressed) HideAllSwarmSlots(giantMeteor.stage3ReuseGround);
+        UpdateStage3Atmosphere(inStage3Window && giantMeteor.stage3ReuseGround);
         stage3SwarmSuppressed = inStage3Window;
         bool useGiantMeteorPost = !inStage3Window && IsMeteorPostInWindow(giantMeteorDescentPost, timeSec);
         if (!inStage3Window && !useGiantMeteorPost)
@@ -875,6 +877,8 @@ public sealed partial class BurstSequenceController : MonoBehaviour
                 sunLightIntensity = giantMeteor.stage3GroundWaveSunLightIntensity,
                 sunRimStrength = giantMeteor.stage3GroundWaveSunRimStrength,
                 sunWrap = giantMeteor.stage3GroundWaveSunWrap,
+                softDepthFade = giantMeteor.stage3GroundWaveSoftDepthFade,
+                contactGlow = giantMeteor.stage3GroundWaveContactGlow,
                 bottomLightScale = giantMeteor.stage3GroundWaveBottomLightScale,
                 topLightScale = giantMeteor.stage3GroundWaveTopLightScale,
                 lightStartV = giantMeteor.stage3GroundWaveLightStartV,
@@ -942,6 +946,19 @@ public sealed partial class BurstSequenceController : MonoBehaviour
     public float Stage3WaveMeteorLightMul => stage3GroundWave.LastMeteorLightMul;
     private readonly Stage3BackgroundRain stage3BgRain = new Stage3BackgroundRain();
     private float stage3BgRainFlowTime;
+    private static readonly int GroundAtmoId = Shader.PropertyToID("_Stage3GroundAtmo"), GroundTintId = Shader.PropertyToID("_Stage3GroundWarmTint"), HorizonFogId = Shader.PropertyToID("_Stage3HorizonFogColor");
+    private static BurstSequenceController atmosphereOwner;
+
+    private void UpdateStage3Atmosphere(bool active)
+    {
+        if (!active && atmosphereOwner != this) return;
+        atmosphereOwner = active ? this : null;
+        Vector2 range = active ? giantMeteor.stage3HorizonFogRange : Vector2.zero;
+        Shader.SetGlobalVector(GroundAtmoId, active ? new Vector4(giantMeteor.stage3GroundWarmStrength, giantMeteor.stage3GroundSunRim, range.x, Mathf.Max(0.1f, range.y - range.x)) : Vector4.zero);
+        Shader.SetGlobalVector(GroundTintId, active ? new Vector4(1.05f, 0.68f, 0.38f, 1f) : Vector4.zero);
+        Shader.SetGlobalVector(HorizonFogId, active ? (Vector4)giantMeteor.stage3HorizonFogColor : Vector4.zero);
+    }
+
     private bool stage3SwarmSuppressed;
     private Transform stage3Plane;
     private float Stage3Progress(float time) => Mathf.Clamp01((time - giantMeteor.stage3StartTime) / Mathf.Max(0.05f, giantMeteor.stage3EndTime - giantMeteor.stage3StartTime));
@@ -953,6 +970,7 @@ public sealed partial class BurstSequenceController : MonoBehaviour
         forward = stage3StableCamera ? stage3StableForward : cam ? Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized : Vector3.forward;
         if (forward.sqrMagnitude < 1e-6f) forward = Vector3.forward;
         var gm = giantMeteor;
+        fracturedGround.SetDetail(gm.stage3DetailedGround);
         if (!cam || !gm.stage3ReuseGround)
         {
             fracturedGround.Hide();
@@ -983,7 +1001,10 @@ public sealed partial class BurstSequenceController : MonoBehaviour
         }
         var style = rain.impact.burstStyle;
         bool keepRidges = gm.stage3KeepRidges && style.ridgeScale > 0.001f && style.craterRadius > 0.001f && EnsureRidgeResources();
-        fracturedGround.HoldStage3(impactEnd, gm.stage3LavaFlow ? time : impactEnd, gm.stage3LavaGlow, gm.stage3DisableGroundShadows, gm.stage3SlabLift);
+        gm.EnsureFloatSettings();
+        float earliest = gm.stage3StartTime + 0.05f;
+        float riseEnd = Mathf.Clamp(gm.stage3FloatRiseEndTime, earliest, Mathf.Max(earliest, gm.stage3EndTime));
+        fracturedGround.HoldStage3(impactEnd, time, riseEnd, position, gm);
         fracturedGround.HoldRidges(impactEnd, rain.impact, gm.stage3PeakRidges, gm.stage3RidgeLift, ridgeMesh, keepRidges ? ridgeMaterial : null, rain.impactBurstNoise);
         return cam;
     }
@@ -1106,6 +1127,7 @@ public sealed partial class BurstSequenceController : MonoBehaviour
         stage3RadialWind.Hide();
         stage3GroundWave.Hide();
         stage3BgRain.Hide();
+        UpdateStage3Atmosphere(false);
         stage3SwarmSuppressed = false;
         if (spaceCollapsePostActive)
         {

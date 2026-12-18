@@ -18,7 +18,7 @@ Shader "Hidden/Custom/URP/BurstImpactPostProcess"
         Cull Off
 
         // =========================================================================
-        // 公共顶点与 Blit 坐标工具（4 个 Pass 共享）：
+        // 公共顶点与 Blit 坐标工具（5 个 Pass 共享）：
         // - 在 3 个顶点内完成 _BlitScaleBias 逆映射与安全采样边界计算（自动兼容 DX11 Y 翻转）
         // - 片元彻底消除每像素 abs / rcp(safeScale) 以及模糊/色散循环内的重复乘加
         // =========================================================================
@@ -55,6 +55,35 @@ Shader "Hidden/Custom/URP/BurstImpactPostProcess"
             float2 b1 = 0.999 * safeScale + _BlitScaleBias.zw;
             o.uvBounds = float4(min(b0, b1), max(b0, b1));
             return o;
+        }
+
+        float4 _BHMain;          // x: masterInt, y: aspect, z: centerUV.x, w: centerUV.y
+        float4 _BHMotion;        // x: shakeUV.x, y: shakeUV.y, z: lensPunch(signed), w: radialBlurAmt
+        float4 _BHProtect;       // x: invProtectSoft, y: -protectR*invProtectSoft, z: chromSplitAmt, w: grainSeed
+        float4 _BHVignette;      // x: vignetteStrength, y: invVignetteSpan, z: -vignetteStart*invVignetteSpan, w: contrastBoost
+        float4 _BHFlash;         // x: warmWashAmt, y: coreGlowBoost, z: anamorphicFlareAmt, w: filmGrainAmt
+        float4 _BHHeat;          // x: heatHazeAmt, y: heatWaveFreq, z: heatTimePhase, w: heatLocalFocus
+        float4 _BHTear;          // x: tearStrength*masterInt, y: angularTile(int), z: tearSharpness(0..1), w: useScratchTex(0/1)
+        float4 _BHTearUV;        // x: radialTiling, y: jitterU, z: jitterV, w: unused
+        half4  _BHGradeMul;      // rgb: exposureMul * lerp(1, warmColorLinear, warmTintMix)
+        half4  _BHVignetteColor; // rgb: 深紫黑暗角压暗底色
+        half4  _BHWarmColor;     // rgb: 暖金大气漫射色
+
+        float2 HeatUV(float2 baseBlitUV, float2 deltaCorr, float r2, float2 blitScale, float amount)
+        {
+            [branch]
+            if (amount > 0.0001)
+            {
+                float freq      = _BHHeat.y;
+                float phase     = _BHHeat.z;
+                float wave1     = sin(deltaCorr.y * freq - phase + sin(deltaCorr.x * (freq * 0.55) + phase * 0.43) * 1.4);
+                float wave2     = cos(deltaCorr.x * (freq * 1.35) + deltaCorr.y * (freq * 0.65) - phase * 1.37);
+                float localHeat = lerp(1.0, 0.35 + 1.15 * exp2(-r2 * 1.8), _BHHeat.w);
+                float2 hazeOff  = float2(wave1 * 0.65 + wave2 * 0.35, (wave2 - wave1) * 0.45) * (amount * localHeat);
+                baseBlitUV     += hazeOff * blitScale;
+            }
+
+            return baseBlitUV;
         }
         ENDHLSL
 
@@ -315,18 +344,6 @@ Shader "Hidden/Custom/URP/BurstImpactPostProcess"
             SAMPLER(sampler_BurstBH_Linear_Repeat);
 
             // 全部帧级曲线、保护圈/暗角偏置与曝光染色均由 CPU 预计算并打包，片元零冗余乘除
-            float4 _BHMain;          // x: masterInt, y: aspect, z: centerUV.x, w: centerUV.y
-            float4 _BHMotion;        // x: shakeUV.x, y: shakeUV.y, z: lensPunch(signed), w: radialBlurAmt
-            float4 _BHProtect;       // x: invProtectSoft, y: -protectR*invProtectSoft, z: chromSplitAmt, w: grainSeed
-            float4 _BHVignette;      // x: vignetteStrength, y: invVignetteSpan, z: -vignetteStart*invVignetteSpan, w: contrastBoost
-            float4 _BHFlash;         // x: warmWashAmt, y: coreGlowBoost, z: anamorphicFlareAmt, w: filmGrainAmt
-            float4 _BHHeat;          // x: heatHazeAmt, y: heatWaveFreq, z: heatTimePhase, w: heatLocalFocus
-            float4 _BHTear;          // x: tearStrength*masterInt, y: angularTile(int), z: tearSharpness(0..1), w: useScratchTex(0/1)
-            float4 _BHTearUV;        // x: radialTiling, y: jitterU, z: jitterV, w: unused
-            half4  _BHGradeMul;      // rgb: exposureMul * lerp(1, warmColorLinear, warmTintMix)
-            half4  _BHVignetteColor; // rgb: 深紫黑暗角压暗底色
-            half4  _BHWarmColor;     // rgb: 暖金大气漫射色
-
             struct BlackHoleVaryings
             {
                 float4 positionCS                    : SV_POSITION;
@@ -390,18 +407,7 @@ Shader "Hidden/Custom/URP/BurstImpactPostProcess"
                 float  r2         = dot(deltaCorr, deltaCorr);
                 float2 baseBlitUV = centerBlit + deltaBlit * (1.0 - _BHMotion.z * min(r2, 1.6));
 
-                // 1.5 可选高温热浪空气畸变（纯 ALU 双频上升热流，未开启时分支零开销，黑洞轨道 0 影响）
-                [branch]
-                if (_BHHeat.x > 0.0001)
-                {
-                    float freq      = _BHHeat.y;
-                    float phase     = _BHHeat.z;
-                    float wave1     = sin(deltaCorr.y * freq - phase + sin(deltaCorr.x * (freq * 0.55) + phase * 0.43) * 1.4);
-                    float wave2     = cos(deltaCorr.x * (freq * 1.35) + deltaCorr.y * (freq * 0.65) - phase * 1.37);
-                    float localHeat = lerp(1.0, 0.35 + 1.15 * exp2(-r2 * 1.8), _BHHeat.w);
-                    float2 hazeOff  = float2(wave1 * 0.65 + wave2 * 0.35, (wave2 - wave1) * 0.45) * (_BHHeat.x * localHeat);
-                    baseBlitUV     += hazeOff * input.blitScale;
-                }
+                baseBlitUV = HeatUV(baseBlitUV, deltaCorr, r2, input.blitScale, _BHHeat.x);
 
                 // 2. 单次 rsqrt；仅在爆心保护圈外执行极速径向撕裂、5-Tap 模糊与 RGB 色散
                 float invR      = rsqrt(max(r2, 1e-6));
@@ -737,6 +743,58 @@ Shader "Hidden/Custom/URP/BurstImpactPostProcess"
                 }
 
                 return half4(max(col, 0.0h), 1.0h);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "Stage3RainComposite"
+            Blend One OneMinusSrcAlpha
+            ColorMask RGB
+            HLSLPROGRAM
+            #pragma vertex BurstVert
+            #pragma fragment FragRain
+            float _RainPostScale;
+
+            half4 SampleRain(float2 uv, float4 bounds)
+            {
+                return SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, clamp(uv, bounds.xy, bounds.zw), 0);
+            }
+
+            half4 FragRain(BurstVaryings i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float2 delta = i.vpUV + _BHMotion.xy * _RainPostScale - _BHMain.zw;
+                float2 corrected = delta * float2(_BHMain.y, 1);
+                float r2 = dot(corrected, corrected);
+                float r = sqrt(r2);
+                float2 baseUV = i.blitUV + (_BHMotion.xy - delta * _BHMotion.z * min(r2, 1.6)) * i.blitScaleBias.xy * _RainPostScale;
+                float2 uv = HeatUV(baseUV, corrected, r2, i.blitScaleBias.xy, _BHHeat.x * _RainPostScale);
+                float mask = smoothstep(0, 1, r * _BHProtect.x + _BHProtect.y);
+                float2 dir = delta * i.blitScaleBias.xy * min(1.0, 1.35 / max(r, 0.001)) * (mask * _RainPostScale);
+                half4 rain = SampleRain(uv, i.uvBounds);
+                [branch] if (_BHMotion.w * mask * _RainPostScale > 0.0005)
+                {
+                    float2 d = dir * _BHMotion.w;
+                    rain = rain * 0.34h + SampleRain(uv - d * 0.25, i.uvBounds) * 0.23h
+                        + SampleRain(uv - d * 0.52, i.uvBounds) * 0.18h + SampleRain(uv - d * 0.82, i.uvBounds) * 0.13h
+                        + SampleRain(uv + d * 0.30, i.uvBounds) * 0.12h;
+                }
+                [branch] if (_BHProtect.z * mask * _RainPostScale > 0.0002)
+                {
+                    float2 offset = dir * _BHProtect.z;
+                    half4 red = SampleRain(uv + offset, i.uvBounds);
+                    half4 blue = SampleRain(uv - offset, i.uvBounds);
+                    rain.rb = lerp(rain.rb, half2(red.r, blue.b), 0.8h);
+                    rain.a = max(rain.a, 0.8h * max(red.a, blue.a));
+                }
+                // 预乘颜色空间内按覆盖率调整对比度与暖光，透明处保持为零。
+                half vignette = smoothstep(0, 1, r * _BHVignette.y + _BHVignette.z) * _BHVignette.x;
+                half3 graded = rain.rgb * lerp(1.0h, _BHVignetteColor.rgb, vignette) * _BHGradeMul.rgb;
+                graded = max(0.0h, graded + (graded - 0.24h * rain.a) * _BHVignette.w);
+                graded += _BHWarmColor.rgb * (rain.a * saturate(1.15 - r * 0.55) * _BHFlash.x);
+                return half4(lerp(rain.rgb, graded, _RainPostScale), rain.a);
             }
             ENDHLSL
         }

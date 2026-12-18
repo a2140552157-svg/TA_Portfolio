@@ -218,32 +218,32 @@ PrefabInstance:
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.x
-      value: 11924.6
+      value: 11923.987
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.y
-      value: 11924.6
+      value: 11923.987
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalScale.z
-      value: 11924.6
+      value: 11923.987
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.x
-      value: 290.33347
+      value: 290.39066
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.y
-      value: 127.054886
+      value: 126.67916
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
       propertyPath: m_LocalPosition.z
-      value: -174.88174
+      value: -174.90749
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 7ee5cfa33b3556a4db56bfa60f95a8ca,
         type: 3}
@@ -772,7 +772,7 @@ Transform:
   m_GameObject: {fileID: 322285744}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 159.3814, y: 0, z: 39.2736}
+  m_LocalPosition: {x: 159.43837, y: 0, z: 39.248222}
   m_LocalScale: {x: 500, y: 100, z: 500}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1705,7 +1705,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   totalDuration: 7
-  currentTime: 5.29
+  currentTime: 6.39
   playbackSpeed: 1
   playOnEnable: 1
   loop: 1
@@ -3432,6 +3432,38 @@ MonoBehaviour:
     stage3BloomScatter: 0.8211
     stage3BloomTint: {r: 1, g: 0.8655376, b: 0.46855342, a: 1}
     stage3StormGlowBoost: 40.1
+    stage3ReuseDescentPost: 1
+    stage3PostIntensity: 0.75
+    stage3ReuseCameraShake: 1
+    stage3CameraShakeMultiplier: 0.55
+    stage3CameraShakeRamp: 1.35
+    stage3LavaFlow: 1
+    stage3DisableGroundShadows: 1
+    stage3ReuseGround: 1
+    stage3DetailedGround: 1
+    stage3FloatEnabled: 1
+    stage3FloatHeight: 2.53
+    stage3FloatVariation: 1
+    stage3FloatSmall: 2.496
+    stage3FloatDelay: 0.587
+    stage3FloatPower: 1.072
+    stage3FloatRotation: 45
+    stage3FloatGuard: 7.27
+    stage3LavaGlow: 3
+    stage3FractureStrength: 1
+    stage3CrackWidth: 1
+    stage3KeepRidges: 1
+    stage3PeakRidges: 0
+    stage3SlabLift: 3
+    stage3RidgeLift: 0.295
+    stage3FloatRiseEndTime: 7
+    stage3FloatHoverDrift: 0.12
+    stage3FloatFaceCamDeg: 28.2
+    stage3FloatEmberKeep: 0.258
+    stage3FloatScaleVariation: 1
+    stage3FloatFlatRatio: 0.7
+    stage3FloatFlatWidth: 1.255
+    stage3FloatFlatThickness: 0.392
     stage3WindEnabled: 1
     stage3WindContinuousFlow: 1
     stage3WindTexture: {fileID: 2800000, guid: 607d94162b2195b4a949c41f3b4632b2, type: 3}
@@ -3459,40 +3491,120 @@ MonoBehaviour:
     stage3WindOpacity: 0.282
     stage3GroundWaveEnabled: 1
     stage3GroundWaveContinuousFlow: 1
-    stage3GroundWaveStyleTexture: {fileID: 0}
-    stage3GroundWaveControlTexture: {fileID: 0}
-    stage3GroundWaveOriginOffset: {x: 0, y: -5.2, z: 12}
-    stage3GroundWaveCenterGap: 1.6
-    stage3GroundWaveWingWidth: 22
-    stage3GroundWaveInnerHeight: 1.8
-    stage3GroundWaveOuterHeight: 9.5
-    stage3GroundWaveBaseLift: 2.4
-    stage3GroundWaveUpCurvePower: 1.45
-    stage3GroundWaveSweepForward: 5.5
-    stage3GroundWaveCurlBack: 1.6
+    stage3GroundWaveStyleTexture: {fileID: 2800000, guid: 5687d42e31f11664cb6d16b096758553,
+      type: 3}
+    stage3GroundWaveControlTexture: {fileID: 2800000, guid: 30e6bd65a7f13834d9734e0035e170f8,
+      type: 3}
+    stage3GroundWaveOriginOffset: {x: 0, y: -5.2, z: 50}
+    stage3GroundWaveCenterGap: 10
+    stage3GroundWaveWingWidth: 13.26
+    stage3GroundWaveInnerHeight: 2.31
+    stage3GroundWaveOuterHeight: 15.01
+    stage3GroundWaveBaseLift: -2.47
+    stage3GroundWaveUpCurvePower: 2.68
+    stage3GroundWaveSweepForward: 44.8
+    stage3GroundWaveCurlBack: -2.17
     stage3GroundWaveBackLayerDepth: 1.8
-    stage3GroundWaveCrestSwell: 0.65
-    stage3GroundWaveSpeed: 1.35
-    stage3GroundWaveStyleTileU: 1.15
+    stage3GroundWaveCrestSwell: 0.507
+    stage3GroundWaveSpeed: 5.513
+    stage3GroundWaveStyleTileU: 0.995
     stage3GroundWaveNoiseTileU: 1.45
-    stage3GroundWaveStyleBalance: 0.5
-    stage3GroundWaveDistortStrength: 0.62
-    stage3GroundWaveErosionStrength: 0.42
-    stage3GroundWaveRegionMaskStrength: 0.28
-    stage3GroundWaveDetailStrength: 0.65
+    stage3GroundWaveStyleBalance: 0.95
+    stage3GroundWaveDistortStrength: 1.5
+    stage3GroundWaveErosionStrength: 0.662
+    stage3GroundWaveRegionMaskStrength: 0.216
+    stage3GroundWaveDetailStrength: 0.878
     stage3GroundWaveCutThreshold: 0.3
-    stage3GroundWaveEdgeSoftness: 0.07
+    stage3GroundWaveEdgeSoftness: 0.2022
     stage3GroundWaveDustFringeStrength: 0.45
+    stage3GroundWaveBottomEdgeNoise: 0.85
     stage3GroundWaveCoreColor: {r: 1.3, g: 1.15, b: 0.84, a: 1}
     stage3GroundWaveMidColor: {r: 1, g: 0.72, b: 0.28, a: 1}
     stage3GroundWaveShadowColor: {r: 0.76, g: 0.34, b: 0.11, a: 1}
     stage3GroundWaveGroundEdgeColor: {r: 0.42, g: 0.16, b: 0.06, a: 1}
     stage3GroundWaveBackDustColor: {r: 0.92, g: 0.56, b: 0.34, a: 1}
     stage3GroundWaveBackDustOpacity: 0.48
-    stage3GroundWaveOpacity: 0.94
-    stage3GroundWaveMaxBrightness: 1.45
+    stage3GroundWaveOpacity: 1
+    stage3GroundWaveSunLightColor: {r: 1.9358639, g: 1.5341442, b: 0.8340041, a: 1}
+    stage3GroundWaveSunLightIntensity: 3.57
+    stage3GroundWaveSunRimStrength: 1.22
+    stage3GroundWaveSunWrap: 1.307
+    stage3GroundWaveBottomLightScale: 0.5
+    stage3GroundWaveTopLightScale: 2.73
+    stage3GroundWaveLightStartV: 0.18
+    stage3GroundWaveLightPower: 1.35
+    stage3GroundWaveMaxBrightness: 9.78
+    stage3GroundWaveLinkMeteorHeight: 1
+    stage3GroundWaveMeteorHighLight: 0.48
+    stage3GroundWaveMeteorLowLight: 2.6
+    stage3GroundWaveMeteorHighY: 0.75
+    stage3GroundWaveMeteorLowY: 0.48
+    stage3GroundWaveMeteorLightPower: 1.15
+    stage3GroundWaveHeightLinkInitialized: 1
+    stage3GroundWaveSoftDepthFade: 2.8
+    stage3GroundWaveContactGlow: 0.35
+    stage3ContactInitialized: 1
+    stage3GroundWarmStrength: 0.728
+    stage3GroundSunRim: 0.039
+    stage3HorizonFogColor: {r: 0.5597484, g: 0.30861747, b: 0.24114944, a: 1}
+    stage3HorizonFogRange: {x: 26, y: 95}
+    stage3BgRainEnabled: 1
+    stage3BgRainPostInfluence: 0.228
+    stage3BgRainContinuousFlow: 0
+    stage3BgRainUseLayerCounts: 0
+    stage3BgRainMidCount: 32
+    stage3BgRainFarCount: 27
+    stage3BgRainSeed: 307
+    stage3BgRainBrightness: 1.713
+    stage3BgRainOpacity: 1
+    stage3BgRainMidTint: {r: 1, g: 0.86, b: 0.58, a: 1}
+    stage3BgRainFarTint: {r: 0.92, g: 0.66, b: 0.42, a: 1}
+    stage3BgRainFallSpeed: 0.221
+    stage3BgRainWidthScale: 0.256
+    stage3BgRainLengthScale: 1.626
+    stage3BgRainHalfWidth: 0.565
+    stage3BgRainMaxTiltDeg: 5.98
+    stage3BgRainDepthMul: 1.47
+    stage3BgRainMid:
+      enabled: 1
+      count: 32
+      depthMulRange: {x: 1.12, y: 1.48}
+      brightness: 1.45
+      opacity: 0.928
+      tint: {r: 1, g: 0.88, b: 0.62, a: 1}
+      widthScale: 0.42
+      lengthScale: 2.512
+      fallSpeed: 0.343
+      halfWidth: 0.6
+      maxTiltDeg: 4
+      scatter: 0.68
+      sizeVariation: 0.45
+    stage3BgRainFar:
+      enabled: 1
+      count: 64
+      depthMulRange: {x: 1.6, y: 2.25}
+      brightness: 0.419
+      opacity: 0.601
+      tint: {r: 0.9, g: 0.64, b: 0.42, a: 1}
+      widthScale: 0.164
+      lengthScale: 0.752
+      fallSpeed: 0.221
+      halfWidth: 0.68
+      maxTiltDeg: 6
+      scatter: 0.72
+      sizeVariation: 0.5
+    stage3BgRainLayersInitialized: 1
+    stage3BgRainTrailTint: {r: 1, g: 0.84, b: 0.58, a: 1}
+    stage3BgRainTrailSpeed: 1.246
+    stage3BgRainTrailEnabled: 1
+    stage3BgRainTrailRatio: 0.599
+    stage3BgRainTrailWidthScale: 1.028
+    stage3BgRainTrailLength: 1.935
+    stage3BgRainTrailBrightness: 0.178
+    stage3BgRainTrailOpacity: 0.466
+    stage3BgRainTrailFireScale: 1.314
     stage3StartTime: 5.06
-    stage3EndTime: 6.99
+    stage3EndTime: 7
     stage3ElevationStartDeg: 74.4
     stage3ElevationEndDeg: 64
     stage3AngularRadiusStartDeg: 50
@@ -3713,6 +3825,108 @@ MonoBehaviour:
     warmWashColor: {r: 1, g: 0.62, b: 0.22, a: 1}
     anamorphicFlareStrength: 0.139
     filmGrainStrength: 0.0182
+  stage3DescentPost:
+    enabled: 1
+    startTime: 5.0699997
+    endTime: 6.9999995
+    previewInEditMode: 1
+    followMeteorCenter: 0
+    intensityCurve:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.12
+        value: 0.62
+        inSlope: 1.6934447
+        outSlope: 1.6934447
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0.38113955
+      - serializedVersion: 3
+        time: 0.4027778
+        value: 1
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.78
+        value: 1
+        inSlope: 0.0055860532
+        outSlope: 0.0055860532
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0.5289854
+        outWeight: 1
+      - serializedVersion: 3
+        time: 1
+        value: 1
+        inSlope: 0.00095116993
+        outSlope: 0.00095116993
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 1
+        outWeight: 0
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+    scorchCurve:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 1
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+    radialBlurStrength: 0.1489
+    chromaticSplit: 0.03137
+    innerProtectRadius: 0.4044
+    innerProtectSoftness: 0.381
+    heatHazeStrength: 0.00716
+    heatWaveFrequency: 29.56
+    heatWaveSpeed: 9.29
+    heatLocalFocus: 0.507
+    vignetteStrength: 0.977
+    vignetteStart: 0.56
+    vignetteSoftness: 0.582
+    vignetteColor: {r: 0.18, g: 0.1, b: 0.08, a: 1}
+    exposureBoost: 0.3604
+    contrastBoost: 0.251
+    warmWashIntensity: 0.21335
+    coreGlowBoost: 0.651
+    warmWashColor: {r: 1, g: 0.62, b: 0.22, a: 1}
+    anamorphicFlareStrength: 0.139
+    filmGrainStrength: 0.0182
+  stage3PostCustomTiming: 0
+  stage3PostInitialized: 1
 --- !u!4 &1214685754 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 3645708277156071530, guid: 417e80fc42cd67b44a4b7a4a5ed89b43,
@@ -4667,8 +4881,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1797391186}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.17685819, y: 0.71399564, z: 0.6485511, w: 0.19573703}
-  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.399853}
+  m_LocalRotation: {x: -0.17687096, y: 0.71399623, z: 0.6485491, w: 0.19572993}
+  m_LocalPosition: {x: 170.88, y: 19.2, z: 18.39512}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

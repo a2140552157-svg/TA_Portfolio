@@ -16,6 +16,7 @@ Shader "Hidden/YZ/Stage2ImpactRidges"
         Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Geometry+5" "RenderType"="Opaque" }
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        float4 _Stage3GroundAtmo, _Stage3GroundWarmTint, _Stage3HorizonFogColor;
         CBUFFER_START(UnityPerMaterial)
             float4 _BurstRidge, _SlabControls;
             float _RidgeDuration;
@@ -42,6 +43,7 @@ Shader "Hidden/YZ/Stage2ImpactRidges"
             float2 stoneUV : TEXCOORD0;
             half3 normalWS : TEXCOORD1;
             half4 surface : TEXCOORD2;
+            float3 positionWS : TEXCOORD4;
             half4 heat : TEXCOORD3;
         };
         //--------------------三个通道共用的地壳铰链变换--------------------
@@ -106,7 +108,8 @@ Shader "Hidden/YZ/Stage2ImpactRidges"
             float skirt = max(1.0,_SlabControls.x) * 1.12;
             float3 local = axis * (v.positionOS.x * lateral) + rise * (v.positionOS.z * reach) + normal * (v.positionOS.y * skirt);
             local.y -= 0.0015 + (1 - saturate(lift)) * 0.014;
-            o.positionCS = TransformObjectToHClip(local + float3(offset.x,0,offset.y));
+            o.positionWS = TransformObjectToWorld(local + float3(offset.x,0,offset.y));
+            o.positionCS = TransformWorldToHClip(o.positionWS);
             o.normalWS = TransformObjectToWorldNormal(axis * v.normalOS.x + normal * v.normalOS.y + rise * v.normalOS.z * (lateral / reach));
             float2 planeUV = v.anchor + across * v.positionOS.x + v.dir * v.positionOS.z;
             o.stoneUV = planeUV * 1.72 + data.y + v.positionOS.y * float2(0.38,1.1);
@@ -154,7 +157,16 @@ Shader "Hidden/YZ/Stage2ImpactRidges"
                 half3 ember = lerp(half3(3.8,0.72,0.035),half3(0.95,0.078,0.006),i.heat.x);
                 half fissure = (inner * (0.23h + 0.48h * root) + root * 0.19h) * (0.42h + tex.b * 0.58h + vein * 0.55h);
                 half3 warm = half3(0.48,0.13,0.025) * (edge * 0.22h + i.heat.y * (0.27h + 0.4h * inner));
-                return half4(rock + (ember * fissure + warm) * heat,1);
+                float3 color = rock + (ember * fissure + warm) * heat;
+                if (_Stage3GroundAtmo.w > 0.0)
+                {
+                    float rim = saturate(N.y) * (1.0 - saturate(dot(N, GetWorldSpaceNormalizeViewDir(i.positionWS))));
+                    color *= lerp(1.0, _Stage3GroundWarmTint.rgb * 0.88, _Stage3GroundAtmo.x);
+                    color += _Stage3GroundWarmTint.rgb * (rim * rim * _Stage3GroundAtmo.y);
+                    float d = distance(i.positionWS.xz, GetCameraPositionWS().xz);
+                    color = lerp(color, _Stage3HorizonFogColor.rgb, smoothstep(_Stage3GroundAtmo.z, _Stage3GroundAtmo.z + _Stage3GroundAtmo.w, d));
+                }
+                return half4(color,1);
             }
             ENDHLSL
         }

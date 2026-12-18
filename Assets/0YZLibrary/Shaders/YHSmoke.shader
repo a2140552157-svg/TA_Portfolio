@@ -2,6 +2,7 @@ Shader "Practice/SmokeSilhouette"
 {
     Properties
     {
+        [HideInInspector] _Stage3RainAfterPost("第三镜雨后绘制", Float) = 0
         [HideInInspector]_PooledTrail("共享烟尾",Float) = 0
         [HideInInspector]_ImpactTrailFade("砸地烟尾渐隐",Float) = 1
         [HideInInspector]_RainBrightness("陨石雨亮度总系数",Float) = 1
@@ -30,20 +31,7 @@ Shader "Practice/SmokeSilhouette"
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Transparent" "RenderType"="Transparent" }
-        Pass
-        {
-            Tags { "LightMode"="UniversalForward" }
-            Blend SrcAlpha OneMinusSrcAlpha
-            ZWrite Off
-            Cull Back
-
-            HLSLPROGRAM
-            #pragma vertex Vert
-            #pragma fragment Frag
-            #pragma target 3.0
-            #pragma shader_feature_local _ _SMOKE_SPECULAR
-            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
-            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
+        HLSLINCLUDE
             #define _SURFACE_TYPE_TRANSPARENT 1
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -57,7 +45,9 @@ Shader "Practice/SmokeSilhouette"
             TEXTURE2D(WIND_SETTINGS_TexGust);SAMPLER(samplerWIND_SETTINGS_TexGust);
             TEXTURE2D(WIND_SETTINGS_TexNoise);SAMPLER(samplerWIND_SETTINGS_TexNoise);
             
+            float _BurstDeferStage3Rain;
             CBUFFER_START(UnityPerMaterial)
+                float _Stage3RainAfterPost;
                 float _RainBrightness, _ImpactTrailFade, _PooledTrail;
             half4 _SmokeColor;
             float4 _Emission_Color;
@@ -325,6 +315,48 @@ Shader "Practice/SmokeSilhouette"
                 half fireMask = lerp(mask.b,mask.a,(half)i.fade.z); // 中景用烟雾轮廓补齐序列帧的暗斑，保留原来的年龄衰减。
                 float3 emission = i.fireRGB * fireMask;
                 return half4((direct + indirect + emission) * _RainBrightness,alpha);
+            }
+        ENDHLSL
+        Pass
+        {
+            Tags { "LightMode"="UniversalForward" }
+            Blend SrcAlpha OneMinusSrcAlpha
+            ZWrite Off
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma vertex ForwardVert
+            #pragma fragment Frag
+            #pragma target 3.0
+            #pragma shader_feature_local _ _SMOKE_SPECULAR
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
+            Varyings ForwardVert(Attributes v)
+            {
+                if (_BurstDeferStage3Rain > 0.5 && _Stage3RainAfterPost > 0.5) return (Varyings)0;
+                return Vert(v);
+            }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "Stage3RainAfterPost"
+            Tags { "LightMode"="Stage3RainAfterPost" }
+            Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
+            ZWrite Off
+            ZTest LEqual
+            Cull Back
+            HLSLPROGRAM
+            #pragma vertex LateRainVert
+            #pragma fragment Frag
+            #pragma target 3.0
+            #pragma shader_feature_local _ _SMOKE_SPECULAR
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
+            Varyings LateRainVert(Attributes v)
+            {
+                if (_Stage3RainAfterPost < 0.5) return (Varyings)0;
+                return Vert(v);
             }
             ENDHLSL
         }

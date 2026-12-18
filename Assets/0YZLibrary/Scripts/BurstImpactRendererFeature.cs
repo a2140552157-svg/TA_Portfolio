@@ -58,6 +58,68 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
     private BurstImpactRenderPass pass;
     private bool collapseEnqueued;
     private bool passEnqueued;
+    private Stage3RainPass rainPass;
+
+    //--------------------第三镜背景雨--------------------
+    private sealed class Stage3RainPass : ScriptableRenderPass
+    {
+        private static readonly ShaderTagId RainTag = new ShaderTagId("Stage3RainAfterPost");
+        private static readonly int DeferRainId = Shader.PropertyToID("_BurstDeferStage3Rain");
+
+        private static readonly int ScaleId = Shader.PropertyToID("_RainPostScale");
+        private RTHandle rainColor;
+        private Material post;
+        private float influence;
+        private int composite;
+
+        public void Setup(Material mat, float strength, RenderPassEvent evt)
+        {
+            post = mat;
+            composite = mat != null ? mat.FindPass("Stage3RainComposite") : -1;
+            influence = composite >= 0 ? strength : 0f;
+            renderPassEvent = influence > 0f ? evt : RenderPassEvent.AfterRenderingPostProcessing;
+        }
+
+        public void Dispose()
+        {
+            rainColor?.Release();
+            rainColor = null;
+        }
+
+        // URP 在透明物体之前统一调用 OnCameraSetup，只有入队的相机才跳过雨的常规绘制。
+        public override void OnCameraSetup(CommandBuffer cmd, ref RenderingData renderingData)
+        {
+            cmd.SetGlobalFloat(DeferRainId, 1f);
+            if (influence <= 0f) return;
+            var desc = renderingData.cameraData.cameraTargetDescriptor;
+            desc.depthBufferBits = 0;
+            desc.graphicsFormat = UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16B16A16_SFloat;
+            RenderingUtils.ReAllocateIfNeeded(ref rainColor, desc, FilterMode.Bilinear, TextureWrapMode.Clamp, name: "_Stage3RainColor");
+        }
+
+        public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
+        {
+            // 后处理会交换颜色缓冲，执行时取最新目标，沿用场景深度。
+            var renderer = renderingData.cameraData.renderer;
+            var cmd = CommandBufferPool.Get("Stage3 Rain After Post");
+            var color = renderer.cameraColorTargetHandle;
+            CoreUtils.SetRenderTarget(cmd, influence > 0f ? rainColor : color, renderer.cameraDepthTargetHandle, influence > 0f ? ClearFlag.Color : ClearFlag.None, Color.clear);
+            context.ExecuteCommandBuffer(cmd);
+            cmd.Clear();
+            var draw = CreateDrawingSettings(RainTag, ref renderingData, SortingCriteria.CommonTransparent);
+            var filter = new FilteringSettings(new RenderQueueRange(2994, 2995), renderingData.cameraData.camera.cullingMask);
+            context.DrawRenderers(renderingData.cullResults, ref draw, ref filter);
+            if (influence > 0f)
+            {
+                post.SetFloat(ScaleId, influence);
+                Blitter.BlitCameraTexture(cmd, rainColor, color, RenderBufferLoadAction.Load, RenderBufferStoreAction.Store, post, composite);
+                context.ExecuteCommandBuffer(cmd);
+            }
+            CommandBufferPool.Release(cmd);
+        }
+
+        public override void OnCameraCleanup(CommandBuffer cmd) => cmd.SetGlobalFloat(DeferRainId, 0f);
+    }
 
     public override void Create()
     {
@@ -65,6 +127,8 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
         sharedTempTarget = new SharedTempTarget();
         // 两阶段 Pass 生命周期严格不重叠，共用同一张临时 RT（显存直降 50%）
         collapsePass = new BurstSpaceCollapseRenderPass(RenderPassEvent.BeforeRenderingTransparents, sharedTempTarget);
+        rainPass?.Dispose();
+        rainPass = new Stage3RainPass();
         pass = new BurstImpactRenderPass(injectionPoint, sharedTempTarget);
     }
 
@@ -95,6 +159,13 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
         bool hasImpact = TryResolveSettings(out BurstImpactOverrideState.Settings resolvedImpact);
         bool hasBlackHole = TryResolveBlackHoleSettings(out BurstImpactOverrideState.BlackHoleSettings resolvedBlackHole);
         bool hasMeteorPost = TryResolveMeteorPostSettings(out BurstImpactOverrideState.BlackHoleSettings resolvedMeteorPost);
+        float rainAmount = hasMeteorPost ? resolvedMeteorPost.rainPostInfluence : 0f;
+        bool separateRain = Stage3BackgroundRain.HasActiveRain && rainAmount < 1f;
+        if (separateRain && rainAmount <= 0f)
+        {
+            rainPass.Setup(null, 0f, injectionPoint);
+            renderer.EnqueuePass(rainPass);
+        }
         if (!hasCollapseWarp && !hasCollapseOptics && !hasImpact && !hasBlackHole && !hasMeteorPost)
         {
             return;
@@ -124,6 +195,12 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
                 hasMeteorPost, resolvedMeteorPost);
             renderer.EnqueuePass(pass);
             passEnqueued = true;
+            // 同事件按入队顺序执行，复用刚上传的陨石后处理参数。
+            if (separateRain && rainAmount > 0f)
+            {
+                rainPass.Setup(meteorPostMaterial, rainAmount, injectionPoint);
+                renderer.EnqueuePass(rainPass);
+            }
         }
     }
 
@@ -141,6 +218,7 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
 
     protected override void Dispose(bool disposing)
     {
+        rainPass?.Dispose();
         collapsePass?.Dispose();
         collapsePass = null;
 
@@ -507,10 +585,7 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
             meteorPostData = mpSettings;
         }
 
-        public void SetSourceTarget(RTHandle source)
-        {
-            sourceTarget = source;
-        }
+        public void SetSourceTarget(RTHandle source) => sourceTarget = source;
 
         public override void OnCameraSetup(CommandBuffer cmd, ref RenderingData renderingData)
         {

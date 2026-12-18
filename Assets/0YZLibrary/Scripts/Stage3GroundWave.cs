@@ -43,6 +43,7 @@ internal sealed class Stage3GroundWave
         public float maxBrightness;
         public Color sunLightColor;
         public float sunLightIntensity, sunRimStrength, sunWrap;
+        public float softDepthFade, contactGlow;
         public float bottomLightScale, topLightScale, lightStartV, lightPower;
         public bool linkMeteorHeight;
         public float meteorHighLight, meteorLowLight, meteorHighY, meteorLowY, meteorLightPower;
@@ -87,6 +88,7 @@ internal sealed class Stage3GroundWave
     static readonly int SunLightIntensityId = Shader.PropertyToID("_SunLightIntensity");
     static readonly int SunRimStrengthId = Shader.PropertyToID("_SunRimStrength");
     static readonly int SunWrapId = Shader.PropertyToID("_SunWrap");
+    static readonly int SoftDepthId = Shader.PropertyToID("_SoftDepthFade"), ContactGlowId = Shader.PropertyToID("_ContactGlow");
     static readonly int LightGradientId = Shader.PropertyToID("_LightGradient");
     static readonly int MaxBrightnessId = Shader.PropertyToID("_MaxBrightness");
     GameObject go;
@@ -245,6 +247,8 @@ internal sealed class Stage3GroundWave
         material.SetFloat(SunLightIntensityId, cfg.sunLightIntensity);
         material.SetFloat(SunRimStrengthId, cfg.sunRimStrength);
         material.SetFloat(SunWrapId, cfg.sunWrap);
+        material.SetFloat(SoftDepthId, cfg.softDepthFade);
+        material.SetFloat(ContactGlowId, cfg.contactGlow);
         material.SetVector(LightGradientId, new Vector4(cfg.bottomLightScale, cfg.topLightScale, cfg.lightStartV, cfg.lightPower));
         SetWaveTime(localTime);
         material.SetFloat(ProgressId, progress);

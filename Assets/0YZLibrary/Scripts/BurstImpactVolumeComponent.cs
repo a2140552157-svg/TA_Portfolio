@@ -132,6 +132,7 @@ public static class BurstImpactOverrideState
 
     public struct BlackHoleSettings
     {
+        internal float rainPostInfluence;
         public bool active;
         public float masterIntensity;
         public float warmSurgeIntensity;

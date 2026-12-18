@@ -13,7 +13,38 @@ internal sealed class Stage2FracturedGround
         public double x,z;
         public Point(double x,double z) { this.x = x; this.z = z; }
     }
-    static List<List<Point>> Partition()
+    static double Area(List<Point> cell)
+    {
+        double sum = 0;
+        Point a = cell[cell.Count - 1];
+        foreach (Point b in cell)
+        {
+            sum += a.z * b.x - a.x * b.z;
+            a = b;
+        }
+        return sum * 0.5;
+    }
+
+    static void Clip(List<Point> input, List<Point> output, double dx, double dz, double mid)
+    {
+        output.Clear();
+        Point prev = input[input.Count - 1];
+        double d0 = prev.x * dx + prev.z * dz - mid;
+        foreach (Point next in input)
+        {
+            double d1 = next.x * dx + next.z * dz - mid;
+            if (d0 * d1 < 0)
+            {
+                double k = d0 / (d0 - d1);
+                output.Add(new Point(prev.x + (next.x - prev.x) * k, prev.z + (next.z - prev.z) * k));
+            }
+            if (d1 <= 0) output.Add(next);
+            prev = next;
+            d0 = d1;
+        }
+    }
+
+    static List<List<Point>> Partition(bool detailed)
     {
         uint state = 91371;
         double Jitter()
@@ -37,6 +68,23 @@ internal sealed class Stage2FracturedGround
                 seeds.Add(new Point(x,Near + (Far - Near) * Math.Pow((row + Jitter()) / counts.Length,1.5)));
             }
         }
+        double Random01() => (Jitter() - 0.1) * 1.25;
+        if (detailed)
+        {
+            // 在视锥中央追加疏密不均的种子，部分成对分布。
+            for (int n = 0; n < 210; n++)
+            {
+                double z = Near + 50 * Random01();
+                double x = (Random01() * 2 - 1) * (10 + z * 1.05);
+                if (n % 4 == 3)
+                {
+                    Point parent = seeds[seeds.Count - 1];
+                    x = parent.x + 0.6 + Random01() * 1.6;
+                    z = Math.Max(Near + 0.1, Math.Min(48, parent.z + Random01() * 3 - 1.5));
+                }
+                seeds.Add(new Point(x, z));
+            }
+        }
         var cells = new List<List<Point>>(seeds.Count);
         var a = new List<Point>(16);
         var b = new List<Point>(16);
@@ -50,26 +98,45 @@ internal sealed class Stage2FracturedGround
                 double dx = t.x - s.x, dz = t.z - s.z;
                 if (dx == 0 && dz == 0) continue;
                 double mid = ((s.x + t.x) * dx + (s.z + t.z) * dz) * 0.5;
-                Point prev = a[a.Count - 1];
-                double d0 = prev.x * dx + prev.z * dz - mid;
-                b.Clear();
-                foreach (Point next in a)
-                {
-                    double d1 = next.x * dx + next.z * dz - mid;
-                    if ((d0 > 0) != (d1 > 0))
-                    {
-                        double k = d0 / (d0 - d1);
-                        b.Add(new Point(prev.x + (next.x - prev.x) * k,prev.z + (next.z - prev.z) * k));
-                    }
-                    if (d1 <= 0) b.Add(next);
-                    prev = next;
-                    d0 = d1;
-                }
+                Clip(a, b, dx, dz, mid);
                 var tmp = a; a = b; b = tmp;
             }
-            var cell = new List<Point>(a.Count);
-            foreach (Point v in a) cell.Add(new Point(Math.Round(v.x,3),Math.Round(v.z,3)));
-            cells.Add(cell);
+            bool central = detailed && s.z <= 48 && Math.Abs(s.x) < 16 + s.z * 1.25;
+            Split(a, central && Area(a) > 6 && Random01() < 0.4 ? (Random01() < 0.32 ? 2 : 1) : 0);
+        }
+
+        void Split(List<Point> polygon, int cuts)
+        {
+            if (cuts > 0 && Area(polygon) > 4)
+            {
+                double angle = Random01() * Math.PI, dx = Math.Cos(angle), dz = Math.Sin(angle);
+                double lo = double.MaxValue, hi = double.MinValue;
+                foreach (Point p in polygon)
+                {
+                    double d = p.x * dx + p.z * dz;
+                    lo = Math.Min(lo, d);
+                    hi = Math.Max(hi, d);
+                }
+                double mid = lo + (hi - lo) * (0.21 + Random01() * 0.24);
+                var left = new List<Point>(10);
+                var right = new List<Point>(10);
+                Clip(polygon, left, dx, dz, mid);
+                Clip(polygon, right, -dx, -dz, -mid);
+                if (Area(left) > 0.32 && Area(right) > 0.32)
+                {
+                    Split(left, 0);
+                    Split(right, cuts - 1);
+                    return;
+                }
+            }
+            var cell = new List<Point>(polygon.Count);
+            foreach (Point p in polygon)
+            {
+                var v = new Point(Math.Round(p.x, 3), Math.Round(p.z, 3));
+                if (cell.Count == 0 || cell[cell.Count - 1].x != v.x || cell[cell.Count - 1].z != v.z) cell.Add(v);
+            }
+            if (cell.Count > 1 && cell[0].x == cell[cell.Count - 1].x && cell[0].z == cell[cell.Count - 1].z) cell.RemoveAt(cell.Count - 1);
+            if (cell.Count >= 3 && Area(cell) > 0.00001) cells.Add(cell);
         }
         return cells;
     }
@@ -165,19 +232,31 @@ internal sealed class Stage2FracturedGround
         return mesh;
     }
     //--------------------合并闭合地表与硬边断崖--------------------
+    bool detailed = true;
+    public void SetDetail(bool enabled)
+    {
+        if (detailed == enabled) return;
+        detailed = enabled;
+        if (!slabs) return;
+        var filter = slabs.GetComponent<MeshFilter>();
+        Mesh previous = filter.sharedMesh;
+        filter.sharedMesh = BuildSlabs();
+        Release(previous);
+    }
+
     Mesh BuildSlabs()
     {
-        var verts = new List<Vector3>(6000);
-        var normals = new List<Vector3>(6000);
-        var tangents = new List<Vector4>(6000);
-        var uv = new List<Vector2>(6000);
-        var centers = new List<Vector2>(6000);
-        var shapes = new List<Vector4>(6000);
-        var edges = new List<Vector3>(6000);
-        var tris = new List<int>(10500);
+        int capacity = detailed ? 19000 : 7200;
+        var verts = new List<Vector3>(capacity);
+        var normals = new List<Vector3>(capacity);
+        var tangents = new List<Vector4>(capacity);
+        var uv = new List<Vector2>(capacity);
+        var centers = new List<Vector2>(capacity);
+        var shapes = new List<Vector4>(capacity);
+        var edges = new List<Vector4>(capacity);
+        var tris = new List<int>(capacity * 2);
         Vector3 Point3(Point v) => new Vector3((float)v.x,0,(float)v.z);
-        Vector3 down = Vector3.down * 2;
-        foreach (var cell in Partition())
+        foreach (var cell in Partition(detailed))
         {
             Vector3 center = Vector3.zero;
             float margin = HalfW, area = 0;
@@ -194,6 +273,10 @@ internal sealed class Stage2FracturedGround
             float radius = 0;
             foreach (Point v in cell) radius = Mathf.Max(radius,(Point3(v) - center).magnitude);
             float rand = Mathf.Repeat(center.x * 13.37f + center.z * 7.81f,1);
+            float thickness = Mathf.Lerp(0.28f, 1.05f, Mathf.InverseLerp(0.65f, 3.7f, radius)) + rand * 0.1f;
+            float inset = 0.12f + 0.1f * Mathf.Repeat(rand * 7.37f, 1f);
+            Vector3 bottom = center - Vector3.up * thickness;
+            Vector3 Bottom(Vector3 p) => bottom + (p - center) * (1f - inset);
             float mobility = Mathf.SmoothStep(0,1,Mathf.InverseLerp(0.6f,8f,margin));
             float dist = HalfW;
             for (int band = 0; band < 4; band++)
@@ -206,24 +289,34 @@ internal sealed class Stage2FracturedGround
             void Vertex(Vector3 pos,Vector3 normal,Vector4 tan,Vector2 tex,float top,float edge,float depth)
             {
                 verts.Add(pos); normals.Add(normal); tangents.Add(tan); uv.Add(tex);
-                centers.Add(new Vector2(center.x,center.z)); shapes.Add(new Vector4(rand,mobility,top,bias)); edges.Add(new Vector3(edge,depth,radius));
+                centers.Add(new Vector2(center.x,center.z)); shapes.Add(new Vector4(rand,mobility,top,bias)); edges.Add(new Vector4(edge,depth,radius,thickness));
             }
             int fan = verts.Count;
             Vertex(center,Vector3.up,tangent,UV(center),1,0,0);
             foreach (Point v in cell) Vertex(Point3(v),Vector3.up,tangent,UV(Point3(v)),1,1,0);
+            int cap = verts.Count;
+            Vector4 reverse = new Vector4(tangent.x, tangent.y, tangent.z, -tangent.w);
+            Vertex(bottom, Vector3.down, reverse, UV(bottom), 0, 0, 1);
+            foreach (Point v in cell)
+            {
+                Vector3 p = Bottom(Point3(v));
+                Vertex(p, Vector3.down, reverse, UV(p), 0, 1, 1);
+            }
             for (int i = 0; i < cell.Count; i++)
             {
                 int j = (i + 1) % cell.Count;
                 tris.Add(fan); tris.Add(fan + 1 + i); tris.Add(fan + 1 + j);
                 Vector3 a = Point3(cell[i]), b = Point3(cell[j]), dir = (b - a).normalized;
-                Vector3 normal = Vector3.Cross(dir,Vector3.up);
+                tris.Add(cap); tris.Add(cap + 1 + j); tris.Add(cap + 1 + i);
+                Vector3 lowA = Bottom(a), lowB = Bottom(b);
+                Vector3 normal = Vector3.Cross(lowA - a, dir).normalized;
                 Vector4 tan = new Vector4(dir.x,0,dir.z,-1);
                 float u = (b - a).magnitude * wallScale;
                 int k = verts.Count;
                 Vertex(a,normal,tan,Vector2.zero,0,1,0);
                 Vertex(b,normal,tan,new Vector2(u,0),0,1,0);
-                Vertex(a + down,normal,tan,new Vector2(0,2 * wallScale),0,1,1);
-                Vertex(b + down,normal,tan,new Vector2(u,2 * wallScale),0,1,1);
+                Vertex(lowA,normal,tan,new Vector2(0,thickness * wallScale),0,1,1);
+                Vertex(lowB,normal,tan,new Vector2(u,thickness * wallScale),0,1,1);
                 tris.Add(k); tris.Add(k + 2); tris.Add(k + 1);
                 tris.Add(k + 1); tris.Add(k + 2); tris.Add(k + 3);
             }
@@ -232,7 +325,7 @@ internal sealed class Stage2FracturedGround
         mesh.SetVertices(verts); mesh.SetNormals(normals); mesh.SetTangents(tangents);
         mesh.SetUVs(0,uv); mesh.SetUVs(1,centers); mesh.SetUVs(2,shapes); mesh.SetUVs(3,edges);
         mesh.SetTriangles(tris,0,false);
-        mesh.bounds = new Bounds(Vector3.forward * ((Far + Near) * 0.5f),new Vector3(HalfW * 2 + 2,8,Far - Near + 2));
+        mesh.bounds = new Bounds(new Vector3(0, 16, (Far + Near) * 0.5f), new Vector3(HalfW * 2 + 40, 72, Far - Near + 40));
         return mesh;
     }
     //--------------------保持同一套网格，重排冲击波不重建地皮--------------------
@@ -259,6 +352,10 @@ internal sealed class Stage2FracturedGround
     Vector4 baseControls;
     float slabLift = 1f;
     static readonly int ControlsId = Shader.PropertyToID("_GroundControls"), LimitId = Shader.PropertyToID("_SlabLimitScale");
+
+    static readonly int FloatId = Shader.PropertyToID("_Stage3FloatParams"), ExtraId = Shader.PropertyToID("_Stage3FloatExtra");
+
+    static readonly int ViewId = Shader.PropertyToID("_SlabView"), StyleId = Shader.PropertyToID("_SlabStyle"), FlatId = Shader.PropertyToID("_SlabFlat");
 
     void SetSlabLift(float lift)
     {
@@ -339,17 +436,24 @@ internal sealed class Stage2FracturedGround
         if (stage3) Hide();
     }
 
-    public void HoldStage3(float end, float lavaTime, float glow, bool disableShadows, float lift)
+    public void HoldStage3(float end, float time, float riseEnd, Vector3 cameraPosition, BurstSequenceController.GiantMeteorTrack gm)
     {
         if (!original || !ring || !slabs || !bed || count == 0) return;
         if (burst) burst.SetVector(BoundsId, Vector4.zero);
         burst = null;
         stage3 = true;
-        SetSlabLift(lift);
-        var shadows = disableShadows ? ShadowCastingMode.Off : original.shadowCastingMode;
+        float progress = Mathf.InverseLerp(gm.stage3StartTime, riseEnd, time);
+        Vector3 view = Local(cameraPosition);
+        surface.SetVector(ViewId, new Vector4(view.x, view.y, view.z, Mathf.Max(0f, time - riseEnd)));
+        surface.SetVector(StyleId, new Vector4(gm.stage3FloatHoverDrift, gm.stage3FloatFaceCamDeg * Mathf.Deg2Rad, gm.stage3FloatEmberKeep, gm.stage3FloatScaleVariation));
+        surface.SetVector(FlatId, new Vector4(gm.stage3FloatFlatRatio, gm.stage3FloatFlatWidth, gm.stage3FloatFlatThickness, 0f));
+        SetSlabLift(Mathf.SmoothStep(1f, gm.stage3SlabLift, progress / 0.12f)); // 从二镜原始错位倍率平滑接入。
+        surface.SetVector(FloatId, new Vector4(progress, gm.stage3FloatEnabled ? gm.stage3FloatHeight : 0f, gm.stage3FloatVariation, gm.stage3FloatSmall));
+        surface.SetVector(ExtraId, new Vector4(gm.stage3FloatDelay, gm.stage3FloatPower, gm.stage3FloatRotation * Mathf.Deg2Rad, gm.stage3FloatGuard));
+        var shadows = gm.stage3DisableGroundShadows ? ShadowCastingMode.Off : original.shadowCastingMode;
         if (ring.shadowCastingMode != shadows) ring.shadowCastingMode = slabs.shadowCastingMode = shadows;
-        lava.SetFloat(GlowId, baseGlow * glow);
-        Evaluate(end, true, lavaTime);
+        lava.SetFloat(GlowId, baseGlow * gm.stage3LavaGlow);
+        Evaluate(end, true, gm.stage3LavaFlow ? time : end);
     }
 
     public bool Prepare(Transform ground, Vector3 cameraEnd, Vector3 forward, Material burstMaterial, BurstSequenceController.ImpactBurstStyle style, Texture fire = null, Texture noise = null)
@@ -388,6 +492,7 @@ internal sealed class Stage2FracturedGround
         if (burst) burst.SetVector("_FgHoleOrigin",new Vector4(origin.x,origin.z,forward.x,forward.z));
         ring.sharedMaterial = mat;
         surface.CopyPropertiesFromMaterial(mat);
+        surface.SetVector(FloatId, Vector4.zero);
         baseControls = new Vector4(style.groundCrackWidth, style.groundLavaGlow, style.ridgeHeight, style.ridgeTilt);
         slabLift = 1f;
         surface.SetVector(ControlsId, baseControls);
@@ -448,7 +553,11 @@ internal sealed class Stage2FracturedGround
         if (stage3)
         {
             HideRidges();
-            if (surface) SetSlabLift(1f);
+            if (surface)
+            {
+                SetSlabLift(1f);
+                surface.SetVector(FloatId, Vector4.zero);
+            }
             if (original && ring && slabs) ring.shadowCastingMode = slabs.shadowCastingMode = original.shadowCastingMode;
             stage3 = false;
             count = 0;

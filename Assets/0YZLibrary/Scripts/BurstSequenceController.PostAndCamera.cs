@@ -142,6 +142,7 @@ public sealed partial class BurstSequenceController
         {
             active = true,
             masterIntensity = masterInt,
+            rainPostInfluence = ReferenceEquals(post, stage3DescentPost) && giantMeteor != null ? Mathf.Clamp01(giantMeteor.stage3BgRainPostInfluence) : 1f,
             warmSurgeIntensity = scorchInt,
             normalizedTime = u,
             timelineTime = timeSec,
