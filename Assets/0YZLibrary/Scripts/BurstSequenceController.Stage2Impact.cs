@@ -111,13 +111,51 @@ public sealed partial class BurstSequenceController
         return mesh;
     }
     private readonly Stage2FracturedGround fracturedGround = new Stage2FracturedGround();
-    private MeshRenderer CreateRidges(string label)
+    private void ReleaseRidgeResources()
+    {
+        if (ridgeMesh != null)
+        {
+            if (Application.isPlaying) Destroy(ridgeMesh);
+            else DestroyImmediate(ridgeMesh);
+            ridgeMesh = null;
+        }
+        if (ridgeMaterial != null)
+        {
+            if (Application.isPlaying) Destroy(ridgeMaterial);
+            else DestroyImmediate(ridgeMaterial);
+            ridgeMaterial = null;
+        }
+    }
+
+    private bool EnsureRidgeResources()
+    {
+        if (ridgeMaterial == null)
+        {
+            var shader = Resources.Load<Shader>("Stage2ImpactRidges");
+            if (shader == null) return false;
+            ridgeMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave, enableInstancing = true };
+            ridgeMesh = BuildRidgeMesh();
+        }
+        return true;
+    }
+
+    internal static void ConfigureRidgeMaterial(Material ridgeMaterial, ImpactBurstStyle style, Texture noise)
+    {
+        ridgeMaterial.SetTexture("_NoiseTex",noise != null ? noise : Texture2D.grayTexture);
+        ridgeMaterial.SetVector("_BurstRidge",new Vector4(style.ridgeScale,style.craterRadius * style.ridgeRadius,style.ridgeTilt,style.ridgeGlow));
+        ridgeMaterial.SetFloat("_RidgeDuration",Mathf.Max(style.craterDuration,0.2f));
+        ridgeMaterial.SetVector("_SlabControls",new Vector4(style.ridgeHeight,style.ridgeSpread,0f,0f));
+    }
+
+    internal static MeshRenderer CreateRidges(string label, Transform parent, Mesh ridgeMesh, Material ridgeMaterial)
     {
         var go = new GameObject(label) { hideFlags = HideFlags.HideAndDontSave };
-        go.transform.SetParent(rainImpactGroup,false);
+        go.transform.SetParent(parent,false);
         go.AddComponent<MeshFilter>().sharedMesh = ridgeMesh;
         var renderer = go.AddComponent<MeshRenderer>();
         renderer.sharedMaterial = ridgeMaterial;
+        renderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; // 石板用程序化着色，避免不同探针拆分实例批次
+        renderer.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         renderer.receiveShadows = false;
         renderer.enabled = false;
@@ -204,17 +242,9 @@ public sealed partial class BurstSequenceController
         slot.burstSeed = seed;
         var style = Stage2Rain.impact.burstStyle;
         if (style.craterRadius <= 0.001f || style.craterDuration <= 0.001f) return;
-        if (ridgeMaterial == null)
-        {
-            var shader = Resources.Load<Shader>("Stage2ImpactRidges");
-            if (shader == null) return;
-            ridgeMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave, enableInstancing = true };
-            ridgeMesh = BuildRidgeMesh();
-        }
+        if (!EnsureRidgeResources()) return;
         if (style.ridgeScale <= 0.001f) return;
-        if (slot.burstRidges == null) slot.burstRidges = CreateRidges("Impact Ridges");
-        slot.burstRidges.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; // 石板用程序化着色，避免不同探针拆分实例批次
-        slot.burstRidges.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+        if (slot.burstRidges == null) slot.burstRidges = CreateRidges("Impact Ridges", rainImpactGroup, ridgeMesh, ridgeMaterial);
         slot.burstRidges.enabled = false;
         slot.burstRidges.transform.position = slot.rainTo;
         slot.burstRidges.transform.localScale = Vector3.one * size;
@@ -229,13 +259,18 @@ public sealed partial class BurstSequenceController
         bool ridgeVisible = visible && slot.burstRidges != null && cfg.burstStyle.ridgeScale > 0.001f && cfg.burstStyle.craterRadius > 0.001f && elapsed < cfg.burstStyle.craterDuration;
         if (slot.burstRidges != null && slot.burstRidges.enabled != ridgeVisible) slot.burstRidges.enabled = ridgeVisible;
         if (!visible) return;
-        float t = elapsed / duration;
-        burstBlock.SetVector(BurstDataId,new Vector4(t,slot.burstSeed,cfg.burstBrightness,cfg.burstDebris));
-        burstBlock.SetFloat(BurstSecondsId,elapsed);
-        burstBlock.SetFloat(MidImpactId,midImpact ? 1f : 0f);
-        burstBlock.SetVector(CloseFaceId,slot.closeFaceParams);
+        SetImpactProperties(burstBlock, elapsed, duration, slot.burstSeed, cfg, midImpact, slot.closeFaceParams);
         slot.burst.SetPropertyBlock(burstBlock);
         if (ridgeVisible) slot.burstRidges.SetPropertyBlock(burstBlock);
+    }
+
+    internal static void SetImpactProperties(MaterialPropertyBlock burstBlock, float elapsed, float duration, float seed, Stage2ImpactSettings cfg, bool midImpact, Vector4 closeFace)
+    {
+        float t = elapsed / duration;
+        burstBlock.SetVector(BurstDataId,new Vector4(t,seed,cfg.burstBrightness,cfg.burstDebris));
+        burstBlock.SetFloat(BurstSecondsId,elapsed);
+        burstBlock.SetFloat(MidImpactId,midImpact ? 1f : 0f);
+        burstBlock.SetVector(CloseFaceId,closeFace);
     }
 
     //--------------------Shared impact fire--------------------

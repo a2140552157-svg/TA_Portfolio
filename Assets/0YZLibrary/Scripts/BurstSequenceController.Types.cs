@@ -831,6 +831,40 @@ public sealed partial class BurstSequenceController
     }
 
     [Serializable]
+    public struct Stage3BgRainLayer
+    {
+        public bool enabled;
+        [Range(0, 64)] public int count;
+        public Vector2 depthMulRange;
+        [Range(0.05f, 4f)] public float brightness;
+        [Range(0f, 1f)] public float opacity;
+        public Color tint;
+        [Range(0.05f, 2f)] public float widthScale;
+        [Range(0.2f, 6f)] public float lengthScale;
+        [Range(0.05f, 3f)] public float fallSpeed;
+        [Range(0.25f, 1f)] public float halfWidth;
+        [Range(0f, 18f)] public float maxTiltDeg;
+        [Range(0f, 1f)] public float scatter;
+        [Range(0f, 0.8f)] public float sizeVariation;
+
+        public static Stage3BgRainLayer DefaultMid => new Stage3BgRainLayer
+        {
+            enabled = true, count = 14, depthMulRange = new Vector2(1.12f, 1.48f),
+            brightness = 1.45f, opacity = 0.90f, tint = new Color(1f, 0.88f, 0.62f, 1f),
+            widthScale = 0.42f, lengthScale = 1.85f, fallSpeed = 0.85f,
+            halfWidth = 0.60f, maxTiltDeg = 4f, scatter = 0.68f, sizeVariation = 0.45f
+        };
+
+        public static Stage3BgRainLayer DefaultFar => new Stage3BgRainLayer
+        {
+            enabled = true, count = 28, depthMulRange = new Vector2(1.60f, 2.25f),
+            brightness = 0.85f, opacity = 0.55f, tint = new Color(0.90f, 0.64f, 0.42f, 1f),
+            widthScale = 0.22f, lengthScale = 1.45f, fallSpeed = 0.55f,
+            halfWidth = 0.68f, maxTiltDeg = 6f, scatter = 0.72f, sizeVariation = 0.50f
+        };
+    }
+
+    [Serializable]
     public sealed class GiantMeteorTrack
     {
         public bool enabled = true;
@@ -929,6 +963,17 @@ public sealed partial class BurstSequenceController
         [Range(0.3f, 0.96f)] public float stage3BloomScatter = 0.85f;
         public Color stage3BloomTint = new Color(1f, 0.64f, 0.24f, 1f);
         [Range(-30f, 80f)] public float stage3StormGlowBoost = 8f;
+        public bool stage3ReuseDescentPost = true;
+        [Range(0f, 1.5f)] public float stage3PostIntensity = 0.75f;
+        public bool stage3ReuseCameraShake = true;
+        [Range(0f, 2f)] public float stage3CameraShakeMultiplier = 0.55f;
+        [Range(0f, 3f)] public float stage3CameraShakeRamp = 1.35f;
+        public bool stage3LavaFlow = true, stage3DisableGroundShadows = true;
+        public bool stage3ReuseGround = true;
+        [Range(0f, 3f)] public float stage3LavaGlow = 1f;
+        [HideInInspector] public float stage3FractureStrength = 1f, stage3CrackWidth = 1f;
+        public bool stage3KeepRidges = true, stage3PeakRidges = true;
+        [Range(0f, 3f)] public float stage3SlabLift = 1f, stage3RidgeLift = 1f;
         public bool stage3WindEnabled = true;
         public bool stage3WindContinuousFlow = true;
         public Texture2D stage3WindTexture;
@@ -944,7 +989,6 @@ public sealed partial class BurstSequenceController
         [Range(0f, 0.6f)] public float stage3WindFlattenAmount = 0.32f;
         [Range(0.1f, 10f)] public float stage3WindSpeed = 1.0f;
         [Range(0.25f, 3f)] public float stage3WindWideTileU = 0.78f;
-        [Range(0.5f, 5f)] public float stage3WindFineTileU = 1.45f;
         [Range(0f, 2.5f)] public float stage3WindWideStrength = 1.10f;
         [Range(0f, 2.5f)] public float stage3WindCloudStrength = 0.95f;
         [Range(0f, 1.5f)] public float stage3WindDetailStrength = 0.78f;
@@ -954,6 +998,118 @@ public sealed partial class BurstSequenceController
         public Color stage3WindNearColor = new Color(1.0f, 0.94f, 0.84f, 1f);
         public Color stage3WindFarColor = new Color(0.84f, 0.80f, 0.85f, 1f);
         [Range(0f, 1f)] public float stage3WindOpacity = 0.52f;
+
+        //--------------------第三镜贴地金色气浪--------------------
+        public bool stage3GroundWaveEnabled = true;
+        public bool stage3GroundWaveContinuousFlow = true;
+        public Texture2D stage3GroundWaveStyleTexture;
+        public Texture2D stage3GroundWaveControlTexture;
+        public Vector3 stage3GroundWaveOriginOffset = new Vector3(0f, -2.6f, 34f);
+        [Range(0f, 10f)] public float stage3GroundWaveCenterGap = 1.4f;
+        [Range(2f, 50f)] public float stage3GroundWaveWingWidth = 6.2f;
+        [Range(0.3f, 8f)] public float stage3GroundWaveInnerHeight = 1.5f;
+        [Range(2f, 25f)] public float stage3GroundWaveOuterHeight = 6.2f;
+        [Range(-10f, 12f)] public float stage3GroundWaveBaseLift = 0f;
+        [Range(0.5f, 3f)] public float stage3GroundWaveUpCurvePower = 1.65f;
+        [Range(0f, 80f)] public float stage3GroundWaveSweepForward = 32f;
+        [Range(-6f, 12f)] public float stage3GroundWaveCurlBack = 2.6f;
+        [Range(0.2f, 8f)] public float stage3GroundWaveBackLayerDepth = 1.6f;
+        [Range(0f, 1.5f)] public float stage3GroundWaveCrestSwell = 0.65f;
+        [Range(0.1f, 6f)] public float stage3GroundWaveSpeed = 1.35f;
+        [Range(0.3f, 4f)] public float stage3GroundWaveStyleTileU = 1.15f;
+        [Range(0.3f, 5f)] public float stage3GroundWaveNoiseTileU = 1.45f;
+        [Range(0f, 1f)] public float stage3GroundWaveStyleBalance = 0.5f;
+        [Range(0f, 1.5f)] public float stage3GroundWaveDistortStrength = 0.62f;
+        [Range(0f, 1.2f)] public float stage3GroundWaveErosionStrength = 0.42f;
+        [Range(0f, 1f)] public float stage3GroundWaveRegionMaskStrength = 0.28f;
+        [Range(0f, 1.5f)] public float stage3GroundWaveDetailStrength = 0.65f;
+        [Range(0.05f, 0.75f)] public float stage3GroundWaveCutThreshold = 0.30f;
+        [Range(0.015f, 0.35f)] public float stage3GroundWaveEdgeSoftness = 0.07f;
+        [Range(0f, 1.5f)] public float stage3GroundWaveDustFringeStrength = 0.45f;
+        [Range(0f, 2f)] public float stage3GroundWaveBottomEdgeNoise = 0.85f;
+        [ColorUsage(false, true)] public Color stage3GroundWaveCoreColor = new Color(1.30f, 1.15f, 0.84f, 1f);
+        public Color stage3GroundWaveMidColor = new Color(1.00f, 0.72f, 0.28f, 1f);
+        public Color stage3GroundWaveShadowColor = new Color(0.76f, 0.34f, 0.11f, 1f);
+        public Color stage3GroundWaveGroundEdgeColor = new Color(0.42f, 0.16f, 0.06f, 1f);
+        public Color stage3GroundWaveBackDustColor = new Color(0.92f, 0.56f, 0.34f, 1f);
+        [Range(0f, 1f)] public float stage3GroundWaveBackDustOpacity = 0.48f;
+        [Range(0f, 1f)] public float stage3GroundWaveOpacity = 0.94f;
+        [ColorUsage(false, true)] public Color stage3GroundWaveSunLightColor = new Color(2.20f, 1.72f, 0.98f, 1f);
+        [Range(0f, 8f)] public float stage3GroundWaveSunLightIntensity = 1.60f;
+        [Range(0f, 8f)] public float stage3GroundWaveSunRimStrength = 1.80f;
+        [Range(0.1f, 1.5f)] public float stage3GroundWaveSunWrap = 0.55f;
+        [Range(0.1f, 1.5f)] public float stage3GroundWaveBottomLightScale = 0.50f;
+        [Range(0.5f, 6f)] public float stage3GroundWaveTopLightScale = 1.85f;
+        [Range(0f, 0.75f)] public float stage3GroundWaveLightStartV = 0.18f;
+        [Range(0.4f, 4f)] public float stage3GroundWaveLightPower = 1.35f;
+        [Range(0.8f, 16f)] public float stage3GroundWaveMaxBrightness = 6.0f;
+        public bool stage3GroundWaveLinkMeteorHeight = true;
+        [Range(0f, 1.5f)] public float stage3GroundWaveMeteorHighLight = 0.48f;
+        [Range(0.5f, 8f)] public float stage3GroundWaveMeteorLowLight = 2.60f;
+        [Range(0.2f, 1.0f)] public float stage3GroundWaveMeteorHighY = 0.75f;
+        [Range(0.0f, 0.9f)] public float stage3GroundWaveMeteorLowY = 0.48f;
+        [Range(0.3f, 4f)] public float stage3GroundWaveMeteorLightPower = 1.15f;
+        [HideInInspector] public bool stage3GroundWaveHeightLinkInitialized;
+
+        public void EnsureStage3GroundWaveLighting()
+        {
+            if (stage3GroundWaveTopLightScale <= 0.001f && stage3GroundWaveBottomLightScale <= 0.001f)
+            {
+                stage3GroundWaveBottomLightScale = 0.50f;
+                stage3GroundWaveTopLightScale = 1.85f;
+                stage3GroundWaveLightStartV = 0.18f;
+                stage3GroundWaveLightPower = 1.35f;
+            }
+            if (!stage3GroundWaveHeightLinkInitialized)
+            {
+                stage3GroundWaveLinkMeteorHeight = true;
+                stage3GroundWaveMeteorHighLight = 0.48f;
+                stage3GroundWaveMeteorLowLight = 2.60f;
+                stage3GroundWaveMeteorHighY = 0.75f;
+                stage3GroundWaveMeteorLowY = 0.48f;
+                stage3GroundWaveMeteorLightPower = 1.15f;
+                stage3GroundWaveHeightLinkInitialized = true;
+            }
+        }
+
+        //--------------------第三镜背景陨石雨--------------------
+        public bool stage3BgRainEnabled = true;
+        public bool stage3BgRainContinuousFlow = true;
+        [HideInInspector] public bool stage3BgRainUseLayerCounts = false;
+        [HideInInspector] [Range(0, 48)] public int stage3BgRainMidCount = 20;
+        [HideInInspector] [Range(0, 64)] public int stage3BgRainFarCount = 30;
+        public int stage3BgRainSeed = 307;
+        [HideInInspector] [Range(0.1f, 4f)] public float stage3BgRainBrightness = 1.25f;
+        [HideInInspector] [Range(0f, 1f)] public float stage3BgRainOpacity = 0.88f;
+        [HideInInspector] public Color stage3BgRainMidTint = new Color(1.00f, 0.86f, 0.58f, 1f);
+        [HideInInspector] public Color stage3BgRainFarTint = new Color(0.92f, 0.66f, 0.42f, 1f);
+        [HideInInspector] [Range(0.1f, 3f)] public float stage3BgRainFallSpeed = 0.72f;
+        [HideInInspector] [Range(0.06f, 1.8f)] public float stage3BgRainWidthScale = 0.34f;
+        [HideInInspector] [Range(0.4f, 5f)] public float stage3BgRainLengthScale = 1.65f;
+        [HideInInspector] [Range(0.25f, 1.0f)] public float stage3BgRainHalfWidth = 0.62f;
+        [HideInInspector] [Range(0f, 18f)] public float stage3BgRainMaxTiltDeg = 4f;
+        [HideInInspector] [Range(1.02f, 1.8f)] public float stage3BgRainDepthMul = 1.15f;
+        public Stage3BgRainLayer stage3BgRainMid = Stage3BgRainLayer.DefaultMid;
+        public Stage3BgRainLayer stage3BgRainFar = Stage3BgRainLayer.DefaultFar;
+        [HideInInspector] public bool stage3BgRainLayersInitialized;
+
+        public void EnsureStage3RainLayers()
+        {
+            if (stage3BgRainLayersInitialized) return;
+            stage3BgRainMid = Stage3BgRainLayer.DefaultMid;
+            stage3BgRainFar = Stage3BgRainLayer.DefaultFar;
+            stage3BgRainLayersInitialized = true;
+        }
+
+        public Color stage3BgRainTrailTint = new Color(1f, 0.84f, 0.58f, 1f);
+        [Range(0.05f, 3f)] public float stage3BgRainTrailSpeed = 1f;
+        public bool stage3BgRainTrailEnabled = true;
+        [Range(0f, 1f)] public float stage3BgRainTrailRatio = 0.55f;
+        [Range(0.2f, 2.5f)] public float stage3BgRainTrailWidthScale = 0.75f;
+        [Range(0.2f, 2.5f)] public float stage3BgRainTrailLength = 1.15f;
+        [Range(0.1f, 3f)] public float stage3BgRainTrailBrightness = 0.85f;
+        [Range(0f, 1f)] public float stage3BgRainTrailOpacity = 0.62f;
+        [Range(0.8f, 6f)] public float stage3BgRainTrailFireScale = 2.4f;
         [Min(0f)] public float stage3StartTime = 5.07f;
         [Min(0f)] public float stage3EndTime = 7.0f;
         [Range(5f, 130f)] public float stage3ElevationStartDeg = 88f;

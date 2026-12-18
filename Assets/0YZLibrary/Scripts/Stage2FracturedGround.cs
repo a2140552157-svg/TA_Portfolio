@@ -89,6 +89,7 @@ internal sealed class Stage2FracturedGround
     readonly float[] arrival = new float[16];
     int count;
     static readonly int TimeId = Shader.PropertyToID("_FractureTime"), HeatId = Shader.PropertyToID("_BedHeat");
+    static readonly int GlowId = Shader.PropertyToID("_GroundGlow");
     static readonly int BoundsId = Shader.PropertyToID("_FgHoleBounds");
     static readonly Vector4 Hole = new Vector4(HalfW,Near,Far,10f);
     Vector3 Local(Vector3 world) => Quaternion.Inverse(rotation) * (world - origin);
@@ -252,18 +253,118 @@ internal sealed class Stage2FracturedGround
         renderer.renderingLayerMask = original.renderingLayerMask;
         return renderer;
     }
-    public bool Prepare(Transform ground,Transform parent,Vector3 cameraEnd,Vector3 forward,Material burstMaterial,BurstSequenceController.ImpactBurstStyle style)
+    GameObject root;
+    bool stage3;
+    float baseGlow;
+    Vector4 baseControls;
+    float slabLift = 1f;
+    static readonly int ControlsId = Shader.PropertyToID("_GroundControls"), LimitId = Shader.PropertyToID("_SlabLimitScale");
+
+    void SetSlabLift(float lift)
+    {
+        if (lift == slabLift) return;
+        slabLift = lift;
+        Vector4 controls = baseControls;
+        controls.z *= lift;
+        controls.w *= lift;
+        surface.SetVector(ControlsId, controls);
+        surface.SetFloat(LimitId, lift);
+    }
+
+    //--------------------二镜坑沿末态--------------------
+    readonly List<(Vector3 position, float size, float time, float seed, bool mid, Vector4 face)> ridgeHits = new List<(Vector3, float, float, float, bool, Vector4)>();
+    readonly List<MeshRenderer> heldRidges = new List<MeshRenderer>();
+    MaterialPropertyBlock ridgeBlock;
+    Material heldMaterial;
+    Texture heldNoise;
+    Vector4 heldTiming, heldShape, heldStyle, heldBaseSlab;
+
+    public void AddRidge(Vector3 position, float size, float time, float seed, bool mid, Vector4 face)
+    {
+        ridgeHits.Add((position, size, time, seed, mid, face));
+    }
+
+    void HideRidges()
+    {
+        if (!heldMaterial) return;
+        foreach (var renderer in heldRidges) if (renderer) renderer.enabled = false;
+        heldMaterial.SetVector("_SlabControls", heldBaseSlab);
+        heldMaterial = null;
+        heldNoise = null;
+    }
+
+    public void HoldRidges(float end, in BurstSequenceController.Stage2ImpactSettings cfg, bool peak, float lift, Mesh mesh, Material material, Texture noise)
+    {
+        if (!visible || !stage3 || !mesh || !material || lift <= 0f)
+        {
+            HideRidges();
+            return;
+        }
+        var style = cfg.burstStyle;
+        Vector4 timing = new Vector4(end, style.craterDuration, cfg.burstDuration, peak ? 1f : 0f);
+        Vector4 shape = new Vector4(style.ridgeScale, style.craterRadius * style.ridgeRadius, style.ridgeTilt, style.ridgeGlow);
+        Vector4 settings = new Vector4(style.ridgeHeight * lift, style.ridgeSpread, cfg.burstBrightness, cfg.burstDebris);
+        if (heldMaterial == material && heldNoise == noise && heldTiming == timing && heldShape == shape && heldStyle == settings) return;
+        heldMaterial = material;
+        heldNoise = noise;
+        heldTiming = timing;
+        heldShape = shape;
+        heldStyle = settings;
+        heldBaseSlab = new Vector4(style.ridgeHeight, style.ridgeSpread, 0f, 0f);
+        style.ridgeHeight *= lift;
+        BurstSequenceController.ConfigureRidgeMaterial(material, style, noise);
+        ridgeBlock ??= new MaterialPropertyBlock();
+        int used = 0;
+        foreach (var hit in ridgeHits)
+        {
+            float age = end - hit.time;
+            if (age <= 0f || age >= style.craterDuration) continue;
+            if (peak) age = Mathf.Min(age, style.craterDuration * 0.72f);
+            if (used == heldRidges.Count) heldRidges.Add(BurstSequenceController.CreateRidges("Held Impact Ridges", root.transform, mesh, material));
+            var renderer = heldRidges[used++];
+            renderer.transform.position = hit.position;
+            renderer.transform.localScale = Vector3.one * hit.size;
+            BurstSequenceController.SetImpactProperties(ridgeBlock, age, Mathf.Max(cfg.burstDuration, 0.05f), hit.seed, cfg, hit.mid, hit.face);
+            renderer.SetPropertyBlock(ridgeBlock);
+            renderer.enabled = true;
+        }
+        for (int j = used; j < heldRidges.Count; j++) heldRidges[j].enabled = false;
+    }
+
+
+    public bool CanHold(Transform ground) => visible && count > 0 && slabs && original && plane == ground && planeMatrix == ground.localToWorldMatrix;
+
+    public void HideStage3()
+    {
+        if (stage3) Hide();
+    }
+
+    public void HoldStage3(float end, float lavaTime, float glow, bool disableShadows, float lift)
+    {
+        if (!original || !ring || !slabs || !bed || count == 0) return;
+        if (burst) burst.SetVector(BoundsId, Vector4.zero);
+        burst = null;
+        stage3 = true;
+        SetSlabLift(lift);
+        var shadows = disableShadows ? ShadowCastingMode.Off : original.shadowCastingMode;
+        if (ring.shadowCastingMode != shadows) ring.shadowCastingMode = slabs.shadowCastingMode = shadows;
+        lava.SetFloat(GlowId, baseGlow * glow);
+        Evaluate(end, true, lavaTime);
+    }
+
+    public bool Prepare(Transform ground, Vector3 cameraEnd, Vector3 forward, Material burstMaterial, BurstSequenceController.ImpactBurstStyle style, Texture fire = null, Texture noise = null)
     {
         Hide();
+        ridgeHits.Clear();
         count = 0;
-        if (ground == null || parent == null || style.groundCrackWidth <= 0 || style.craterDuration <= 0 || style.craterRadius <= 0) return false;
+        if (ground == null || style.groundCrackWidth <= 0 || style.craterDuration <= 0 || (burstMaterial && style.craterRadius <= 0)) return false;
         if (!ground.TryGetComponent<MeshRenderer>(out var renderer) || !renderer.enabled || !ground.gameObject.activeInHierarchy) return false;
         if (!ground.TryGetComponent<MeshFilter>(out var filter) || !filter.sharedMesh || !filter.sharedMesh.isReadable) return false;
         Material mat = renderer.sharedMaterial;
         if (!mat || mat.shader.name != "YZ/GroundPBR" || ground.up.y < 0.99999f || forward.sqrMagnitude < 0.9f) return false;
         cameraEnd.y = ground.position.y;
         Quaternion basis = Quaternion.LookRotation(forward,Vector3.up);
-        if (!slabs || plane != ground || source != filter.sharedMesh || planeMatrix != ground.localToWorldMatrix || origin != cameraEnd || rotation != basis)
+        if (!slabs || plane != ground || source != filter.sharedMesh || planeMatrix != ground.localToWorldMatrix || (origin - cameraEnd).sqrMagnitude > 1e-6f || rotation != basis)
         {
             Dispose();
             var shader = Resources.Load<Shader>("Stage2FracturedGround");
@@ -274,21 +375,30 @@ internal sealed class Stage2FracturedGround
             if (!MapPlane(out var outer)) return false;
             surface = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
             lava = new Material(lavaShader) { hideFlags = HideFlags.HideAndDontSave };
+            root = new GameObject("Burst Fractured Ground") { hideFlags = HideFlags.HideAndDontSave };
+            if (root.scene != ground.gameObject.scene) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(root, ground.gameObject.scene);
+            Transform parent = root.transform;
             ring = Create(parent,BuildRing(outer),mat,true);
             bed = Create(parent,BuildBed(),lava,false);
             slabs = Create(parent,BuildSlabs(),surface,true);
         }
         burst = burstMaterial;
-        burst.SetVector("_FgHoleOrigin",new Vector4(origin.x,origin.z,forward.x,forward.z));
+        stage3 = !burstMaterial;
+        ring.shadowCastingMode = slabs.shadowCastingMode = stage3 ? ShadowCastingMode.Off : original.shadowCastingMode;
+        if (burst) burst.SetVector("_FgHoleOrigin",new Vector4(origin.x,origin.z,forward.x,forward.z));
         ring.sharedMaterial = mat;
         surface.CopyPropertiesFromMaterial(mat);
-        surface.SetVector("_GroundControls",new Vector4(style.groundCrackWidth,style.groundLavaGlow,style.ridgeHeight,style.ridgeTilt));
+        baseControls = new Vector4(style.groundCrackWidth, style.groundLavaGlow, style.ridgeHeight, style.ridgeTilt);
+        slabLift = 1f;
+        surface.SetVector(ControlsId, baseControls);
+        surface.SetFloat(LimitId, 1f);
         surface.SetFloat("_FractureDuration",style.craterDuration);
         surface.SetFloat("_WaveSpeed",Speed);
-        lava.SetTexture("_DomeFireTex",burst.GetTexture("_DomeFireTex"));
-        lava.SetTexture("_NoiseTex",burst.GetTexture("_NoiseTex"));
+        lava.SetTexture("_DomeFireTex",burst ? burst.GetTexture("_DomeFireTex") : fire ? fire : Texture2D.grayTexture);
+        lava.SetTexture("_NoiseTex",burst ? burst.GetTexture("_NoiseTex") : noise ? noise : Texture2D.grayTexture);
         lava.SetVector(BoundsId,Hole);
-        lava.SetFloat("_GroundGlow",style.groundLavaGlow);
+        baseGlow = style.groundLavaGlow;
+        lava.SetFloat(GlowId, baseGlow);
         return true;
     }
     public void AddWave(Vector3 hit,float time,float strength)
@@ -306,9 +416,9 @@ internal sealed class Stage2FracturedGround
         waves[i] = new Vector4(p.x,p.z,time,strength);
         count = Mathf.Min(count + 1,waves.Length);
     }
-    public void Evaluate(float time,bool active)
+    public void Evaluate(float time, bool active, float? lavaTime = null)
     {
-        if (!active || count == 0 || !original || !ring || !slabs || !bed || !burst || !plane.gameObject.activeInHierarchy)
+        if (!active || count == 0 || !original || !ring || !slabs || !bed || (!stage3 && !burst) || !plane.gameObject.activeInHierarchy)
         {
             Hide();
             return;
@@ -318,7 +428,7 @@ internal sealed class Stage2FracturedGround
             if (!original.enabled) return;
             surface.SetVectorArray("_ShockWaves",waves);
             surface.SetInt("_ShockWaveCount",count);
-            burst.SetVector(BoundsId,Hole);
+            if (burst) burst.SetVector(BoundsId,Hole);
             ring.enabled = slabs.enabled = bed.enabled = true;
             original.enabled = false;
             visible = true;
@@ -330,11 +440,19 @@ internal sealed class Stage2FracturedGround
             if (elapsed >= 0) heat = Mathf.Max(heat,waves[i].w * Mathf.Exp(-elapsed / 1.7f));
         }
         surface.SetFloat(TimeId,time);
-        lava.SetFloat(TimeId,time);
+        lava.SetFloat(TimeId, lavaTime ?? time);
         lava.SetFloat(HeatId,heat);
     }
     public void Hide()
     {
+        if (stage3)
+        {
+            HideRidges();
+            if (surface) SetSlabLift(1f);
+            if (original && ring && slabs) ring.shadowCastingMode = slabs.shadowCastingMode = original.shadowCastingMode;
+            stage3 = false;
+            count = 0;
+        }
         if (!visible) return;
         if (original) original.enabled = true;
         if (ring) ring.enabled = false;
@@ -360,6 +478,11 @@ internal sealed class Stage2FracturedGround
         Hide();
         count = 0;
         ReleaseMesh(ring); ReleaseMesh(slabs); ReleaseMesh(bed);
+        heldRidges.Clear();
+        ridgeHits.Clear();
+        Release(root);
+        root = null;
+        stage3 = false;
         Release(surface); Release(lava);
         ring = slabs = bed = original = null;
         surface = lava = burst = null;

@@ -65,7 +65,7 @@ public sealed partial class BurstSequenceController
 
     public void RestoreMeteorSwarm()
     {
-        fracturedGround.Dispose();
+        fracturedGround.Hide();
         rainTrailTime = -1f;
         trailSource = null;
         Array.Clear(rainBalls,0,rainBalls.Length);
@@ -87,18 +87,6 @@ public sealed partial class BurstSequenceController
             if (Application.isPlaying) Destroy(burstFireMaterial);
             else DestroyImmediate(burstFireMaterial);
             burstFireMaterial = null;
-        }
-        if (ridgeMesh != null)
-        {
-            if (Application.isPlaying) Destroy(ridgeMesh);
-            else DestroyImmediate(ridgeMesh);
-            ridgeMesh = null;
-        }
-        if (ridgeMaterial != null)
-        {
-            if (Application.isPlaying) Destroy(ridgeMaterial);
-            else DestroyImmediate(ridgeMaterial);
-            ridgeMaterial = null;
         }
         if (burstMesh != null)
         {
@@ -154,9 +142,9 @@ public sealed partial class BurstSequenceController
         lastSwarmLodStats = default;
     }
 
-    private void HideAllSwarmSlots()
+    private void HideAllSwarmSlots(bool keepFracturedGround = false)
     {
-        fracturedGround.Hide();
+        if (!keepFracturedGround) fracturedGround.Hide();
         foreach (var ps in rainBalls) if (ps != null) ps.Clear(false);
         foreach (var pool in rainTrails)
         {
@@ -380,25 +368,76 @@ public sealed partial class BurstSequenceController
         return track.Total;
     }
 
-    private void PrepareStage2Rain(FixedCameraBasis basis,FixedCameraBasis startBasis,int firstSlot,float start,float end,float impactStart,float impactEnd)
+    private bool TryGetRainBasis(out FixedCameraBasis basis, out FixedCameraBasis startBasis)
     {
-        HideAllSwarmSlots();
-        foreach (var pool in rainTrails) pool.capacity = 0;
+        basis = startBasis = default;
+        if (!TryGetCutPullbackControlPoints(out Camera camera,out rainCameraStart,out rainCameraControl,out rainCameraEnd,out Quaternion startRot,out Quaternion rotation,out float startFov)) return false;
+        basis = new FixedCameraBasis
+        {
+            origin = rainCameraEnd, forward = rotation * Vector3.forward, right = rotation * Vector3.right, up = rotation * Vector3.up,
+            tanHalfFov = Mathf.Tan(cameraCutPullback.targetFov * 0.5f * Mathf.Deg2Rad), aspect = Mathf.Max(0.1f,camera.aspect), ortho = camera.orthographic,
+            orthoSize = camera.orthographicSize, hasCamera = true
+        };
+        startBasis = basis;
+        startBasis.origin = rainCameraStart;
+        startBasis.forward = startRot * Vector3.forward;
+        startBasis.right = startRot * Vector3.right;
+        startBasis.up = startRot * Vector3.up;
+        startBasis.tanHalfFov = Mathf.Tan(startFov * 0.5f * Mathf.Deg2Rad);
+        return true;
+    }
+
+    // 直接跳至第三镜时仅复用近、中景轨迹数据，不创建陨石、爆炸材质或粒子。
+    private readonly List<SwarmSlot> groundPaths = new List<SwarmSlot>();
+    private const float RainShellLength = 17f;
+
+    private static float RainShellExtent(MeteorBowShock shock, bool templateHasShell, float radius, Vector3 size)
+    {
+        if (!shock && !templateHasShell) return 0f;
+        float length = shock ? shock.shellLength : RainShellLength;
+        return length * size.z * 1.32f + (shock ? shock.outerRadius : radius) * size.x * 1.5f;
+    }
+
+    private void PrepareStage2Rain(FixedCameraBasis basis,FixedCameraBasis startBasis,int firstSlot,float start,float end,float impactStart,float impactEnd, Transform groundOnly = null)
+    {
+        bool previewGround = groundOnly != null;
+        var slots = previewGround ? groundPaths : swarmSlots;
         Stage2RainSettings rain = Stage2Rain.settings;
+        Span<float> parentRatios = stackalloc float[previewGround ? rain.near.count : 0];
+        bool hasShell = false;
+        Vector3 baseScale = Vector3.one;
+        if (previewGround)
+        {
+            var template = Stage2Rain.templateOverride ? Stage2Rain.templateOverride : ResolveYHSmokeRoot();
+            if (template)
+            {
+                baseScale = MeteorBaseScale(template);
+                hasShell = template.GetComponentInChildren<MeteorBowShock>(true) != null;
+            }
+            while (slots.Count < rain.near.count + rain.mid.count) slots.Add(new SwarmSlot());
+        }
+        else
+        {
+            HideAllSwarmSlots();
+            foreach (var pool in rainTrails) pool.capacity = 0;
+        }
         int closeCount = Mathf.Clamp(rain.closeCount,0,rain.near.count), selected = 0;
         int margin = Mathf.Min(rain.near.count / 4,(rain.near.count - closeCount) / 2);
-        if (rainForeground != null) rainForeground.localScale = Vector3.one * rain.foregroundScale;
-        if (closeCount > 0 && rainClose == null)
-        {
-            rainClose = new GameObject("RainClose") { hideFlags = HideFlags.HideAndDontSave }.transform;
-            rainClose.SetParent(rainForeground,false);
-        }
-        if (rainClose != null) rainClose.localScale = Vector3.one * rain.closeRatio;
         float masterBrightness = Mathf.Max(0f,Stage2Rain.masterBrightness);
-        foreach (Material mat in rainSmokeMaterials.Values)
+        if (!previewGround)
         {
-            if (mat.HasProperty(FireAgeScaleId)) mat.SetFloat(FireAgeScaleId,3f / rain.fireDuration);
-            if (mat.HasProperty(RainBrightnessId)) mat.SetFloat(RainBrightnessId,masterBrightness);
+            if (rainForeground != null) rainForeground.localScale = Vector3.one * rain.foregroundScale;
+            if (closeCount > 0 && rainClose == null)
+            {
+                rainClose = new GameObject("RainClose") { hideFlags = HideFlags.HideAndDontSave }.transform;
+                rainClose.SetParent(rainForeground,false);
+            }
+            if (rainClose != null) rainClose.localScale = Vector3.one * rain.closeRatio;
+            foreach (Material mat in rainSmokeMaterials.Values)
+            {
+                if (mat.HasProperty(FireAgeScaleId)) mat.SetFloat(FireAgeScaleId,3f / rain.fireDuration);
+                if (mat.HasProperty(RainBrightnessId)) mat.SetFloat(RainBrightnessId,masterBrightness);
+            }
         }
         var cfg = Stage2Rain.impact;
         // 砸地槽位固定保留，静音砸地轨时不把这些陨石变成背景雨。
@@ -414,7 +453,7 @@ public sealed partial class BurstSequenceController
         int slotIndex = firstSlot, seed = rain.seed;
         Vector3 groundForward = Vector3.ProjectOnPlane(basis.forward,Vector3.up).normalized;
         Vector3 groundRight = Vector3.Cross(Vector3.up,groundForward);
-        for (int layer = 0; layer < 3; layer++)
+        for (int layer = 0; layer < (previewGround ? 2 : 3); layer++)
         {
             RainLayer settings = layer == 0 ? rain.near : layer == 1 ? rain.mid : rain.far;
             int layerCount = settings.count;
@@ -424,7 +463,12 @@ public sealed partial class BurstSequenceController
             for (int column = 0; column < layerCount; column++,slotIndex++)
             {
                 int index = column < (9 << layer) ? (12 + 9 * ((1 << layer) - 1)) + column : 100 + layer * 100 + column; // 固定各层随机序列，保留原构图
-                SwarmSlot slot = swarmSlots[slotIndex];
+                SwarmSlot slot = slots[slotIndex];
+                if (previewGround)
+                {
+                    slot.baseScale = baseScale;
+                    slot.isImpact = false;
+                }
                 float fraction = closeCount > 1 ? (float)selected / (closeCount - 1) : 0.5f;
                 bool close = layer == 0 && selected < closeCount && column == Mathf.RoundToInt(Mathf.Lerp(margin,layerCount - 1 - margin,fraction));
                 if (close) selected++;
@@ -435,7 +479,7 @@ public sealed partial class BurstSequenceController
                 if (slowMid) midSlow++;
                 float widthScale = layer == 2 ? 0.35f * rain.rainWidthScale : slowMid ? 0.64f * rain.rainWidthScale : midImpact ? 0.80f : 1f;
                 Vector4 tint = layer == 2 ? new Vector4(0.42f * rain.farTintBrightness,0.24f * rain.farTintBrightness,0.13f * rain.farTintBrightness,0.48f) : slowMid ? new Vector4(0.65f,0.49f,0.31f,0.72f) : midImpact ? new Vector4(0.90f,0.82f,0.76f,0.90f) : Vector4.one;
-                if (layer < 2)
+                if (!previewGround && layer < 2)
                 {
                     Transform parent = backMid ? swarmPoolRoot.transform : layer == 1 ? rainMid : close ? rainClose : rainForeground;
                     if (slot.root.parent != parent)
@@ -519,7 +563,7 @@ public sealed partial class BurstSequenceController
                 if (layer == 1) // 砸地仍按原中景轨迹计算前景缩放
                 {
                     float pathRadius = Mathf.Max(Vector3.Distance(cutPosition,startBasis.origin),Vector3.Distance(slot.rainTo,startBasis.origin));
-                    float shell = slot.bowShock != null ? slot.bowShock.shellLength * size.z * 1.32f + slot.bowShock.outerRadius * size.x * 1.5f : 0f;
+                    float shell = RainShellExtent(slot.bowShock, hasShell, rain.simpleMidRain ? settings.radius : settings.radius * 1.25f, size);
                     midExtent = Mathf.Max(midExtent,pathRadius + shell);
                 }
                 if (slowMid || layer == 2)
@@ -549,8 +593,13 @@ public sealed partial class BurstSequenceController
                 if (layer == 0 && meteor != null)
                 {
                     float path = Mathf.Max(Vector3.Distance(slot.rainFrom,startBasis.origin),Vector3.Distance(slot.rainTo,startBasis.origin));
-                    float shell = slot.bowShock != null ? slot.bowShock.shellLength * size.z * 1.32f + slot.bowShock.outerRadius * size.x * 1.5f : 0f;
+                    float shell = RainShellExtent(slot.bowShock, hasShell, settings.radius, size);
                     nearExtent = Mathf.Max(nearExtent,path + shell);
+                }
+                if (previewGround)
+                {
+                    if (layer == 0) parentRatios[column] = close ? rain.closeRatio : 1f;
+                    continue;
                 }
                 slot.root.rotation = Quaternion.LookRotation(slot.rainFrom - slot.rainTo,basis.forward); // 局部 -Z 指向飞行方向
                 slot.root.localScale = close ? size / rain.closeRatio : size; // 抵消父级缩放，保留实际尺寸
@@ -572,17 +621,17 @@ public sealed partial class BurstSequenceController
             midScale = Mathf.Min(1f,0.8f * clearance / Mathf.Max(1f,midExtent + cameraTravel));
             foregroundScale = Mathf.Min(foregroundScale,0.8f * clearance / Mathf.Max(1f,nearExtent + cameraTravel));
         }
-        if (rainMid != null) rainMid.localScale = Vector3.one * midScale;
+        if (!previewGround && rainMid != null) rainMid.localScale = Vector3.one * midScale;
         //--------------------沿原轨迹砸地--------------------
-        impactPlane = nearHits + midHits > 0 ? ResolveStage2ImpactGround() : null;
+        impactPlane = previewGround ? groundOnly : nearHits + midHits > 0 ? ResolveStage2ImpactGround() : null;
         preparedGroundY = impactPlane != null ? impactPlane.position.y : 0f;
-        if (nearHits + midHits > 0 && rainImpactGroup == null)
+        if (!previewGround && nearHits + midHits > 0 && rainImpactGroup == null)
         {
             rainImpactGroup = new GameObject("RainImpactGroup") { hideFlags = HideFlags.HideAndDontSave }.transform;
             rainImpactGroup.SetParent(swarmPoolRoot.transform,false);
         }
         float first = impactStart + Mathf.Max(0f,cfg.startOffset);
-        if (nearHits + midHits > 0 && cfg.burstEnabled && cfg.burstFireEnabled) PrepareBurstFire();
+        if (!previewGround && nearHits + midHits > 0 && cfg.burstEnabled && cfg.burstFireEnabled) PrepareBurstFire();
         float burstLead = cfg.burstEnabled ? 0.06f + (cfg.burstFireEnabled ? cfg.burstDuration * BurstFireDelay : 0f) : 0f;
         bool fillImpactClip = cfg.spawnDuration <= 0.001f;
         float spawnSpan = fillImpactClip ? Mathf.Max(0f,impactEnd - first) : cfg.spawnDuration;
@@ -615,7 +664,7 @@ public sealed partial class BurstSequenceController
             {
                 int column = ImpactColumn(j,columns,hits);
                 int index = layer == 0 ? column : rain.near.count + column;
-                SwarmSlot slot = swarmSlots[firstSlot + index];
+                SwarmSlot slot = slots[firstSlot + index];
                 int order = shuffled[j];
                 float phase = (order + SwarmHash01(seed,index,21) * 0.8f) / hits;
                 float duration = Mathf.Lerp(minFall,Mathf.Max(minFall,cfg.fallDurationRange.y),SwarmHash01(seed,index,22));
@@ -646,7 +695,8 @@ public sealed partial class BurstSequenceController
                 slot.impactHoldEndTime = Mathf.Min(impactEnd,slot.rainEndTime + Mathf.Max(cfg.trailFadeHold,0.08f));
                 slot.rainInitialSpeed = 1f;
                 slot.isImpact = true;
-                float scale = slot.root.parent.lossyScale.x * (layer == 0 ? Mathf.Max(0.05f,cfg.nearDistanceRatio) : 1f);
+                float parentScale = previewGround ? (layer == 0 ? foregroundScale * parentRatios[column] : midScale) : slot.root.parent.lossyScale.x;
+                float scale = parentScale * (layer == 0 ? Mathf.Max(0.05f,cfg.nearDistanceRatio) : 1f);
                 Vector3 cameraPos = RainCameraPosition(slot.rainStartTime);
                 Vector3 worldCut = cameraPos + (slot.rainCutPosition - cameraPos) * scale;
                 Vector3 spanVec = (slot.rainTo - slot.rainCutPosition) * scale;
@@ -666,12 +716,15 @@ public sealed partial class BurstSequenceController
                 if (layer == 0 && cfg.burstEnabled && cfg.closeFaceBurstCount > 0)
                 {
                     int rank = nearImpactOrder.Count;
-                    while (rank > 0 && swarmSlots[firstSlot + nearImpactOrder[rank - 1]].rainEndTime > slot.rainEndTime) rank--;
+                    while (rank > 0 && slots[firstSlot + nearImpactOrder[rank - 1]].rainEndTime > slot.rainEndTime) rank--;
                     nearImpactOrder.Insert(rank,index);
                 }
-                slot.root.SetParent(rainImpactGroup,false);
-                slot.root.localScale *= scale;
-                SetRainParticleSpace(slot,true);
+                if (!previewGround)
+                {
+                    slot.root.SetParent(rainImpactGroup,false);
+                    slot.root.localScale *= scale;
+                    SetRainParticleSpace(slot,true);
+                }
                 if (layer == 1)
                 {
                     // 深度顺序独立于发车顺序，每个距离段只放一颗。
@@ -692,7 +745,7 @@ public sealed partial class BurstSequenceController
         for (int band = 0; band < midPlaced; band++)
         {
             int index = midOrder[band], column = index - rain.near.count;
-            SwarmSlot slot = swarmSlots[firstSlot + index];
+            SwarmSlot slot = slots[firstSlot + index];
             float distT = (band + SwarmHash01(seed,index,31) * 0.85f + 0.075f) / midPlaced;
             float distance = Mathf.Lerp(minD,maxD,Mathf.Pow(distT,0.9f));
             float cell = (column + 0.5f) / rain.mid.count + (SwarmHash01(seed,index,32) - 0.5f) * 0.6f / midPlaced;
@@ -704,7 +757,7 @@ public sealed partial class BurstSequenceController
             float depth = Mathf.Max(1f,Vector3.Dot(center - hitCamPos,basis.forward));
             float halfW = (basis.ortho ? basis.orthoSize : depth * basis.tanHalfFov) * basis.aspect;
             slot.rainTo = center + groundRight * (screenX * halfW);
-            slot.root.localScale *= Mathf.Clamp(Mathf.Sqrt(distance / Mathf.Max(origDist,10f)),1f,1.85f);
+            if (!previewGround) slot.root.localScale *= Mathf.Clamp(Mathf.Sqrt(distance / Mathf.Max(origDist,10f)),1f,1.85f);
         }
         //--------------------按撞地时间由远及近推进--------------------
         int nearCount = nearImpactOrder.Count;
@@ -715,7 +768,7 @@ public sealed partial class BurstSequenceController
             float startDist = 0f;
             foreach (int index in nearImpactOrder)
             {
-                SwarmSlot slot = swarmSlots[firstSlot + index];
+                SwarmSlot slot = slots[firstSlot + index];
                 Vector3 delta = slot.rainTo - RainCameraPosition(slot.rainEndTime);
                 startDist += Vector3.ProjectOnPlane(delta,Vector3.up).magnitude;
             }
@@ -725,7 +778,7 @@ public sealed partial class BurstSequenceController
             for (int rank = 0; rank < nearCount; rank++)
             {
                 int index = nearImpactOrder[rank];
-                SwarmSlot slot = swarmSlots[firstSlot + index];
+                SwarmSlot slot = slots[firstSlot + index];
                 float p = nearCount == 1 ? 1f : (float)rank / (nearCount - 1);
                 float pull = Mathf.Pow(p,1.6f);
                 float baseDistance = startDist * Mathf.Pow(minDist / startDist,pull);
@@ -756,6 +809,29 @@ public sealed partial class BurstSequenceController
                 slot.rainTo = target;
             }
         }
+        for (int i = 0; i < rain.near.count + rain.mid.count; i++)
+        {
+            SwarmSlot slot = slots[firstSlot + i];
+            if (slot.isImpact && cfg.burstEnabled)
+            {
+                float size = cfg.burstRadius * slot.burstScale;
+                if (slot.burstScale <= 0f)
+                {
+                    Vector3 hitOffset = slot.rainTo - RainCameraPosition(slot.rainEndTime);
+                    float distanceScale = i >= rain.near.count
+                        ? Mathf.Lerp(1.05f,Mathf.Max(1f,cfg.midFarScale),Mathf.InverseLerp(minD,maxD,Vector3.Dot(hitOffset,groundForward)))
+                        : Mathf.Lerp(1f,1.35f,Mathf.InverseLerp(15f,100f,hitOffset.magnitude));
+                    size = cfg.burstRadius * Mathf.Lerp(0.9f,1.18f,SwarmHash01(seed,i,24)) * distanceScale;
+                }
+                slot.ridgeSize = size;
+                slot.burstSeed = SwarmHash01(seed, i, 25);
+            }
+        }
+        if (previewGround)
+        {
+            PrepareGroundWaves(groundOnly, groundForward, slots, firstSlot, null);
+            return;
+        }
         // 轨迹和父级缩放确定后，在粒子模拟空间中计算烟尾间距。
         for (int i = 0; i < rain.near.count + rain.mid.count; i++)
         {
@@ -776,19 +852,7 @@ public sealed partial class BurstSequenceController
                 slot.rainFrom = slot.rainTo - dir * pathLen;
                 slot.root.rotation = Quaternion.LookRotation(slot.rainFrom - slot.rainTo,basis.forward);
             }
-            if (slot.isImpact && cfg.burstEnabled)
-            {
-                float size = cfg.burstRadius * slot.burstScale;
-                if (slot.burstScale <= 0f)
-                {
-                    Vector3 hitOffset = slot.rainTo - RainCameraPosition(slot.rainEndTime);
-                    float distanceScale = i >= rain.near.count
-                        ? Mathf.Lerp(1.05f,Mathf.Max(1f,cfg.midFarScale),Mathf.InverseLerp(minD,maxD,Vector3.Dot(hitOffset,groundForward)))
-                        : Mathf.Lerp(1f,1.35f,Mathf.InverseLerp(15f,100f,hitOffset.magnitude));
-                    size = cfg.burstRadius * Mathf.Lerp(0.9f,1.18f,SwarmHash01(seed,i,24)) * distanceScale;
-                }
-                PrepareImpactBurst(slot,size,SwarmHash01(seed,i,25));
-            }
+            if (slot.isImpact && cfg.burstEnabled) PrepareImpactBurst(slot, slot.ridgeSize, slot.burstSeed);
             if (!slot.drawTrail) continue;
             var main = trailSource.main;
             bool midTrail = i >= rain.near.count;
@@ -856,19 +920,9 @@ public sealed partial class BurstSequenceController
             burstMaterial.SetMatrix("_RidgeBends",bends);
             if (ridgeMaterial != null)
             {
-                ridgeMaterial.SetTexture("_NoiseTex",textures.impactBurstNoise != null ? textures.impactBurstNoise : Texture2D.grayTexture);
-                ridgeMaterial.SetVector("_BurstRidge",new Vector4(style.ridgeScale,style.craterRadius * style.ridgeRadius,style.ridgeTilt,style.ridgeGlow));
-                ridgeMaterial.SetFloat("_RidgeDuration",Mathf.Max(style.craterDuration,0.2f));
-                ridgeMaterial.SetVector("_SlabControls",new Vector4(style.ridgeHeight,style.ridgeSpread,0f,0f));
+                ConfigureRidgeMaterial(ridgeMaterial, style, textures.impactBurstNoise);
             }
-            if (fracturedGround.Prepare(impactPlane,rainImpactGroup,rainCameraEnd,groundForward,burstMaterial,style))
-            {
-                for (int j = 0; j < rain.near.count + rain.mid.count; j++)
-                {
-                    var source = swarmSlots[firstSlot + j];
-                    if (source.isImpact) fracturedGround.AddWave(source.rainTo,source.rainEndTime,j < rain.near.count ? 1f : 0.78f);
-                }
-            }
+            PrepareGroundWaves(impactPlane, groundForward, swarmSlots, firstSlot, burstMaterial);
             var wave = style.wave;
             burstMaterial.SetVector("_WaveControls",new Vector4(wave.brightness,wave.rimBrightness,wave.coolStart,wave.coolEnd));
             burstMaterial.SetVector("_WaveStart",wave.waveStart);
@@ -918,7 +972,7 @@ public sealed partial class BurstSequenceController
                     rainShockMaterials[layer] = new Material(source) { hideFlags = HideFlags.HideAndDontSave, enableInstancing = true, renderQueue = source.renderQueue + 2 - layer };
                 shockRenderer.sharedMaterial = rainShockMaterials[layer];
             }
-            slot.bowShock.shellLength = 17f;
+            slot.bowShock.shellLength = RainShellLength;
             slot.bowShock.tailFlare = 0.16f;
         }
         if (layer == 0 && slot.fragments != null)
@@ -1213,6 +1267,21 @@ public sealed partial class BurstSequenceController
         }
     }
 
+    private void PrepareGroundWaves(Transform ground, Vector3 forward, List<SwarmSlot> slots, int firstSlot, Material burst)
+    {
+        var track = Stage2Rain;
+        var rain = track.settings;
+        if (!fracturedGround.Prepare(ground, rainCameraEnd, forward, burst, track.impact.burstStyle, track.impactBurstDomeFire, track.impactBurstNoise)) return;
+        for (int j = 0; j < rain.near.count + rain.mid.count; j++)
+        {
+            var source = slots[firstSlot + j];
+            if (!source.isImpact) continue;
+            bool mid = j >= rain.near.count;
+            fracturedGround.AddWave(source.rainTo, source.rainEndTime, mid ? 0.78f : 1f);
+            fracturedGround.AddRidge(source.rainTo, source.ridgeSize, source.rainEndTime, source.burstSeed, mid, source.closeFaceParams);
+        }
+    }
+
     private Vector3 RainCameraPosition(float timeSec)
     {
         float u = Mathf.Clamp01((timeSec - cameraCutPullback.startTime) / Mathf.Max(cameraCutPullback.endTime - cameraCutPullback.startTime,0.0001f));
@@ -1238,19 +1307,7 @@ public sealed partial class BurstSequenceController
         bool refreshRain = !stage2RainPrepared || preparedRainSeed != track.settings.seed || preparedRainStart != start || preparedRainEnd != end || preparedImpactStart != impactStart || preparedImpactEnd != impactEnd || (impactPlane != null && preparedGroundY != impactPlane.position.y);
         if (refreshRain)
         {
-            if (!TryGetCutPullbackControlPoints(out Camera camera,out rainCameraStart,out rainCameraControl,out rainCameraEnd,out Quaternion startRot,out Quaternion rotation,out float startFov)) return;
-            FixedCameraBasis basis = new FixedCameraBasis
-            {
-                origin = rainCameraEnd, forward = rotation * Vector3.forward, right = rotation * Vector3.right, up = rotation * Vector3.up,
-                tanHalfFov = Mathf.Tan(cameraCutPullback.targetFov * 0.5f * Mathf.Deg2Rad), aspect = Mathf.Max(0.1f,camera.aspect), ortho = camera.orthographic,
-                orthoSize = camera.orthographicSize, hasCamera = true
-            };
-            FixedCameraBasis startBasis = basis;
-            startBasis.origin = rainCameraStart;
-            startBasis.forward = startRot * Vector3.forward;
-            startBasis.right = startRot * Vector3.right;
-            startBasis.up = startRot * Vector3.up;
-            startBasis.tanHalfFov = Mathf.Tan(startFov * 0.5f * Mathf.Deg2Rad);
+            if (!TryGetRainBasis(out var basis, out var startBasis)) return;
             PrepareStage2Rain(basis,startBasis,firstSlot,start,end,impactStart,impactEnd);
             preparedImpactStart = impactStart;
             preparedImpactEnd = impactEnd;

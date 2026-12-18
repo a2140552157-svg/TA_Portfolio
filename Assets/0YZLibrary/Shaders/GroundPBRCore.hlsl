@@ -12,6 +12,7 @@
             #if defined(FRACTURED_GROUND)
                 float4 _ShockWaves[16], _GroundControls;
                 float _ShockWaveCount, _FractureTime, _FractureDuration, _WaveSpeed;
+                float _SlabLimitScale;
             #endif
         CBUFFER_END
         struct Attributes
@@ -74,7 +75,7 @@
             float2 axis = direction + drift * (0.15 + crack * 0.42);
             axis *= rsqrt(max(dot(axis,axis),0.0001));
             // 保持 XZ 在原凸多边形内部，沿倾斜平面求高，侧壁垂直挤出
-            float2 slope = axis * min(tan(angle),0.52 / max(0.1,v.edge.z)) * opening * guard;
+            float2 slope = axis * min(tan(angle),0.52 * max(1.0, _SlabLimitScale) / max(0.1,v.edge.z)) * opening * guard;
             float offset = lerp(-0.18,0.14,frac(v.shape.x * 5.37)) * _GroundControls.z;
             v.positionOS.xz = v.center + rel;
             v.positionOS.y += dot(slope,rel) + guard * (opening * offset + v.shape.y * 0.025 * clamp(shake,-1,1));

@@ -242,6 +242,30 @@ public sealed partial class BurstSequenceController : MonoBehaviour
     [Header("Meteor Descent Post-Process (URP Reuse Pass 1)")]
     public MeteorDescentPostTrack meteorDescentPost = new MeteorDescentPostTrack();
     public MeteorDescentPostTrack giantMeteorDescentPost = new MeteorDescentPostTrack { enabled = false, startTime = 3.06f, endTime = 4.79f };
+    public MeteorDescentPostTrack stage3DescentPost;
+    public bool stage3PostCustomTiming;
+    [SerializeField, HideInInspector] private bool stage3PostInitialized;
+
+    public void EnsureStage3Post()
+    {
+        if (stage3PostInitialized && stage3DescentPost != null) return;
+        CopyStage3Post();
+        stage3DescentPost.enabled = giantMeteor == null || giantMeteor.stage3ReuseDescentPost;
+        stage3DescentPost.exposureBoost *= 0.85f;
+        stage3DescentPost.warmWashIntensity *= 0.85f;
+    }
+
+    public void CopyStage3Post()
+    {
+        var old = stage3DescentPost;
+        var source = giantMeteorDescentPost ?? new MeteorDescentPostTrack();
+        stage3DescentPost = JsonUtility.FromJson<MeteorDescentPostTrack>(JsonUtility.ToJson(source)); // 曲线独立，保留第三镜窗口。
+        stage3DescentPost.enabled = !stage3PostInitialized || old == null || old.enabled;
+        stage3DescentPost.startTime = stage3PostInitialized && old != null ? old.startTime : giantMeteor?.stage3StartTime ?? 0f;
+        stage3DescentPost.endTime = stage3PostInitialized && old != null ? old.endTime : giantMeteor?.stage3EndTime ?? totalDuration;
+        stage3PostInitialized = true;
+    }
+
 
     // Shader Property IDs（零字符串 GC；各 Shader 已移除多余自播/循环开关，单轨每帧仅写入 1 个浮点进度）
     private static readonly int IdProgress = Shader.PropertyToID("_Progress");
@@ -338,7 +362,7 @@ public sealed partial class BurstSequenceController : MonoBehaviour
         public float impactGroundY, impactHoldEndTime;
         public Renderer[] bodyRenderers;
         public MeshRenderer burst, burstRidges;
-        public float burstSeed, burstScale, fireRadius;
+        public float burstSeed, burstScale, fireRadius, ridgeSize;
         public Vector4 closeFaceParams;
         public bool burstFireEmitted;
     }
@@ -379,6 +403,8 @@ public sealed partial class BurstSequenceController : MonoBehaviour
 
     private void OnEnable()
     {
+        EnsureStage3Post();
+        giantMeteor?.EnsureStage3RainLayers();
         validationPending = false;
         searchedFallbackMeteorRoot = false;
         cachedFallbackMeteorRoot = null;
@@ -433,10 +459,13 @@ public sealed partial class BurstSequenceController : MonoBehaviour
 
     private void OnDisable()
     {
-        fracturedGround.Hide();
+        fracturedGround.Dispose();
+        ReleaseRidgeResources();
         ClearImpactPostIfActive();
         CleanupStage3Bloom();
         stage3RadialWind.Dispose();
+        stage3GroundWave.Dispose();
+        stage3BgRain.Dispose();
 #if UNITY_EDITOR
         isPlayingInEditor = false;
         EditorApplication.update -= EditorTick;
@@ -452,9 +481,13 @@ public sealed partial class BurstSequenceController : MonoBehaviour
 
     private void OnDestroy()
     {
+        fracturedGround.Dispose();
+        ReleaseRidgeResources();
         ClearImpactPostIfActive();
         CleanupStage3Bloom();
         stage3RadialWind.Dispose();
+        stage3GroundWave.Dispose();
+        stage3BgRain.Dispose();
 #if UNITY_EDITOR
         UnregisterEditorCameraSafetyCallbacks();
 #endif
@@ -510,14 +543,12 @@ public sealed partial class BurstSequenceController : MonoBehaviour
         if (isPlayingRuntime)
         {
             AdvanceStage3WindFlow(Time.unscaledDeltaTime);
+            AdvanceStage3GroundWaveFlow(Time.unscaledDeltaTime);
+            AdvanceStage3BgRainFlow(Time.unscaledDeltaTime);
             AdvanceTime(Time.deltaTime * playbackSpeed);
             Evaluate(currentTime);
         }
-        else if (IsStage3WindContinuousActive())
-        {
-            AdvanceStage3WindFlow(Time.unscaledDeltaTime);
-            stage3RadialWind.SetWindTime(stage3WindFlowTime);
-        }
+        else UpdatePausedStage3Flow(Time.unscaledDeltaTime);
     }
 
     private void LateUpdate()
@@ -729,10 +760,15 @@ public sealed partial class BurstSequenceController : MonoBehaviour
         RestoreCameraRecoil();
         EvaluateMeteorEmergence(timeSec);
         EvaluateYHSmoke(timeSec);
-        EvaluateMeteorSwarm(timeSec);
-        bool inStage3Window = giantMeteor != null && giantMeteor.enabled && giantMeteor.stage3Enabled
-            && (Application.isPlaying || (previewInEditMode && giantMeteor.previewInEditMode))
-            && timeSec >= giantMeteor.stage3StartTime - 0.0001f && timeSec <= Mathf.Max(giantMeteor.stage3EndTime, giantMeteor.stage3StartTime + 0.05f) + 0.0001f;
+        bool inStage3Window = IsInStage3Window(timeSec);
+        if (!inStage3Window)
+        {
+            stage3Plane = null;
+            fracturedGround.HideStage3();
+            EvaluateMeteorSwarm(timeSec);
+        }
+        else if (!stage3SwarmSuppressed) HideAllSwarmSlots(giantMeteor.stage3ReuseGround);
+        stage3SwarmSuppressed = inStage3Window;
         bool useGiantMeteorPost = !inStage3Window && IsMeteorPostInWindow(giantMeteorDescentPost, timeSec);
         if (!inStage3Window && !useGiantMeteorPost)
         {
@@ -742,18 +778,29 @@ public sealed partial class BurstSequenceController : MonoBehaviour
         EvaluateCameraRecoil(timeSec);
         // 屏幕空间巨型陨石在相机震退之后刷新，确保震退/FOV变化时依旧 0 延迟死锁云洞正中
         EvaluateGiantMeteor(timeSec);
-        if (inStage3Window) ClearOnlyMeteorDescentPost();
+        if (inStage3Window)
+        {
+            EnsureStage3Post();
+            var post = stage3DescentPost;
+            float start = stage3PostCustomTiming ? post.startTime : giantMeteor.stage3StartTime;
+            float end = stage3PostCustomTiming ? post.endTime : Mathf.Max(start + 0.05f, giantMeteor.stage3EndTime);
+            if (post.enabled && (Application.isPlaying || post.previewInEditMode) && timeSec >= start && timeSec <= end && giantMeteor.stage3PostIntensity > 0.001f)
+                EvaluateMeteorDescentPost(timeSec, post, true, start, end, Mathf.Clamp(giantMeteor.stage3PostIntensity, 0f, 1.5f));
+            else ClearOnlyMeteorDescentPost();
+        }
         else if (useGiantMeteorPost) EvaluateMeteorDescentPost(timeSec, giantMeteorDescentPost, true); // 先更新巨型陨石位置，再取后处理中心。
         UpdateStage3Bloom(inStage3Window);
+        Vector3 stage3Position = default, stage3Forward = default;
+        Camera stage3Cam = inStage3Window ? UpdateStage3Ground(timeSec, out stage3Position, out stage3Forward) : null;
         if (inStage3Window && giantMeteor.stage3WindEnabled)
         {
-            Camera cam = ResolveRecoilCamera() ?? Camera.main;
+            Camera cam = stage3Cam;
             if (cam != null)
             {
                 float s3Start = giantMeteor.stage3StartTime, s3End = Mathf.Max(giantMeteor.stage3EndTime, s3Start + 0.05f);
                 float localTime = Mathf.Max(0f, timeSec - s3Start), progress = Mathf.Clamp01(localTime / (s3End - s3Start));
                 bool continuousFlow = giantMeteor.stage3WindContinuousFlow;
-                stage3RadialWind.Update(this, cam, continuousFlow ? stage3WindFlowTime : localTime, continuousFlow ? Mathf.Max(progress, 0.08f) : progress, new Stage3RadialWind.Config
+                stage3RadialWind.Update(this, cam, stage3Position, stage3Forward, continuousFlow ? stage3WindFlowTime : localTime, continuousFlow ? Mathf.Max(progress, 0.08f) : progress, new Stage3RadialWind.Config
                 {
                     texture = giantMeteor.stage3WindTexture,
                     noiseTexture = giantMeteor.stage3WindNoiseTexture,
@@ -768,7 +815,6 @@ public sealed partial class BurstSequenceController : MonoBehaviour
                     flattenAmount = giantMeteor.stage3WindFlattenAmount,
                     speed = continuousFlow ? 1f : giantMeteor.stage3WindSpeed,
                     wideTileU = giantMeteor.stage3WindWideTileU,
-                    fineTileU = giantMeteor.stage3WindFineTileU,
                     wideStrength = giantMeteor.stage3WindWideStrength,
                     cloudStrength = giantMeteor.stage3WindCloudStrength,
                     detailStrength = giantMeteor.stage3WindDetailStrength,
@@ -783,11 +829,207 @@ public sealed partial class BurstSequenceController : MonoBehaviour
             else stage3RadialWind.Hide();
         }
         else stage3RadialWind.Hide();
+
+        if (inStage3Window && giantMeteor.stage3GroundWaveEnabled)
+        {
+            giantMeteor.EnsureStage3GroundWaveLighting();
+            Camera cam = stage3Cam;
+            float localTime = Mathf.Max(0f, timeSec - giantMeteor.stage3StartTime);
+            float progress = Mathf.Clamp01(localTime / Mathf.Max(0.05f, giantMeteor.stage3EndTime - giantMeteor.stage3StartTime));
+            bool continuousWave = giantMeteor.stage3GroundWaveContinuousFlow;
+            stage3GroundWave.Update(this, cam, stage3Position, stage3Forward, ResolveGiantMeteor(), continuousWave ? stage3GroundWaveFlowTime : localTime, continuousWave ? Mathf.Max(progress, 0.12f) : progress, new Stage3GroundWave.Config
+            {
+                styleTexture = giantMeteor.stage3GroundWaveStyleTexture,
+                controlTexture = giantMeteor.stage3GroundWaveControlTexture,
+                originOffset = giantMeteor.stage3GroundWaveOriginOffset,
+                centerGap = giantMeteor.stage3GroundWaveCenterGap,
+                wingWidth = giantMeteor.stage3GroundWaveWingWidth,
+                innerHeight = giantMeteor.stage3GroundWaveInnerHeight,
+                outerHeight = giantMeteor.stage3GroundWaveOuterHeight,
+                baseLift = giantMeteor.stage3GroundWaveBaseLift,
+                upCurvePower = giantMeteor.stage3GroundWaveUpCurvePower,
+                sweepForward = giantMeteor.stage3GroundWaveSweepForward,
+                curlBack = giantMeteor.stage3GroundWaveCurlBack,
+                backLayerDepth = giantMeteor.stage3GroundWaveBackLayerDepth,
+                crestSwell = giantMeteor.stage3GroundWaveCrestSwell,
+                speed = continuousWave ? 1f : giantMeteor.stage3GroundWaveSpeed,
+                styleTileU = giantMeteor.stage3GroundWaveStyleTileU,
+                noiseTileU = giantMeteor.stage3GroundWaveNoiseTileU,
+                styleBalance = giantMeteor.stage3GroundWaveStyleBalance,
+                distortStrength = giantMeteor.stage3GroundWaveDistortStrength,
+                erosionStrength = giantMeteor.stage3GroundWaveErosionStrength,
+                regionMaskStrength = giantMeteor.stage3GroundWaveRegionMaskStrength,
+                detailStrength = giantMeteor.stage3GroundWaveDetailStrength,
+                cutThreshold = giantMeteor.stage3GroundWaveCutThreshold,
+                edgeSoftness = giantMeteor.stage3GroundWaveEdgeSoftness,
+                dustFringeStrength = giantMeteor.stage3GroundWaveDustFringeStrength,
+                bottomEdgeNoise = giantMeteor.stage3GroundWaveBottomEdgeNoise,
+                coreColor = giantMeteor.stage3GroundWaveCoreColor,
+                midColor = giantMeteor.stage3GroundWaveMidColor,
+                shadowColor = giantMeteor.stage3GroundWaveShadowColor,
+                groundEdgeColor = giantMeteor.stage3GroundWaveGroundEdgeColor,
+                backDustColor = giantMeteor.stage3GroundWaveBackDustColor,
+                backDustOpacity = giantMeteor.stage3GroundWaveBackDustOpacity,
+                opacity = giantMeteor.stage3GroundWaveOpacity,
+                sunLightColor = giantMeteor.stage3GroundWaveSunLightColor,
+                sunLightIntensity = giantMeteor.stage3GroundWaveSunLightIntensity,
+                sunRimStrength = giantMeteor.stage3GroundWaveSunRimStrength,
+                sunWrap = giantMeteor.stage3GroundWaveSunWrap,
+                bottomLightScale = giantMeteor.stage3GroundWaveBottomLightScale,
+                topLightScale = giantMeteor.stage3GroundWaveTopLightScale,
+                lightStartV = giantMeteor.stage3GroundWaveLightStartV,
+                lightPower = giantMeteor.stage3GroundWaveLightPower,
+                linkMeteorHeight = giantMeteor.stage3GroundWaveLinkMeteorHeight,
+                meteorHighLight = giantMeteor.stage3GroundWaveMeteorHighLight,
+                meteorLowLight = giantMeteor.stage3GroundWaveMeteorLowLight,
+                meteorHighY = giantMeteor.stage3GroundWaveMeteorHighY,
+                meteorLowY = giantMeteor.stage3GroundWaveMeteorLowY,
+                meteorLightPower = giantMeteor.stage3GroundWaveMeteorLightPower,
+                maxBrightness = giantMeteor.stage3GroundWaveMaxBrightness,
+            });
+        }
+        else stage3GroundWave.Hide();
+
+        if (inStage3Window && giantMeteor.stage3BgRainEnabled)
+        {
+            Camera cam = ResolveRecoilCamera() ?? Camera.main;
+            giantMeteor.EnsureStage3RainLayers();
+            var track = Stage2Rain;
+            var rain = track.settings;
+            Transform template = track.templateOverride ? track.templateOverride : ResolveYHSmokeRoot();
+            ParticleSystem trailSource = null;
+            if (template && giantMeteor.stage3BgRainTrailEnabled && giantMeteor.stage3BgRainTrailRatio > 0.001f && giantMeteor.stage3BgRainTrailOpacity > 0.001f)
+            {
+                Transform smoke = track.rainSmokeSource;
+                if (!smoke || smoke == template || !smoke.TryGetComponent(out trailSource))
+                {
+                    smoke = template.Find("Prefab_Smoke_Normal_Based_Lit_2");
+                    if (smoke) smoke.TryGetComponent(out trailSource);
+                }
+            }
+            float localTime = Mathf.Max(0f, timeSec - giantMeteor.stage3StartTime);
+            float progress = Mathf.Clamp01(localTime / Mathf.Max(0.05f, giantMeteor.stage3EndTime - giantMeteor.stage3StartTime));
+            bool continuousRain = giantMeteor.stage3BgRainContinuousFlow;
+            stage3BgRain.Update(this, cam, ResolveGiantMeteor(), template, trailSource, continuousRain ? stage3BgRainFlowTime : localTime,
+                continuousRain ? Mathf.Max(progress, 0.12f) : progress, new Stage3BackgroundRain.Config
+            {
+                midLayer = giantMeteor.stage3BgRainMid,
+                farLayer = giantMeteor.stage3BgRainFar,
+                midBaseScale = rain.mid.scale,
+                farBaseScale = rain.far.scale,
+                seed = giantMeteor.stage3BgRainSeed,
+                continuous = continuousRain,
+                trailTint = giantMeteor.stage3BgRainTrailTint,
+                trailSpeed = giantMeteor.stage3BgRainTrailSpeed,
+                trailEnabled = giantMeteor.stage3BgRainTrailEnabled,
+                trailRatio = giantMeteor.stage3BgRainTrailRatio,
+                trailWidthScale = giantMeteor.stage3BgRainTrailWidthScale,
+                trailLength = giantMeteor.stage3BgRainTrailLength,
+                trailBrightness = giantMeteor.stage3BgRainTrailBrightness,
+                trailOpacity = giantMeteor.stage3BgRainTrailOpacity,
+                trailFireScale = giantMeteor.stage3BgRainTrailFireScale,
+            });
+        }
+        else stage3BgRain.Hide();
     }
 
     private UnityEngine.Rendering.Volume stage3BloomVolume;
     private readonly Stage3RadialWind stage3RadialWind = new Stage3RadialWind();
     private float stage3WindFlowTime;
+    private readonly Stage3GroundWave stage3GroundWave = new Stage3GroundWave();
+    private float stage3GroundWaveFlowTime;
+    public float Stage3WaveMeteorBottomY => stage3GroundWave.LastMeteorBottomY;
+    public float Stage3WaveMeteorLightMul => stage3GroundWave.LastMeteorLightMul;
+    private readonly Stage3BackgroundRain stage3BgRain = new Stage3BackgroundRain();
+    private float stage3BgRainFlowTime;
+    private bool stage3SwarmSuppressed;
+    private Transform stage3Plane;
+    private float Stage3Progress(float time) => Mathf.Clamp01((time - giantMeteor.stage3StartTime) / Mathf.Max(0.05f, giantMeteor.stage3EndTime - giantMeteor.stage3StartTime));
+
+    private Camera UpdateStage3Ground(float time, out Vector3 position, out Vector3 forward)
+    {
+        Camera cam = stage3StableCamera ? stage3StableCamera : ResolveRecoilCamera() ?? Camera.main;
+        position = stage3StableCamera ? stage3StablePosition : cam ? cam.transform.position : Vector3.zero;
+        forward = stage3StableCamera ? stage3StableForward : cam ? Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized : Vector3.forward;
+        if (forward.sqrMagnitude < 1e-6f) forward = Vector3.forward;
+        var gm = giantMeteor;
+        if (!cam || !gm.stage3ReuseGround)
+        {
+            fracturedGround.Hide();
+            return cam;
+        }
+        GetStage2ImpactRange(out float impactStart, out float impactEnd);
+        var rain = Stage2Rain;
+        Transform ground = rain.impactGround ? rain.impactGround : meteorSwarm?.rainGround;
+        if (!ground)
+        {
+            if (!stage3Plane) stage3Plane = ResolveStage2ImpactGround();
+            ground = stage3Plane;
+        }
+        if (!ground || !rain.impact.enabled || !rain.impact.burstEnabled || rain.ImpactCount == 0 || rain.impact.burstStyle.groundCrackWidth <= 0f)
+        {
+            fracturedGround.Hide();
+            return cam;
+        }
+        if (!fracturedGround.CanHold(ground) || preparedRainSeed != rain.settings.seed || preparedImpactStart != impactStart || preparedImpactEnd != impactEnd)
+        {
+            fracturedGround.Hide();
+            if (!TryGetRainBasis(out var basis, out var startBasis)) return cam;
+            GetStage2RainRange(out float start, out float end);
+            PrepareStage2Rain(basis, startBasis, 0, start, end, impactStart, impactEnd, ground);
+            preparedRainSeed = rain.settings.seed;
+            preparedImpactStart = impactStart;
+            preparedImpactEnd = impactEnd;
+        }
+        var style = rain.impact.burstStyle;
+        bool keepRidges = gm.stage3KeepRidges && style.ridgeScale > 0.001f && style.craterRadius > 0.001f && EnsureRidgeResources();
+        fracturedGround.HoldStage3(impactEnd, gm.stage3LavaFlow ? time : impactEnd, gm.stage3LavaGlow, gm.stage3DisableGroundShadows, gm.stage3SlabLift);
+        fracturedGround.HoldRidges(impactEnd, rain.impact, gm.stage3PeakRidges, gm.stage3RidgeLift, ridgeMesh, keepRidges ? ridgeMaterial : null, rain.impactBurstNoise);
+        return cam;
+    }
+
+
+    private bool IsInStage3Window(float timeSec) => giantMeteor != null && giantMeteor.enabled && giantMeteor.stage3Enabled
+            && (Application.isPlaying || (previewInEditMode && giantMeteor.previewInEditMode))
+            && timeSec >= giantMeteor.stage3StartTime - 0.0001f && timeSec <= Mathf.Max(giantMeteor.stage3EndTime, giantMeteor.stage3StartTime + 0.05f) + 0.0001f;
+
+    private bool IsStage3BgRainContinuousActive() =>
+        giantMeteor != null && giantMeteor.stage3BgRainEnabled && giantMeteor.stage3BgRainContinuousFlow && stage3BgRain.IsVisible;
+
+    private void AdvanceStage3BgRainFlow(float dt)
+    {
+        if (!IsStage3BgRainContinuousActive() || dt <= 0f) return;
+        stage3BgRainFlowTime += Mathf.Min(dt, 0.05f);
+    }
+
+
+    private bool IsStage3GroundWaveContinuousActive() =>
+        giantMeteor != null && giantMeteor.stage3GroundWaveEnabled && giantMeteor.stage3GroundWaveContinuousFlow && stage3GroundWave.IsVisible;
+
+    private void AdvanceStage3GroundWaveFlow(float dt)
+    {
+        if (!IsStage3GroundWaveContinuousActive() || dt <= 0f) return;
+        stage3GroundWaveFlowTime = (stage3GroundWaveFlowTime + Mathf.Min(dt, 0.05f) * Mathf.Max(0f, giantMeteor.stage3GroundWaveSpeed)) % 10000f;
+    }
+
+    private void UpdatePausedStage3Flow(float dt)
+    {
+        if (IsStage3WindContinuousActive())
+        {
+            AdvanceStage3WindFlow(dt);
+            stage3RadialWind.SetWindTime(stage3WindFlowTime);
+        }
+        if (IsStage3GroundWaveContinuousActive())
+        {
+            AdvanceStage3GroundWaveFlow(dt);
+            stage3GroundWave.SetWaveTime(stage3GroundWaveFlowTime);
+        }
+        if (IsStage3BgRainContinuousActive())
+        {
+            AdvanceStage3BgRainFlow(dt);
+            stage3BgRain.SetFlowTime(stage3BgRainFlowTime);
+        }
+    }
 
     private bool IsStage3WindContinuousActive() =>
         giantMeteor != null && giantMeteor.stage3WindEnabled && giantMeteor.stage3WindContinuousFlow && stage3RadialWind.IsVisible;
@@ -862,6 +1104,9 @@ public sealed partial class BurstSequenceController : MonoBehaviour
     private void ClearImpactPostIfActive()
     {
         stage3RadialWind.Hide();
+        stage3GroundWave.Hide();
+        stage3BgRain.Hide();
+        stage3SwarmSuppressed = false;
         if (spaceCollapsePostActive)
         {
             spaceCollapsePostActive = false;
@@ -1428,7 +1673,7 @@ public sealed partial class BurstSequenceController : MonoBehaviour
             {
                 EvaluateYHSmoke(currentTime);
             }
-            if (shouldReEvalSwarm)
+            if (shouldReEvalSwarm && !IsInStage3Window(currentTime))
             {
                 EvaluateMeteorSwarm(currentTime);
             }
@@ -1440,6 +1685,7 @@ public sealed partial class BurstSequenceController : MonoBehaviour
             {
                 EvaluateGiantMeteor(currentTime);
             }
+            if (IsInStage3Window(currentTime)) UpdateStage3Ground(currentTime, out _, out _);
         }
     }
 
@@ -1451,7 +1697,7 @@ public sealed partial class BurstSequenceController : MonoBehaviour
         if (!isPlayingInEditor)
         {
             if (float.IsNaN(lastEvaluatedTime)) Evaluate(currentTime);
-            if (IsStage3WindContinuousActive())
+            if (IsStage3WindContinuousActive() || IsStage3GroundWaveContinuousActive() || IsStage3BgRainContinuousActive())
             {
                 double idleNow = EditorApplication.timeSinceStartup;
                 double idleDt = idleNow - lastEditorTime;
@@ -1459,8 +1705,7 @@ public sealed partial class BurstSequenceController : MonoBehaviour
                 else if (idleDt >= 0.016)
                 {
                     lastEditorTime = idleNow;
-                    AdvanceStage3WindFlow((float)idleDt);
-                    stage3RadialWind.SetWindTime(stage3WindFlowTime);
+                    UpdatePausedStage3Flow((float)idleDt);
                     SceneView.RepaintAll();
                     EditorApplication.QueuePlayerLoopUpdate();
                 }
@@ -1473,6 +1718,8 @@ public sealed partial class BurstSequenceController : MonoBehaviour
         lastEditorTime = now;
 
         AdvanceStage3WindFlow(dt);
+        AdvanceStage3GroundWaveFlow(dt);
+        AdvanceStage3BgRainFlow(dt);
         AdvanceTime(dt * playbackSpeed);
         Evaluate(currentTime);
         SceneView.RepaintAll();

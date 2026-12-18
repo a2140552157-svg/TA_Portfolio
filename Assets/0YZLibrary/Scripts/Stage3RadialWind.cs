@@ -13,7 +13,7 @@ internal sealed class Stage3RadialWind
         public float bottomRadius, topRadius, height, arcAngleDeg;
         public float innerJitter, centerDepth;
         public float depthScale, flattenAmount, speed, wideTileU;
-        public float fineTileU, wideStrength, fineStrength, mistStrength;
+        public float wideStrength, fineStrength, mistStrength;
         public float cloudStrength, detailStrength;
         public float cutThreshold, opacity;
         public Color nearColor, farColor;
@@ -34,7 +34,6 @@ internal sealed class Stage3RadialWind
     static readonly int FlattenAmountId = Shader.PropertyToID("_FlattenAmount");
     static readonly int SpeedId = Shader.PropertyToID("_Speed");
     static readonly int WideTileUId = Shader.PropertyToID("_WideTileU");
-    static readonly int FineTileUId = Shader.PropertyToID("_FineTileU");
     static readonly int WideStrengthId = Shader.PropertyToID("_WideStrength");
     static readonly int CloudStrengthId = Shader.PropertyToID("_CloudStrength");
     static readonly int DetailStrengthId = Shader.PropertyToID("_DetailStrength");
@@ -142,7 +141,7 @@ internal sealed class Stage3RadialWind
     }
 
     //--------------------第三镜局部时间与相机水平基底--------------------
-    public void Update(MonoBehaviour host, Camera cam, float localTime, float progress, in Config cfg)
+    public void Update(MonoBehaviour host, Camera cam, Vector3 stablePos, Vector3 horizFwd, float localTime, float progress, in Config cfg)
     {
         Texture2D texture = cfg.texture, noiseTexture = cfg.noiseTexture;
 #if UNITY_EDITOR
@@ -164,10 +163,8 @@ internal sealed class Stage3RadialWind
             Hide();
             return;
         }
-        Vector3 horizFwd = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
-        if (horizFwd.sqrMagnitude < 1e-6f) horizFwd = Vector3.forward;
         Vector3 horizRight = Vector3.Cross(Vector3.up, horizFwd);
-        Vector3 origin = cam.transform.position + horizRight * cfg.originOffset.x + Vector3.up * cfg.originOffset.y + horizFwd * cfg.originOffset.z;
+        Vector3 origin = stablePos + horizRight * cfg.originOffset.x + Vector3.up * cfg.originOffset.y + horizFwd * cfg.originOffset.z;
         go.transform.SetPositionAndRotation(origin, Quaternion.LookRotation(horizFwd, Vector3.up));
         material.SetTexture(WindTexId, texture);
         material.SetTexture(NoiseTexId, noiseTexture);
@@ -183,7 +180,6 @@ internal sealed class Stage3RadialWind
         material.SetFloat(FlattenAmountId, cfg.flattenAmount);
         material.SetFloat(SpeedId, cfg.speed);
         material.SetFloat(WideTileUId, cfg.wideTileU);
-        material.SetFloat(FineTileUId, cfg.fineTileU);
         material.SetFloat(WideStrengthId, cfg.wideStrength);
         material.SetFloat(CloudStrengthId, cfg.cloudStrength);
         material.SetFloat(DetailStrengthId, cfg.detailStrength);

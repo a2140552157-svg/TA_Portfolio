@@ -95,8 +95,12 @@ public sealed partial class BurstSequenceController
 
     private void EvaluateMeteorDescentPost(float timeSec, MeteorDescentPostTrack post, bool followGiantMeteor)
     {
-        float span = Mathf.Max(post.endTime - post.startTime, 0.0001f);
-        float u = Mathf.Clamp01((timeSec - post.startTime) / span);
+        EvaluateMeteorDescentPost(timeSec, post, followGiantMeteor, post.startTime, post.endTime, 1f);
+    }
+
+    private void EvaluateMeteorDescentPost(float timeSec, MeteorDescentPostTrack post, bool followGiantMeteor, float start, float end, float intensity)
+    {
+        float u = Mathf.Clamp01((timeSec - start) / Mathf.Max(end - start, 0.0001f));
         float masterInt = (post.intensityCurve != null && post.intensityCurve.length > 0)
             ? Mathf.Clamp01(post.intensityCurve.Evaluate(u))
             : 1f;
@@ -104,6 +108,13 @@ public sealed partial class BurstSequenceController
             ? Mathf.Clamp01(post.scorchCurve.Evaluate(u))
             : masterInt;
 
+        ApplyMeteorDescentPost(timeSec, post, followGiantMeteor, u, masterInt * intensity, scorchInt * intensity);
+    }
+
+    private void ApplyMeteorDescentPost(float timeSec, MeteorDescentPostTrack post, bool followGiantMeteor, float u, float masterInt, float scorchInt)
+    {
+        float gain = Mathf.Max(1f, masterInt); // 渲染端将总强度限制在 1，超出部分只放大效果幅度。
+        float warmGain = Mathf.Max(1f, scorchInt);
         if (masterInt <= 0.001f && scorchInt <= 0.001f)
         {
             ClearOnlyMeteorDescentPost();
@@ -137,30 +148,30 @@ public sealed partial class BurstSequenceController
             useWorldOrigin = trackWorld,
             worldOrigin = worldOrigin,
             fallbackCenterUV = new Vector2(0.5f, 0.5f),
-            radialBlurStrength = post.radialBlurStrength,
-            chromaticSplit = post.chromaticSplit,
+            radialBlurStrength = post.radialBlurStrength * gain,
+            chromaticSplit = post.chromaticSplit * gain,
             innerProtectRadius = post.innerProtectRadius,
             innerProtectSoftness = post.innerProtectSoftness,
-            vignetteStrength = post.vignetteStrength,
+            vignetteStrength = post.vignetteStrength * gain,
             vignetteStart = post.vignetteStart,
             vignetteSoftness = post.vignetteSoftness,
             vignetteColor = post.vignetteColor,
-            exposureBoost = post.exposureBoost,
-            warmWashIntensity = post.warmWashIntensity,
-            coreGlowBoost = post.coreGlowBoost,
+            exposureBoost = post.exposureBoost * warmGain,
+            warmWashIntensity = post.warmWashIntensity * warmGain,
+            coreGlowBoost = post.coreGlowBoost * warmGain,
             warmWashColor = post.warmWashColor,
             shakeAmplitude = 0f,
             shakeFrequency = 1f,
             shakeDecay = 1f,
             lensPunchStrength = 0f,
             radialTearStrength = 0f,
-            heatHazeStrength = post.heatHazeStrength,
+            heatHazeStrength = post.heatHazeStrength * gain,
             heatWaveFrequency = post.heatWaveFrequency,
             heatWaveSpeed = post.heatWaveSpeed,
             heatLocalFocus = post.heatLocalFocus,
-            contrastBoost = post.contrastBoost,
-            anamorphicFlareStrength = post.anamorphicFlareStrength,
-            filmGrainStrength = post.filmGrainStrength
+            contrastBoost = post.contrastBoost * warmGain,
+            anamorphicFlareStrength = post.anamorphicFlareStrength * warmGain,
+            filmGrainStrength = post.filmGrainStrength * gain
         });
     }
 
@@ -559,8 +570,12 @@ public sealed partial class BurstSequenceController
         return (inv * inv) * p0 + (2f * inv * s) * p1 + (s * s) * p2;
     }
 
+    private Camera stage3StableCamera;
+    private Vector3 stage3StablePosition, stage3StableForward;
+
     private void EvaluateCameraRecoil(float timeSec)
     {
+        stage3StableCamera = null;
         // 先严格抵消上一帧施加的增量，保证读取到的永远是相机真实基准姿态（绝不漂移或抢控制权）
         RestoreCameraRecoil();
 
@@ -591,9 +606,10 @@ public sealed partial class BurstSequenceController
             }
         }
 
+        bool stage3SwayWindow = allowStage3Cam && IsInStage3Window(timeSec);
         bool allowSway = cameraBumpySway != null && cameraBumpySway.enabled
             && (Application.isPlaying || (previewInEditMode && cameraBumpySway.previewInEditMode))
-            && timeSec >= cameraBumpySway.startTime && timeSec <= cameraBumpySway.endTime;
+            && (stage3SwayWindow ? giantMeteor.stage3ReuseCameraShake : timeSec >= cameraBumpySway.startTime && timeSec <= cameraBumpySway.endTime);
 
         if (!allowCutPullback && !allowRecoil && !beforeRecoil && !allowSway)
         {
@@ -654,6 +670,9 @@ public sealed partial class BurstSequenceController
                 Vector3 offset = giantMeteor.stage3CameraOffset;
                 desiredWorldPos = p2 + horizRight * offset.x + Vector3.up * offset.y + horizFwd * offset.z;
                 desiredWorldRot = Quaternion.Normalize(Quaternion.LookRotation(horizFwd, Vector3.up) * Quaternion.Euler(giantMeteor.stage3CameraPitchDeg, giantMeteor.stage3CameraYawOffsetDeg, 0f));
+                stage3StableCamera = cam;
+                stage3StablePosition = desiredWorldPos;
+                stage3StableForward = Vector3.ProjectOnPlane(desiredWorldRot * Vector3.forward, Vector3.up).normalized;
                 if (!cam.orthographic) clampedFov = Mathf.Clamp(giantMeteor.stage3CameraFov, 10f, 150f);
             }
             else
@@ -762,12 +781,20 @@ public sealed partial class BurstSequenceController
             actualFovDelta = clampedFov - cam.fieldOfView;
         }
 
+        if (!stage3StableCamera && IsInStage3Window(timeSec))
+        {
+            stage3StableCamera = cam;
+            stage3StablePosition = camTf.position + totalPosDelta;
+            stage3StableForward = Vector3.ProjectOnPlane((camTf.rotation * totalRotDelta) * Vector3.forward, Vector3.up).normalized;
+        }
+        if (stage3SwayWindow) swayScale = giantMeteor.stage3CameraShakeMultiplier * Mathf.Lerp(0.8f, giantMeteor.stage3CameraShakeRamp, Stage3Progress(timeSec));
+
         if (allowSway && swayScale > 1e-4f)
         {
             float span = Mathf.Max(cameraBumpySway.endTime - cameraBumpySway.startTime, 0.0001f);
             float localT = Mathf.Max(0f, timeSec - cameraBumpySway.startTime);
             float u = Mathf.Clamp01(localT / span);
-            float env = cameraBumpySway.envelopeCurve != null
+            float env = !stage3SwayWindow && cameraBumpySway.envelopeCurve != null
                 ? Mathf.Max(0f, cameraBumpySway.envelopeCurve.Evaluate(u))
                 : 1f;
             float amp = env * Mathf.Max(0f, cameraBumpySway.overallStrength) * swayScale;

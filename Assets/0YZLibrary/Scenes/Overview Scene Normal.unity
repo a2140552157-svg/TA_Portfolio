@@ -3434,29 +3434,63 @@ MonoBehaviour:
     stage3StormGlowBoost: 40.1
     stage3WindEnabled: 1
     stage3WindContinuousFlow: 1
-    stage3WindTexture: {fileID: 2800000, guid: 8966e3caf8a63df41a2e7cb0f9f47c16, type: 3}
-    stage3WindNoiseTexture: {fileID: 0}
+    stage3WindTexture: {fileID: 2800000, guid: 607d94162b2195b4a949c41f3b4632b2, type: 3}
+    stage3WindNoiseTexture: {fileID: 2800000, guid: 1a20907220460474495c8ecb21c04689,
+      type: 3}
     stage3WindOriginOffset: {x: 0, y: -1.6, z: 32.7}
-    stage3WindBottomRadius: 5.98
-    stage3WindInnerJitter: 0.75
-    stage3WindCenterDepth: 30
-    stage3WindTopRadius: 71.8
-    stage3WindHeight: 50
-    stage3WindArcAngleDeg: 284.1
-    stage3WindDepthScale: 0.317
+    stage3WindBottomRadius: 7.67
+    stage3WindInnerJitter: 1.363
+    stage3WindCenterDepth: 71
+    stage3WindTopRadius: 118.4
+    stage3WindHeight: 52.2
+    stage3WindArcAngleDeg: 354.5
+    stage3WindDepthScale: 0.561
     stage3WindFlattenAmount: 0.2785
-    stage3WindSpeed: 3
-    stage3WindWideTileU: 1.658
-    stage3WindFineTileU: 1.359
-    stage3WindWideStrength: 1.05
-    stage3WindCloudStrength: 1.096
+    stage3WindSpeed: 4.5
+    stage3WindWideTileU: 1.439
+    stage3WindWideStrength: 1.776
+    stage3WindCloudStrength: 1.787
     stage3WindDetailStrength: 1.5
-    stage3WindFineStrength: 0.71
+    stage3WindFineStrength: 0.841
     stage3WindMistStrength: 1.5
-    stage3WindCutThreshold: 0.3212
+    stage3WindCutThreshold: 0.3882
     stage3WindNearColor: {r: 1, g: 0.93, b: 0.8, a: 1}
     stage3WindFarColor: {r: 0.86, g: 0.84, b: 0.86, a: 1}
     stage3WindOpacity: 0.282
+    stage3GroundWaveEnabled: 1
+    stage3GroundWaveContinuousFlow: 1
+    stage3GroundWaveStyleTexture: {fileID: 0}
+    stage3GroundWaveControlTexture: {fileID: 0}
+    stage3GroundWaveOriginOffset: {x: 0, y: -5.2, z: 12}
+    stage3GroundWaveCenterGap: 1.6
+    stage3GroundWaveWingWidth: 22
+    stage3GroundWaveInnerHeight: 1.8
+    stage3GroundWaveOuterHeight: 9.5
+    stage3GroundWaveBaseLift: 2.4
+    stage3GroundWaveUpCurvePower: 1.45
+    stage3GroundWaveSweepForward: 5.5
+    stage3GroundWaveCurlBack: 1.6
+    stage3GroundWaveBackLayerDepth: 1.8
+    stage3GroundWaveCrestSwell: 0.65
+    stage3GroundWaveSpeed: 1.35
+    stage3GroundWaveStyleTileU: 1.15
+    stage3GroundWaveNoiseTileU: 1.45
+    stage3GroundWaveStyleBalance: 0.5
+    stage3GroundWaveDistortStrength: 0.62
+    stage3GroundWaveErosionStrength: 0.42
+    stage3GroundWaveRegionMaskStrength: 0.28
+    stage3GroundWaveDetailStrength: 0.65
+    stage3GroundWaveCutThreshold: 0.3
+    stage3GroundWaveEdgeSoftness: 0.07
+    stage3GroundWaveDustFringeStrength: 0.45
+    stage3GroundWaveCoreColor: {r: 1.3, g: 1.15, b: 0.84, a: 1}
+    stage3GroundWaveMidColor: {r: 1, g: 0.72, b: 0.28, a: 1}
+    stage3GroundWaveShadowColor: {r: 0.76, g: 0.34, b: 0.11, a: 1}
+    stage3GroundWaveGroundEdgeColor: {r: 0.42, g: 0.16, b: 0.06, a: 1}
+    stage3GroundWaveBackDustColor: {r: 0.92, g: 0.56, b: 0.34, a: 1}
+    stage3GroundWaveBackDustOpacity: 0.48
+    stage3GroundWaveOpacity: 0.94
+    stage3GroundWaveMaxBrightness: 1.45
     stage3StartTime: 5.06
     stage3EndTime: 6.99
     stage3ElevationStartDeg: 74.4

@@ -13,8 +13,7 @@ Shader "0YZLibrary/Stage3RadialWind"
         _DepthScale("纵深比例", Float) = 0.55
         _FlattenAmount("后期下压外扩", Float) = 0.32
         _Speed("风速倍率", Float) = 1.0
-        _WideTileU("宽风横向平铺", Float) = 0.78
-        _FineTileU("柔缕横向平铺", Float) = 1.45
+        _WideTileU("风带横向平铺", Float) = 0.78
         _WideStrength("柔光风带强度", Float) = 1.10
         _CloudStrength("云絮风带强度", Float) = 0.95
         _DetailStrength("内部撕裂细节", Float) = 0.78
@@ -47,7 +46,7 @@ Shader "0YZLibrary/Stage3RadialWind"
                 float _BottomRadius, _TopRadius, _Height, _ArcAngleDeg;
                 float _InnerJitter, _CenterDepth;
                 float _DepthScale, _FlattenAmount, _FlarePower, _WindTime;
-                float _Progress, _Speed, _WideTileU, _FineTileU;
+                float _Progress, _Speed, _WideTileU;
                 float _WideStrength, _FineStrength, _MistStrength, _CutThreshold;
                 float _Opacity;
                 float _CloudStrength, _DetailStrength;
@@ -99,42 +98,41 @@ Shader "0YZLibrary/Stage3RadialWind"
                 float layer = i.motion.x, t = i.motion.y, wt = i.motion.z, gust = i.motion.w;
                 float u = i.uv.x, v = i.uv.y, side = abs(u - 0.5);
                 float x = u * lerp(1,1.18,layer) + layer * 0.37; // 仅错开采样，不移动四边淡出
-                float distR = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_NoiseTex, float2(x * 0.90, v * 0.55 - wt * 0.22), 1.6).r;
-                float distG = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_NoiseTex, float2(x * 1.85, v * 0.85 - wt * 0.45), 1.2).g;
-                float uDist = x + ((distR - 0.5) * 0.016 + (distG - 0.5) * 0.009) * smoothstep(0.0, 0.75, v);
-
-                float macroR = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_NoiseTex, float2(uDist * (_WideTileU * 0.92) + wt * 0.016, v * 0.40 - wt * 0.34), 1.8).r;
-                float typeR = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_NoiseTex, float2(uDist * 0.68 + 0.47 - wt * 0.018, v * 0.32 - wt * 0.24), 2.0).r;
+                // 采样 1/3：慢速噪声 (.rgb 复用：R大团开关/扭曲/出口，G风型权重，B微扭曲/出口)
+                float3 nSlow = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_NoiseTex, float2(x * (_WideTileU * 0.92) + wt * 0.016, v * 0.40 - wt * 0.34), 1.8).rgb;
+                float uDist = x + ((nSlow.r - 0.5) * 0.016 + (nSlow.b - 0.5) * 0.009) * smoothstep(0.0, 0.75, v);
+                float wideU = uDist * _WideTileU;
+                float macroR = nSlow.r;
                 float th = saturate(_CutThreshold) * 0.62;
                 float env = smoothstep(th, th + 0.48, macroR);
+
+                // 采样 2/3：快速噪声 (.rgb 复用：R风型权重/柔缕遮罩，G撕裂烟尘，B顺风丝纹)
+                float tearLod = lerp(1.1, 0.35, smoothstep(0.0, 0.30, v)) + smoothstep(0.45, 1.0, v) * 0.9 + layer * 1.1;
+                float3 nFast = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_NoiseTex, float2(wideU * 1.75 - wt * 0.022, v * 0.76 - wt * 0.80), tearLod).rgb;
+                float typeR = nFast.r * 0.55 + nSlow.g * 0.45;
                 float rShare = lerp(0.55, 1.15, typeR);
                 float gShare = lerp(1.15, 0.50, typeR);
-
-                float wideU = uDist * _WideTileU;
-                float tearLod = lerp(1.1, 0.35, smoothstep(0.0, 0.30, v)) + smoothstep(0.45, 1.0, v) * 0.9 + layer * 1.1;
-                float tearG = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_NoiseTex, float2(wideU * 1.55 - wt * 0.022, v * 0.78 - wt * 0.76), tearLod).g;
-                float grainB = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_NoiseTex, float2(wideU * 2.85 + wt * 0.014, v * 0.72 - wt * 0.92), tearLod + 0.2).b;
+                float tearG = nFast.g;
+                float grainB = nFast.b;
                 float scatterAmt = saturate((lerp(0.32, 0.85, saturate(v * 0.65 + t * 0.48))) * _DetailStrength);
                 float disp = lerp(1.0, smoothstep(0.08, 0.88, tearG), scatterAmt);
                 float grain = lerp(1.0, lerp(0.55, 1.28, grainB), saturate(_DetailStrength * 0.75));
 
+                // 采样 3/3：风带图 (.rgb 一次读出：R柔光切边，G云絮风带，B中等柔缕)
                 float bandLod = lerp(1.5, 0.40, smoothstep(0.0, 0.32, v)) + smoothstep(0.42, 1.0, v) * 1.25 + t * 0.55 + layer * 1.25;
-                float bR = SAMPLE_TEXTURE2D_LOD(_WindTex, sampler_WindTex, float2(wideU, v * 0.62 - wt * 0.56), bandLod + 0.15).r;
-                bR = smoothstep(0.05, 0.92, bR);
+                float3 bands = SAMPLE_TEXTURE2D_LOD(_WindTex, sampler_WindTex, float2(wideU, v * 0.52 - wt * 0.62), bandLod).rgb;
+                float bR = smoothstep(0.05, 0.92, bands.r);
+                float bG = smoothstep(0.06, 0.90, bands.g);
                 float wideR = bR * env * disp * grain * rShare * _WideStrength * lerp(1.10, 0.78, t);
-
-                float bG = SAMPLE_TEXTURE2D_LOD(_WindTex, sampler_WindTex, float2(wideU * 1.27 + 0.31, v * 0.42 - wt * 0.68), bandLod).g;
-                bG = smoothstep(0.06, 0.90, bG);
                 float wideG = bG * env * lerp(0.50, 1.25, smoothstep(0.12, 0.86, tearG)) * lerp(1.0, grain, 0.65) * gShare * _CloudStrength * lerp(0.75, 1.20, t);
 
                 float ribbon = 0, mist = 0, highlight = 0;
                 if (layer < 0.5)
                 {
                     wideR *= gust; wideG *= gust;
-                    float fineU = uDist * _FineTileU + 0.63;
-                    float bB = SAMPLE_TEXTURE2D_LOD(_WindTex, sampler_WindTex, float2(fineU, v * 0.46 - wt * 0.98), bandLod + 0.15).b;
+                    float bB = smoothstep(0.08, 0.88, bands.b);
                     float ribMask = smoothstep(0.18, 0.78, macroR * 0.65 + tearG * 0.55);
-                    ribbon = smoothstep(0.08, 0.88, bB) * ribMask * _FineStrength;
+                    ribbon = bB * ribMask * _FineStrength;
                     highlight = smoothstep(0.52, 0.92, bR) * env * disp * 0.32 + smoothstep(0.55, 0.92, bG) * env * 0.20;
                 }
                 else
@@ -143,7 +141,7 @@ Shader "0YZLibrary/Stage3RadialWind"
                     mist = macroR * lerp(0.45, 1.15, tearG) * lerp(0.25, 1.0, 1.0 - smoothstep(0.0, 0.55, side)) * _MistStrength * lerp(0.65, 1.35, t);
                 }
 
-                float innerR = SAMPLE_TEXTURE2D_LOD(_NoiseTex, sampler_NoiseTex, float2(x * 1.35 + wt * 0.018, 0.17 - wt * 0.08), 2.0).r;
+                float innerR = nSlow.r * 0.45 + nSlow.b * 0.55;
                 float innerMod = saturate(lerp(0.25, innerR, _InnerJitter));
                 float inStart = max(0.0, lerp(0.01, 0.36, innerMod) + (tearG - 0.5) * 0.14 * _InnerJitter);
                 float inSoft = lerp(0.12, 0.26, innerMod);
@@ -152,13 +150,14 @@ Shader "0YZLibrary/Stage3RadialWind"
                 float fade = innerFade * outerFade * smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.86, 1.0, u)) * smoothstep(0.0, 0.05, saturate(_Progress));
 
                 float depthFactor = saturate(_CenterDepth / 40.0);
-                float aerial = lerp(1 - 0.45 * depthFactor,1,smoothstep(0,0.38,v));
-                float farHaze = (1 - smoothstep(0,0.34,v)) * 0.38 * depthFactor;
+                float aerial = lerp(1 - 0.45 * depthFactor, 1, smoothstep(0, 0.38, v));
+                float farHaze = (1 - smoothstep(0, 0.34, v)) * 0.38 * depthFactor;
                 float3 col = lerp(_NearColor.rgb, _FarColor.rgb, saturate(v * 0.72 + side * 0.45));
                 float density = saturate(wideR + wideG + ribbon);
                 col = lerp(_FarColor.rgb * 0.92, col, smoothstep(0.05, 0.45, density));
                 col = lerp(col, float3(0.95, 0.72, 0.56), farHaze);
                 col = lerp(col, float3(1.0, 0.97, 0.92), saturate(ribbon * 0.45 + highlight));
+
                 return half4(min(col, 1.12), saturate((wideR + wideG + ribbon + mist) * fade * aerial * _NearColor.a * _Opacity));
             }
             ENDHLSL

@@ -3265,129 +3265,411 @@ internal sealed class BurstTimelineGUI
         }
     }
 
+    //--------------------第三镜分组与会话折叠状态--------------------
+    private static readonly string[] Stage3FoldKeys =
+    {
+        "Meteor", "Post", "Wind", "WindMaps", "WindShape", "WindStyle", "Wave", "WaveMaps", "WaveShape",
+        "WaveMotion", "WaveColors", "WaveLighting", "Rain", "Mid", "Trail", "Far", "Ground", "Camera"
+    };
+
+    private static bool Stage3Fold(string key, string title)
+    {
+        string id = "TA_Stage3Fold_" + key;
+        bool open = SessionState.GetBool(id, key == "Rain" || key == "Mid");
+        bool changed = GUI.changed;
+        bool next = EditorGUILayout.Foldout(open, title, true);
+        GUI.changed = changed;
+        if (next != open) SessionState.SetBool(id, next);
+        return next;
+    }
+
     private void DrawStage3MeteorDetail(BurstSequenceController ctrl, System.Action repaint)
     {
         var gm = ctrl.giantMeteor;
-        using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+        if (gm == null) return;
+        ctrl.EnsureStage3Post();
+        gm.EnsureStage3RainLayers();
+        gm.EnsureStage3GroundWaveLighting();
+        bool edited = false;
+
+        void Record()
         {
-            EditorGUILayout.LabelField("第三镜主陨石压顶（构图与金光）", EditorStyles.boldLabel);
+            if (!edited) Undo.RecordObject(ctrl, "Edit Giant Meteor Stage 3 Composition");
+            edited = true;
+        }
+
+        void Apply<T>(ref T field, T next)
+        {
+            if (!EditorGUI.EndChangeCheck() || System.Collections.Generic.EqualityComparer<T>.Default.Equals(field, next)) return;
+            Record();
+            field = next;
+        }
+
+        void Slider(string title, ref float field, float min, float max)
+        {
             EditorGUI.BeginChangeCheck();
-            bool stage3Enabled = EditorGUILayout.Toggle("启用第三镜压顶构图", gm.stage3Enabled);
-            EditorGUI.BeginDisabledGroup(!stage3Enabled);
-                bool stage3EnableMeteorVfx = EditorGUILayout.Toggle("启用第三镜火焰与气浪壳", gm.stage3EnableMeteorVfx);
-                EditorGUI.BeginDisabledGroup(!stage3EnableMeteorVfx);
-                    float stage3VaporTiltDeg = EditorGUILayout.Slider("气浪前倾角（°；正值压向底弧）", gm.stage3VaporTiltDeg, -60f, 60f);
-                EditorGUI.EndDisabledGroup();
-                float stage3BottomGlowStrength = EditorGUILayout.Slider("底部球体金光强度", gm.stage3BottomGlowStrength, 0f, 5f);
-                float stage3BloomIntensity = EditorGUILayout.Slider("第三镜泛光强度", gm.stage3BloomIntensity, 0f, 3f);
-                float stage3BloomScatter = EditorGUILayout.Slider("第三镜泛光扩散范围", gm.stage3BloomScatter, 0.3f, 0.96f);
-                Color stage3BloomTint = EditorGUILayout.ColorField("第三镜泛光染色", gm.stage3BloomTint);
-                float stage3StormGlowBoost = EditorGUILayout.Slider("第三镜风暴云提亮", gm.stage3StormGlowBoost, -30f, 80f);
-                EditorGUILayout.LabelField("第三镜辐射风带", EditorStyles.boldLabel);
-                bool stage3WindEnabled = EditorGUILayout.Toggle("启用第三镜辐射风带", gm.stage3WindEnabled);
-                EditorGUI.BeginDisabledGroup(!stage3WindEnabled);
-                    bool stage3WindContinuousFlow = EditorGUILayout.Toggle("持续流动预览（暂停也流动）", gm.stage3WindContinuousFlow);
-                    Texture2D stage3WindTexture = (Texture2D)EditorGUILayout.ObjectField("风带三通道图 (R切边 G云絮 B柔缕)", gm.stage3WindTexture, typeof(Texture2D), false);
-                    Texture2D stage3WindNoiseTexture = (Texture2D)EditorGUILayout.ObjectField("噪声三通道图 (R大团 G撕裂 B丝纹)", gm.stage3WindNoiseTexture, typeof(Texture2D), false);
-                    EditorGUILayout.LabelField("形状与构图", EditorStyles.miniBoldLabel);
-                    Vector3 stage3WindOriginOffset = EditorGUILayout.Vector3Field("风源圆心偏移（相对相机）", gm.stage3WindOriginOffset);
-                    float stage3WindBottomRadius = EditorGUILayout.Slider("中心留空半径", gm.stage3WindBottomRadius, 0.5f, 20f);
-                    float stage3WindInnerJitter = EditorGUILayout.Slider("中心出口错落度", gm.stage3WindInnerJitter, 0f, 1.5f);
-                    float stage3WindCenterDepth = EditorGUILayout.Slider("中心推远纵深", gm.stage3WindCenterDepth, 0f, 100f);
-                    float stage3WindTopRadius = EditorGUILayout.Slider("横向放射半径", gm.stage3WindTopRadius, 10f, 120f);
-                    float stage3WindHeight = EditorGUILayout.Slider("纵向放射半径", gm.stage3WindHeight, 10f, 100f);
-                    float stage3WindArcAngleDeg = EditorGUILayout.Slider("放射张角（°）", gm.stage3WindArcAngleDeg, 120f, 360f);
-                    float stage3WindDepthScale = EditorGUILayout.Slider("迎面前倾深度", gm.stage3WindDepthScale, 0f, 1.2f);
-                    float stage3WindFlattenAmount = EditorGUILayout.Slider("后期下压外扩", gm.stage3WindFlattenAmount, 0f, 0.6f);
-                    EditorGUILayout.LabelField("节奏与风格", EditorStyles.miniBoldLabel);
-                    float stage3WindSpeed = EditorGUILayout.Slider("风速倍率", gm.stage3WindSpeed, 0.1f, 10f);
-                    float stage3WindWideTileU = EditorGUILayout.Slider("宽风横向平铺", gm.stage3WindWideTileU, 0.25f, 3f);
-                    float stage3WindFineTileU = EditorGUILayout.Slider("柔缕横向平铺", gm.stage3WindFineTileU, 0.5f, 5f);
-                    float stage3WindWideStrength = EditorGUILayout.Slider("柔光风带强度", gm.stage3WindWideStrength, 0f, 2.5f);
-                    float stage3WindCloudStrength = EditorGUILayout.Slider("云絮风带强度", gm.stage3WindCloudStrength, 0f, 2.5f);
-                    float stage3WindDetailStrength = EditorGUILayout.Slider("内部撕裂细节", gm.stage3WindDetailStrength, 0f, 1.5f);
-                    float stage3WindFineStrength = EditorGUILayout.Slider("中等柔缕强度", gm.stage3WindFineStrength, 0f, 2f);
-                    float stage3WindMistStrength = EditorGUILayout.Slider("雾底强度", gm.stage3WindMistStrength, 0f, 1.5f);
-                    float stage3WindCutThreshold = EditorGUILayout.Slider("留白裁切阈值", gm.stage3WindCutThreshold, 0.02f, 0.65f);
-                    EditorGUILayout.LabelField("颜色与透明", EditorStyles.miniBoldLabel);
-                    Color stage3WindNearColor = EditorGUILayout.ColorField("近端颜色与透明度", gm.stage3WindNearColor);
-                    Color stage3WindFarColor = EditorGUILayout.ColorField("远端颜色", gm.stage3WindFarColor);
-                    float stage3WindOpacity = EditorGUILayout.Slider("整体透明度", gm.stage3WindOpacity, 0f, 1f);
-                EditorGUI.EndDisabledGroup();
-                EditorGUILayout.Space();
-                float stage3StartTime = Mathf.Max(0f, EditorGUILayout.FloatField("开始时间（秒）", gm.stage3StartTime));
-                float stage3EndTime = Mathf.Max(stage3StartTime + 0.05f, EditorGUILayout.FloatField("结束时间（秒）", gm.stage3EndTime));
-                float stage3ElevationStartDeg = EditorGUILayout.Slider("起始球心仰角", gm.stage3ElevationStartDeg, 5f, 130f);
-                float stage3ElevationEndDeg = EditorGUILayout.Slider("结束球心仰角", gm.stage3ElevationEndDeg, 5f, 130f);
-                float stage3AngularRadiusStartDeg = EditorGUILayout.Slider("起始半张角", gm.stage3AngularRadiusStartDeg, 8f, 66f);
-                float stage3AngularRadiusEndDeg = EditorGUILayout.Slider("结束半张角", gm.stage3AngularRadiusEndDeg, 8f, 66f);
-                float stage3YawOffsetDeg = EditorGUILayout.Slider("水平偏角", gm.stage3YawOffsetDeg, -45f, 45f);
-                float stage3DescentPower = EditorGUILayout.Slider("坠落加速幂次", gm.stage3DescentPower, 0.25f, 5f);
-                bool stage3CameraEnabled = EditorGUILayout.Toggle("同步压低第三镜机位（方案 B）", gm.stage3CameraEnabled);
-                EditorGUI.BeginDisabledGroup(!stage3CameraEnabled);
-                    float stage3CameraPitchDeg = EditorGUILayout.Slider("机位俯仰角 Pitch（负值抬头）", gm.stage3CameraPitchDeg, -85f, 45f);
-                    float stage3CameraYawOffsetDeg = EditorGUILayout.Slider("机位水平偏角", gm.stage3CameraYawOffsetDeg, -45f, 45f);
-                    float stage3CameraFov = EditorGUILayout.Slider("机位 FOV", gm.stage3CameraFov, 20f, 135f);
-                    Vector3 stage3CameraOffset = EditorGUILayout.Vector3Field("相对二镜终点偏移", gm.stage3CameraOffset);
-                EditorGUI.EndDisabledGroup();
-            EditorGUI.EndDisabledGroup();
-            if (EditorGUI.EndChangeCheck())
+            Apply(ref field, EditorGUILayout.Slider(title, field, min, max));
+        }
+
+        void Toggle(string title, ref bool field)
+        {
+            EditorGUI.BeginChangeCheck();
+            Apply(ref field, EditorGUILayout.Toggle(title, field));
+        }
+
+        bool Header(string key, string title, string summary, ref bool enabled)
+        {
+            using (new EditorGUILayout.HorizontalScope())
             {
-                Undo.RecordObject(ctrl, "Edit Giant Meteor Stage 3 Composition");
-                gm.stage3Enabled = stage3Enabled;
-                gm.stage3EnableMeteorVfx = stage3EnableMeteorVfx;
-                gm.stage3VaporTiltDeg = stage3VaporTiltDeg;
-                gm.stage3BottomGlowStrength = stage3BottomGlowStrength;
-                gm.stage3BloomIntensity = stage3BloomIntensity;
-                gm.stage3BloomScatter = stage3BloomScatter;
-                gm.stage3BloomTint = stage3BloomTint;
-                gm.stage3StormGlowBoost = stage3StormGlowBoost;
-                gm.stage3WindEnabled = stage3WindEnabled;
-                gm.stage3WindContinuousFlow = stage3WindContinuousFlow;
-                gm.stage3WindTexture = stage3WindTexture;
-                gm.stage3WindNoiseTexture = stage3WindNoiseTexture;
-                gm.stage3WindOriginOffset = stage3WindOriginOffset;
-                gm.stage3WindBottomRadius = stage3WindBottomRadius;
-                gm.stage3WindInnerJitter = stage3WindInnerJitter;
-                gm.stage3WindCenterDepth = stage3WindCenterDepth;
-                gm.stage3WindTopRadius = stage3WindTopRadius;
-                gm.stage3WindHeight = stage3WindHeight;
-                gm.stage3WindArcAngleDeg = stage3WindArcAngleDeg;
-                gm.stage3WindDepthScale = stage3WindDepthScale;
-                gm.stage3WindFlattenAmount = stage3WindFlattenAmount;
-                gm.stage3WindSpeed = stage3WindSpeed;
-                gm.stage3WindWideTileU = stage3WindWideTileU;
-                gm.stage3WindFineTileU = stage3WindFineTileU;
-                gm.stage3WindWideStrength = stage3WindWideStrength;
-                gm.stage3WindCloudStrength = stage3WindCloudStrength;
-                gm.stage3WindDetailStrength = stage3WindDetailStrength;
-                gm.stage3WindFineStrength = stage3WindFineStrength;
-                gm.stage3WindMistStrength = stage3WindMistStrength;
-                gm.stage3WindCutThreshold = stage3WindCutThreshold;
-                gm.stage3WindNearColor = stage3WindNearColor;
-                gm.stage3WindFarColor = stage3WindFarColor;
-                gm.stage3WindOpacity = stage3WindOpacity;
-                gm.stage3StartTime = stage3StartTime;
-                gm.stage3EndTime = stage3EndTime;
-                gm.stage3ElevationStartDeg = stage3ElevationStartDeg;
-                gm.stage3ElevationEndDeg = stage3ElevationEndDeg;
-                gm.stage3AngularRadiusStartDeg = stage3AngularRadiusStartDeg;
-                gm.stage3AngularRadiusEndDeg = stage3AngularRadiusEndDeg;
-                gm.stage3YawOffsetDeg = stage3YawOffsetDeg;
-                gm.stage3DescentPower = stage3DescentPower;
-                gm.stage3CameraEnabled = stage3CameraEnabled;
-                gm.stage3CameraPitchDeg = stage3CameraPitchDeg;
-                gm.stage3CameraYawOffsetDeg = stage3CameraYawOffsetDeg;
-                gm.stage3CameraFov = stage3CameraFov;
-                gm.stage3CameraOffset = stage3CameraOffset;
-                ctrl.previewInEditMode = true;
-                ctrl.Evaluate(ctrl.currentTime);
-                EditorUtility.SetDirty(ctrl);
-                SceneView.RepaintAll();
-                EditorApplication.QueuePlayerLoopUpdate();
-                repaint?.Invoke();
+                bool open = Stage3Fold(key, title);
+                GUILayout.Label(summary, EditorStyles.miniLabel, GUILayout.ExpandWidth(false));
+                EditorGUI.BeginChangeCheck();
+                Apply(ref enabled, GUILayout.Toggle(enabled, GUIContent.none, GUILayout.Width(18f)));
+                return open;
             }
         }
+
+        void DrawRainLayer(string key, string title, ref BurstSequenceController.Stage3BgRainLayer layer)
+        {
+            if (!Header(key, title, $"{layer.count} 颗", ref layer.enabled)) return;
+            using (new EditorGUI.IndentLevelScope())
+            using (new EditorGUI.DisabledScope(!layer.enabled))
+            {
+                EditorGUI.BeginChangeCheck();
+                Apply(ref layer.count, EditorGUILayout.IntSlider("陨石数量", layer.count, 0, 64));
+                EditorGUI.BeginChangeCheck();
+                Vector2 range = EditorGUILayout.Vector2Field("深度倍率（近 / 远）", layer.depthMulRange);
+                range.x = Mathf.Max(1.05f, range.x);
+                range.y = Mathf.Max(range.x, range.y);
+                Apply(ref layer.depthMulRange, range);
+                Slider("亮度", ref layer.brightness, 0.05f, 4f);
+                Slider("透明度", ref layer.opacity, 0f, 1f);
+                EditorGUI.BeginChangeCheck();
+                Apply(ref layer.tint, EditorGUILayout.ColorField("色调", layer.tint));
+                Slider("宽度倍率", ref layer.widthScale, 0.05f, 2f);
+                Slider("长度倍率", ref layer.lengthScale, 0.2f, 6f);
+                Slider("下落速度", ref layer.fallSpeed, 0.05f, 3f);
+                Slider("水平铺展", ref layer.halfWidth, 0.25f, 1f);
+                Slider("边缘微倾角", ref layer.maxTiltDeg, 0f, 18f);
+                Slider("横向聚散度", ref layer.scatter, 0f, 1f);
+                Slider("粗细与长短随机度", ref layer.sizeVariation, 0f, 0.8f);
+            }
+        }
+
+        Toggle("启用第三镜压顶构图", ref gm.stage3Enabled);
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            bool changed = GUI.changed;
+            bool expand = GUILayout.Button("全部展开", EditorStyles.miniButtonLeft);
+            bool collapse = GUILayout.Button("全部收起", EditorStyles.miniButtonRight);
+            GUI.changed = changed;
+            if (expand || collapse)
+                foreach (string key in Stage3FoldKeys) SessionState.SetBool("TA_Stage3Fold_" + key, expand);
+        }
+
+        using (new EditorGUI.DisabledScope(!gm.stage3Enabled))
+        {
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            if (Header("Meteor", "主陨石压顶与泛光", "火焰与气浪壳", ref gm.stage3EnableMeteorVfx))
+            {
+                using (new EditorGUI.DisabledScope(!gm.stage3EnableMeteorVfx))
+                    Slider("气浪前倾角（°；正值压向底弧）", ref gm.stage3VaporTiltDeg, -60f, 60f);
+                Slider("底部球体金光强度", ref gm.stage3BottomGlowStrength, 0f, 5f);
+                Slider("第三镜泛光强度", ref gm.stage3BloomIntensity, 0f, 3f);
+                Slider("第三镜泛光扩散范围", ref gm.stage3BloomScatter, 0.3f, 0.96f);
+                EditorGUI.BeginChangeCheck();
+                Apply(ref gm.stage3BloomTint, EditorGUILayout.ColorField("第三镜泛光染色", gm.stage3BloomTint));
+                Slider("第三镜风暴云提亮", ref gm.stage3StormGlowBoost, -30f, 80f);
+            }
+
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            if (Header("Post", "第三镜压境后处理（独立参数）", ctrl.stage3PostCustomTiming ? "自定义时间" : "跟随第三镜", ref ctrl.stage3DescentPost.enabled))
+            {
+                if (GUILayout.Button("从二镜复制参数", EditorStyles.miniButton))
+                {
+                    Record();
+                    ctrl.CopyStage3Post();
+                }
+                bool wasCustom = ctrl.stage3PostCustomTiming;
+                Toggle("自定义起止时间", ref ctrl.stage3PostCustomTiming);
+                if (!wasCustom && ctrl.stage3PostCustomTiming)
+                {
+                    ctrl.stage3DescentPost.startTime = gm.stage3StartTime;
+                    ctrl.stage3DescentPost.endTime = gm.stage3EndTime;
+                }
+                Slider("第三镜后处理强度倍率", ref gm.stage3PostIntensity, 0f, 1.5f);
+                DrawMeteorPostFields(ctrl, repaint, ctrl.stage3DescentPost, true, ctrl.stage3PostCustomTiming);
+            }
+
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            if (Header("Ground", "地面碎裂（沿用二镜末态）", $"岩浆 {gm.stage3LavaGlow:0.##}×", ref gm.stage3ReuseGround))
+            using (new EditorGUI.DisabledScope(!gm.stage3ReuseGround))
+            {
+                Toggle("延续坑沿立体大岩板", ref gm.stage3KeepRidges);
+                using (new EditorGUI.DisabledScope(!gm.stage3KeepRidges))
+                {
+                    Toggle("保持翘起峰值不回落", ref gm.stage3PeakRidges);
+                    Slider("第三镜坑沿岩板翘起倍率", ref gm.stage3RidgeLift, 0f, 3f);
+                }
+                Slider("第三镜底层碎板错位 / 倾斜倍率", ref gm.stage3SlabLift, 0f, 3f);
+                Toggle("岩浆流动", ref gm.stage3LavaFlow);
+                Slider("第三镜岩浆发光倍率", ref gm.stage3LavaGlow, 0f, 3f);
+                Toggle("关闭第三镜碎板阴影", ref gm.stage3DisableGroundShadows);
+            }
+
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            if (Header("Wind", "辐射风带", $"风速 {gm.stage3WindSpeed:0.##}×", ref gm.stage3WindEnabled))
+            using (new EditorGUI.DisabledScope(!gm.stage3WindEnabled))
+            {
+                if (Stage3Fold("WindMaps", "基础与贴图"))
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    Toggle("持续流动预览（暂停也流动）", ref gm.stage3WindContinuousFlow);
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3WindTexture, (Texture2D)EditorGUILayout.ObjectField("风带三通道图 (R切边 G云絮 B柔缕)", gm.stage3WindTexture, typeof(Texture2D), false));
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3WindNoiseTexture, (Texture2D)EditorGUILayout.ObjectField("噪声三通道图 (R大团 G撕裂 B丝纹)", gm.stage3WindNoiseTexture, typeof(Texture2D), false));
+                }
+                if (Stage3Fold("WindShape", "形状与构图"))
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3WindOriginOffset, EditorGUILayout.Vector3Field("风源圆心偏移（相对相机）", gm.stage3WindOriginOffset));
+                    Slider("中心留空半径", ref gm.stage3WindBottomRadius, 0.5f, 20f);
+                    Slider("中心出口错落度", ref gm.stage3WindInnerJitter, 0f, 1.5f);
+                    Slider("中心推远纵深", ref gm.stage3WindCenterDepth, 0f, 100f);
+                    Slider("横向放射半径", ref gm.stage3WindTopRadius, 10f, 120f);
+                    Slider("纵向放射半径", ref gm.stage3WindHeight, 10f, 100f);
+                    Slider("放射张角（°）", ref gm.stage3WindArcAngleDeg, 120f, 360f);
+                    Slider("迎面前倾深度", ref gm.stage3WindDepthScale, 0f, 1.2f);
+                    Slider("后期下压外扩", ref gm.stage3WindFlattenAmount, 0f, 0.6f);
+                }
+                if (Stage3Fold("WindStyle", "节奏、风格与颜色"))
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    Slider("风速倍率", ref gm.stage3WindSpeed, 0.1f, 10f);
+                    Slider("风带横向平铺", ref gm.stage3WindWideTileU, 0.25f, 3f);
+                    Slider("柔光风带强度", ref gm.stage3WindWideStrength, 0f, 2.5f);
+                    Slider("云絮风带强度", ref gm.stage3WindCloudStrength, 0f, 2.5f);
+                    Slider("内部撕裂细节", ref gm.stage3WindDetailStrength, 0f, 1.5f);
+                    Slider("中等柔缕强度", ref gm.stage3WindFineStrength, 0f, 2f);
+                    Slider("雾底强度", ref gm.stage3WindMistStrength, 0f, 1.5f);
+                    Slider("留白裁切阈值", ref gm.stage3WindCutThreshold, 0.02f, 0.65f);
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3WindNearColor, EditorGUILayout.ColorField("近端颜色与透明度", gm.stage3WindNearColor));
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3WindFarColor, EditorGUILayout.ColorField("远端颜色", gm.stage3WindFarColor));
+                    Slider("整体透明度", ref gm.stage3WindOpacity, 0f, 1f);
+                }
+            }
+
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            if (Header("Wave", "贴地金色气浪", $"流速 {gm.stage3GroundWaveSpeed:0.##}×", ref gm.stage3GroundWaveEnabled))
+            using (new EditorGUI.DisabledScope(!gm.stage3GroundWaveEnabled))
+            {
+                Toggle("持续流动预览，暂停也流动", ref gm.stage3GroundWaveContinuousFlow);
+                if (GUILayout.Button("一键套用「贴地斜冲向镜头」默认构图"))
+                {
+                    Record();
+                    gm.stage3GroundWaveOriginOffset = new Vector3(0f, -2.6f, 34f);
+                    gm.stage3GroundWaveCenterGap = 1.4f;
+                    gm.stage3GroundWaveWingWidth = 6.2f;
+                    gm.stage3GroundWaveInnerHeight = 1.5f;
+                    gm.stage3GroundWaveOuterHeight = 6.2f;
+                    gm.stage3GroundWaveBaseLift = 0f;
+                    gm.stage3GroundWaveUpCurvePower = 1.65f;
+                    gm.stage3GroundWaveSweepForward = 32f;
+                    gm.stage3GroundWaveCurlBack = 2.6f;
+                    gm.stage3GroundWaveBackLayerDepth = 1.6f;
+                }
+                if (Stage3Fold("WaveMaps", "贴图"))
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3GroundWaveStyleTexture, (Texture2D)EditorGUILayout.ObjectField("外观与体积 RGBA 图", gm.stage3GroundWaveStyleTexture, typeof(Texture2D), false));
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3GroundWaveControlTexture, (Texture2D)EditorGUILayout.ObjectField("控制与噪声 RGBA 图", gm.stage3GroundWaveControlTexture, typeof(Texture2D), false));
+                }
+                if (Stage3Fold("WaveShape", "形状与透视构图"))
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3GroundWaveOriginOffset, EditorGUILayout.Vector3Field("远端爆发起点偏移（相对相机）", gm.stage3GroundWaveOriginOffset));
+                    Slider("中心留空半宽", ref gm.stage3GroundWaveCenterGap, 0f, 10f);
+                    Slider("近端横向展宽（调左右张角）", ref gm.stage3GroundWaveWingWidth, 2f, 50f);
+                    Slider("远端起始浪高", ref gm.stage3GroundWaveInnerHeight, 0.3f, 8f);
+                    Slider("近端翻卷浪高", ref gm.stage3GroundWaveOuterHeight, 2f, 25f);
+                    Slider("近端底边高低偏移", ref gm.stage3GroundWaveBaseLift, -10f, 12f);
+                    Slider("近大远小透视分布", ref gm.stage3GroundWaveUpCurvePower, 0.5f, 3f);
+                    Slider("迎面向镜头冲刺纵深", ref gm.stage3GroundWaveSweepForward, 0f, 80f);
+                    Slider("浪脊向外翻开弧度", ref gm.stage3GroundWaveCurlBack, -6f, 12f);
+                    Slider("后层浮尘外扩间距", ref gm.stage3GroundWaveBackLayerDepth, 0.2f, 8f);
+                    Slider("浪峰动态起伏幅度", ref gm.stage3GroundWaveCrestSwell, 0f, 1.5f);
+                }
+                if (Stage3Fold("WaveMotion", "动态、侵蚀与风格"))
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    Slider("气浪流速", ref gm.stage3GroundWaveSpeed, 0.1f, 6f);
+                    Slider("外观横向平铺", ref gm.stage3GroundWaveStyleTileU, 0.3f, 4f);
+                    Slider("噪声横向平铺", ref gm.stage3GroundWaveNoiseTileU, 0.3f, 5f);
+                    Slider("样式倾向：0 锯齿 / 0.5 自动交替 / 1 饱满", ref gm.stage3GroundWaveStyleBalance, 0f, 1f);
+                    Slider("UV 扭曲强度", ref gm.stage3GroundWaveDistortStrength, 0f, 1.5f);
+                    Slider("边缘撕裂侵蚀", ref gm.stage3GroundWaveErosionStrength, 0f, 1.2f);
+                    Slider("区域厚薄断续强度", ref gm.stage3GroundWaveRegionMaskStrength, 0f, 1f);
+                    Slider("表面拉丝细节强度", ref gm.stage3GroundWaveDetailStrength, 0f, 1.5f);
+                    Slider("硬切边缘阈值", ref gm.stage3GroundWaveCutThreshold, 0.05f, 0.75f);
+                    Slider("边缘羽化宽度", ref gm.stage3GroundWaveEdgeSoftness, 0.015f, 0.35f);
+                    Slider("外沿微尘拖尾强度", ref gm.stage3GroundWaveDustFringeStrength, 0f, 1.5f);
+                    Slider("底部边缘扰动强度", ref gm.stage3GroundWaveBottomEdgeNoise, 0f, 2f);
+                }
+                if (Stage3Fold("WaveColors", "颜色与不透明度"))
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3GroundWaveCoreColor, EditorGUILayout.ColorField(new GUIContent("浪脊奶白金高光"), gm.stage3GroundWaveCoreColor, true, false, true));
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3GroundWaveMidColor, EditorGUILayout.ColorField(new GUIContent("浪身暖金主体"), gm.stage3GroundWaveMidColor, true, false, false));
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3GroundWaveShadowColor, EditorGUILayout.ColorField(new GUIContent("内部暖橘棕暗褶"), gm.stage3GroundWaveShadowColor, true, false, false));
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3GroundWaveGroundEdgeColor, EditorGUILayout.ColorField(new GUIContent("贴地根部压暗暖色"), gm.stage3GroundWaveGroundEdgeColor, true, false, false));
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3GroundWaveBackDustColor, EditorGUILayout.ColorField(new GUIContent("后层柔和浮尘颜色"), gm.stage3GroundWaveBackDustColor, true, false, false));
+                    Slider("后层浮尘透明度", ref gm.stage3GroundWaveBackDustOpacity, 0f, 1f);
+                    Slider("主浪整体不透明度", ref gm.stage3GroundWaveOpacity, 0f, 1f);
+                }
+                if (Stage3Fold("WaveLighting", "主陨石 HDR 光照与上下渐变"))
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    if (GUILayout.Button("一键解锁 HDR 顶光泛光（放开上限 + 上亮下暗）"))
+                    {
+                        Record();
+                        gm.stage3GroundWaveSunLightColor = new Color(2.20f, 1.72f, 0.98f, 1f);
+                        gm.stage3GroundWaveSunLightIntensity = 1.60f;
+                        gm.stage3GroundWaveSunRimStrength = 1.80f;
+                        gm.stage3GroundWaveSunWrap = 0.55f;
+                        gm.stage3GroundWaveBottomLightScale = 0.48f;
+                        gm.stage3GroundWaveTopLightScale = 2.00f;
+                        gm.stage3GroundWaveLightStartV = 0.18f;
+                        gm.stage3GroundWaveLightPower = 1.35f;
+                        gm.stage3GroundWaveMaxBrightness = 6.0f;
+                        gm.stage3GroundWaveLinkMeteorHeight = true;
+                        gm.stage3GroundWaveMeteorHighLight = 0.48f;
+                        gm.stage3GroundWaveMeteorLowLight = 2.60f;
+                        gm.stage3GroundWaveMeteorHighY = 0.75f;
+                        gm.stage3GroundWaveMeteorLowY = 0.48f;
+                        gm.stage3GroundWaveMeteorLightPower = 1.15f;
+                        gm.stage3GroundWaveHeightLinkInitialized = true;
+                    }
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3GroundWaveSunLightColor, EditorGUILayout.ColorField(new GUIContent("主陨石顶光颜色 (HDR)"), gm.stage3GroundWaveSunLightColor, true, false, true));
+                    Slider("主陨石顶光强度", ref gm.stage3GroundWaveSunLightIntensity, 0f, 8f);
+                    Slider("浪脊薄边透光强度", ref gm.stage3GroundWaveSunRimStrength, 0f, 8f);
+                    Slider("光照包覆柔度", ref gm.stage3GroundWaveSunWrap, 0.1f, 1.5f);
+                    Slider("底部受光倍率（压暗下方）", ref gm.stage3GroundWaveBottomLightScale, 0.1f, 1.5f);
+                    Slider("顶部受光倍率（提亮上方）", ref gm.stage3GroundWaveTopLightScale, 0.5f, 6f);
+                    Slider("顶光起始高度", ref gm.stage3GroundWaveLightStartV, 0f, 0.75f);
+                    Slider("上下明暗过渡陡度", ref gm.stage3GroundWaveLightPower, 0.4f, 4f);
+                    Slider("HDR 高亮上限（>1.2 触发泛光）", ref gm.stage3GroundWaveMaxBrightness, 0.8f, 16f);
+                    EditorGUILayout.Space(4f);
+                    Toggle("主陨石越靠下气浪越亮", ref gm.stage3GroundWaveLinkMeteorHeight);
+                    using (new EditorGUI.DisabledScope(!gm.stage3GroundWaveLinkMeteorHeight))
+                    {
+                        EditorGUILayout.LabelField($"当前主陨石底边高度: {ctrl.Stage3WaveMeteorBottomY:0.00}  →  联动提亮: {ctrl.Stage3WaveMeteorLightMul:0.00}×", EditorStyles.miniLabel);
+                        Slider("高位亮度倍率（陨石高时）", ref gm.stage3GroundWaveMeteorHighLight, 0f, 1.5f);
+                        Slider("低位最亮倍率（陨石压低时）", ref gm.stage3GroundWaveMeteorLowLight, 0.5f, 8f);
+                        Slider("高位起始高度（底边 Y）", ref gm.stage3GroundWaveMeteorHighY, 0.2f, 1.0f);
+                        Slider("低位最亮高度（底边 Y）", ref gm.stage3GroundWaveMeteorLowY, 0.0f, 0.9f);
+                        if (gm.stage3GroundWaveMeteorHighY < gm.stage3GroundWaveMeteorLowY + 0.02f)
+                            gm.stage3GroundWaveMeteorHighY = Mathf.Min(1.0f, gm.stage3GroundWaveMeteorLowY + 0.02f);
+                        Slider("联动提亮曲线幂次", ref gm.stage3GroundWaveMeteorLightPower, 0.3f, 4f);
+                    }
+                }
+            }
+
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            if (Header("Rain", "背景陨石雨（中景 / 远景独立）", $"中 {gm.stage3BgRainMid.count} 颗 / 远 {gm.stage3BgRainFar.count} 颗", ref gm.stage3BgRainEnabled))
+            using (new EditorGUI.DisabledScope(!gm.stage3BgRainEnabled))
+            {
+                Toggle("持续下落预览，暂停也下落", ref gm.stage3BgRainContinuousFlow);
+                EditorGUI.BeginChangeCheck();
+                Apply(ref gm.stage3BgRainSeed, EditorGUILayout.IntField("随机种子", gm.stage3BgRainSeed));
+                if (GUILayout.Button("一键套用「中远景层次分明」默认预设"))
+                {
+                    Record();
+                    gm.stage3BgRainMid = BurstSequenceController.Stage3BgRainLayer.DefaultMid;
+                    gm.stage3BgRainFar = BurstSequenceController.Stage3BgRainLayer.DefaultFar;
+                    gm.stage3BgRainTrailEnabled = true;
+                    gm.stage3BgRainTrailRatio = 0.55f;
+                    gm.stage3BgRainTrailBrightness = 0.85f;
+                    gm.stage3BgRainTrailOpacity = 0.62f;
+                    gm.stage3BgRainTrailTint = new Color(1f, 0.84f, 0.58f, 1f);
+                    gm.stage3BgRainTrailWidthScale = 0.75f;
+                    gm.stage3BgRainTrailLength = 1.15f;
+                    gm.stage3BgRainTrailSpeed = 1f;
+                    gm.stage3BgRainTrailFireScale = 2.4f;
+                }
+                DrawRainLayer("Mid", "中景陨石", ref gm.stage3BgRainMid);
+                if (Header("Trail", "中景火烟拖尾", $"带尾 {gm.stage3BgRainTrailRatio:P0}", ref gm.stage3BgRainTrailEnabled))
+                using (new EditorGUI.IndentLevelScope())
+                using (new EditorGUI.DisabledScope(!gm.stage3BgRainTrailEnabled))
+                {
+                    Slider("带尾比例", ref gm.stage3BgRainTrailRatio, 0f, 1f);
+                    Slider("拖尾亮度", ref gm.stage3BgRainTrailBrightness, 0.1f, 3f);
+                    Slider("拖尾透明度", ref gm.stage3BgRainTrailOpacity, 0f, 1f);
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3BgRainTrailTint, EditorGUILayout.ColorField("拖尾色调", gm.stage3BgRainTrailTint));
+                    Slider("粗细倍率", ref gm.stage3BgRainTrailWidthScale, 0.2f, 2.5f);
+                    Slider("长度倍率", ref gm.stage3BgRainTrailLength, 0.2f, 2.5f);
+                    Slider("烟丝流速", ref gm.stage3BgRainTrailSpeed, 0.05f, 3f);
+                    Slider("火光衰减速度", ref gm.stage3BgRainTrailFireScale, 0.8f, 6f);
+                }
+                DrawRainLayer("Far", "远景陨石", ref gm.stage3BgRainFar);
+            }
+
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            if (Header("Camera", "时间窗口与机位", $"{gm.stage3StartTime:0.00}s ~ {gm.stage3EndTime:0.00}s · 机位", ref gm.stage3CameraEnabled))
+            {
+                EditorGUI.BeginChangeCheck();
+                float start = Mathf.Max(0f, EditorGUILayout.FloatField("开始时间（秒）", gm.stage3StartTime));
+                if (EditorGUI.EndChangeCheck() && start != gm.stage3StartTime)
+                {
+                    Record();
+                    gm.stage3StartTime = start;
+                    gm.stage3EndTime = Mathf.Max(start + 0.05f, gm.stage3EndTime);
+                }
+                EditorGUI.BeginChangeCheck();
+                Apply(ref gm.stage3EndTime, Mathf.Max(gm.stage3StartTime + 0.05f, EditorGUILayout.FloatField("结束时间（秒）", gm.stage3EndTime)));
+                Slider("起始球心仰角", ref gm.stage3ElevationStartDeg, 5f, 130f);
+                Slider("结束球心仰角", ref gm.stage3ElevationEndDeg, 5f, 130f);
+                Slider("起始半张角", ref gm.stage3AngularRadiusStartDeg, 8f, 66f);
+                Slider("结束半张角", ref gm.stage3AngularRadiusEndDeg, 8f, 66f);
+                Slider("水平偏角", ref gm.stage3YawOffsetDeg, -45f, 45f);
+                Slider("坠落加速幂次", ref gm.stage3DescentPower, 0.25f, 5f);
+                using (new EditorGUI.DisabledScope(!gm.stage3CameraEnabled))
+                {
+                    Toggle("复用相机震动", ref gm.stage3ReuseCameraShake);
+                    using (new EditorGUI.DisabledScope(!gm.stage3ReuseCameraShake))
+                    {
+                        Slider("第三镜震动强度倍率", ref gm.stage3CameraShakeMultiplier, 0f, 2f);
+                        Slider("压顶渐强倍率", ref gm.stage3CameraShakeRamp, 0f, 3f);
+                    }
+                    Slider("机位俯仰角 Pitch（负值抬头）", ref gm.stage3CameraPitchDeg, -85f, 45f);
+                    Slider("机位水平偏角", ref gm.stage3CameraYawOffsetDeg, -45f, 45f);
+                    Slider("机位 FOV", ref gm.stage3CameraFov, 20f, 135f);
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref gm.stage3CameraOffset, EditorGUILayout.Vector3Field("相对二镜终点偏移", gm.stage3CameraOffset));
+                }
+            }
+
+        }
+        if (!edited) return;
+        ctrl.previewInEditMode = true;
+        ctrl.Evaluate(ctrl.currentTime);
+        EditorUtility.SetDirty(ctrl);
+        SceneView.RepaintAll();
+        EditorApplication.QueuePlayerLoopUpdate();
+        repaint?.Invoke();
     }
 
     private void DrawGiantMeteorDetail(BurstSequenceController ctrl, System.Action repaint)
@@ -3791,98 +4073,107 @@ internal sealed class BurstTimelineGUI
 
             EditorGUILayout.HelpBox(isGiant ? "切镜后跟随巨型陨石，共用陨石压境的渲染 Pass 和临时 RT。用总体强度包络控制色散、径向模糊和暗角的淡入淡出。" : "完全复用现有 BurstImpactPostProcess Pass 1 与共享临时 RT（区间外零开销、不污染 Volume 资产），同步追踪 YHSmoke 实时屏幕位置叠加：径向速度模糊+色散、高温热浪畸变、末日暗角+灼热过曝、横向电影炫光+胶片颗粒。", MessageType.None);
 
-            EditorGUI.BeginChangeCheck();
+            DrawMeteorPostFields(ctrl, repaint, mp, isGiant, true);
+        }
+    }
 
-            float s = mp.startTime;
-            float end = mp.endTime;
-            float sliderMax = Mathf.Max(ctrl.totalDuration, end, 0.2f);
-            using (new EditorGUILayout.HorizontalScope())
+    private void DrawMeteorPostFields(BurstSequenceController ctrl, System.Action repaint, BurstSequenceController.MeteorDescentPostTrack mp, bool isGiant, bool showTiming)
+    {
+        EditorGUI.BeginChangeCheck();
+
+        float s = mp.startTime;
+        float end = mp.endTime;
+        float sliderMax = Mathf.Max(ctrl.totalDuration, end, 0.2f);
+        if (showTiming)
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            EditorGUILayout.PrefixLabel("起止时间 (s)");
+            s = EditorGUILayout.FloatField(s, GUILayout.Width(48));
+            EditorGUILayout.MinMaxSlider(ref s, ref end, 0f, sliderMax);
+            end = EditorGUILayout.FloatField(end, GUILayout.Width(48));
+        }
+        s = Mathf.Clamp(s, 0f, Mathf.Max(0f, sliderMax - 0.05f));
+        end = Mathf.Clamp(end, s + 0.05f, Mathf.Max(sliderMax, end));
+
+        bool newEditPreview;
+        bool newFollowMeteor;
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            newEditPreview = EditorGUILayout.ToggleLeft("编辑模式实时预览", mp.previewInEditMode, GUILayout.Width(134));
+            newFollowMeteor = EditorGUILayout.ToggleLeft(isGiant ? "中心实时追踪巨型陨石位置" : "中心实时追踪 YHSmoke 陨石位置", mp.followMeteorCenter);
+        }
+
+        AnimationCurve newIntCurve = EditorGUILayout.CurveField("总体强度包络（模糊 / 热浪 / 暗角 / 颗粒）", mp.intensityCurve, new Color(1.00f, 0.86f, 0.45f), new Rect(0f, 0f, 1f, 1.1f), GUILayout.Height(32));
+        AnimationCurve newScorchCurve = EditorGUILayout.CurveField("灼热高潮包络（曝光 / 对比 / 暖浪 / 炫光）", mp.scorchCurve, new Color(1.00f, 0.48f, 0.24f), new Rect(0f, 0f, 1f, 1.1f), GUILayout.Height(32));
+
+        EditorGUILayout.Space(2);
+        EditorGUILayout.LabelField("1. 边缘径向速度模糊 + 边缘色散（复用 Pass 1）", EditorStyles.miniBoldLabel);
+        float newRadialBlur = EditorGUILayout.Slider("径向速度模糊强度", mp.radialBlurStrength, 0f, 0.16f);
+        float newChromSplit = EditorGUILayout.Slider("边缘 RGB 色散强度", mp.chromaticSplit, 0f, 0.04f);
+        float newProtectR = EditorGUILayout.Slider("中心清晰保护半径", mp.innerProtectRadius, 0f, 0.6f);
+        float newProtectSoft = EditorGUILayout.Slider("保护圈羽化宽度", mp.innerProtectSoftness, 0.05f, 0.8f);
+
+        EditorGUILayout.Space(2);
+        EditorGUILayout.LabelField("2. 高温热浪空气畸变（纯 ALU 零贴图）", EditorStyles.miniBoldLabel);
+        float newHeatHaze = EditorGUILayout.Slider("热浪扭曲幅度", mp.heatHazeStrength, 0f, 0.03f);
+        float newHeatFreq = EditorGUILayout.Slider("热波空间密度", mp.heatWaveFrequency, 4f, 60f);
+        float newHeatSpeed = EditorGUILayout.Slider("热流上升速度", mp.heatWaveSpeed, 0f, 25f);
+        float newHeatFocus = EditorGUILayout.Slider("热浪聚焦陨石程度 (0全屏→1贴身)", mp.heatLocalFocus, 0f, 1f);
+
+        EditorGUILayout.Space(2);
+        EditorGUILayout.LabelField("3. 末日压边暗角 + 灼热过曝/对比（复用 Pass 1）", EditorStyles.miniBoldLabel);
+        float newVigStr = EditorGUILayout.Slider("压边暗角强度", mp.vignetteStrength, 0f, 1f);
+        float newVigStart = EditorGUILayout.Slider("暗角起始半径", mp.vignetteStart, 0.1f, 0.9f);
+        float newVigSoft = EditorGUILayout.Slider("暗角羽化宽度", mp.vignetteSoftness, 0.05f, 1.0f);
+        Color newVigCol = EditorGUILayout.ColorField("暗角底色", mp.vignetteColor);
+        float newExposure = EditorGUILayout.Slider("灼热曝光过曝增益", mp.exposureBoost, 0f, 2.0f);
+        float newContrast = EditorGUILayout.Slider("灼烧对比度收紧", mp.contrastBoost, 0f, 1.0f);
+        float newWarmWash = EditorGUILayout.Slider("暖金热浪全屏漫射", mp.warmWashIntensity, 0f, 1.2f);
+        float newCoreGlow = EditorGUILayout.Slider("陨石核心散射溢光", mp.coreGlowBoost, 0f, 1.5f);
+        Color newWarmCol = EditorGUILayout.ColorField(new GUIContent("热浪/炫光暖金色 (HDR)"), mp.warmWashColor, true, false, true);
+
+        EditorGUILayout.Space(2);
+        EditorGUILayout.LabelField("4. 镜头炙热横向炫光 + 高温胶片颗粒", EditorStyles.miniBoldLabel);
+        float newFlare = EditorGUILayout.Slider("横向电影炫光强度", mp.anamorphicFlareStrength, 0f, 1.5f);
+        float newGrain = EditorGUILayout.Slider("高温暗部胶片颗粒", mp.filmGrainStrength, 0f, 0.12f);
+
+        if (EditorGUI.EndChangeCheck())
+        {
+            Undo.RecordObject(ctrl, "Edit Meteor Descent Post Track");
+            if (showTiming)
             {
-                EditorGUILayout.PrefixLabel("起止时间 (s)");
-                s = EditorGUILayout.FloatField(s, GUILayout.Width(48));
-                EditorGUILayout.MinMaxSlider(ref s, ref end, 0f, sliderMax);
-                end = EditorGUILayout.FloatField(end, GUILayout.Width(48));
-            }
-            s = Mathf.Clamp(s, 0f, Mathf.Max(0f, sliderMax - 0.05f));
-            end = Mathf.Clamp(end, s + 0.05f, Mathf.Max(sliderMax, end));
-
-            bool newEditPreview;
-            bool newFollowMeteor;
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                newEditPreview = EditorGUILayout.ToggleLeft("编辑模式实时预览", mp.previewInEditMode, GUILayout.Width(134));
-                newFollowMeteor = EditorGUILayout.ToggleLeft(isGiant ? "中心实时追踪巨型陨石位置" : "中心实时追踪 YHSmoke 陨石位置", mp.followMeteorCenter);
-            }
-
-            AnimationCurve newIntCurve = EditorGUILayout.CurveField("总体强度包络（模糊 / 热浪 / 暗角 / 颗粒）", mp.intensityCurve, new Color(1.00f, 0.86f, 0.45f), new Rect(0f, 0f, 1f, 1.1f), GUILayout.Height(32));
-            AnimationCurve newScorchCurve = EditorGUILayout.CurveField("灼热高潮包络（曝光 / 对比 / 暖浪 / 炫光）", mp.scorchCurve, new Color(1.00f, 0.48f, 0.24f), new Rect(0f, 0f, 1f, 1.1f), GUILayout.Height(32));
-
-            EditorGUILayout.Space(2);
-            EditorGUILayout.LabelField("1. 边缘径向速度模糊 + 边缘色散（复用 Pass 1）", EditorStyles.miniBoldLabel);
-            float newRadialBlur = EditorGUILayout.Slider("径向速度模糊强度", mp.radialBlurStrength, 0f, 0.16f);
-            float newChromSplit = EditorGUILayout.Slider("边缘 RGB 色散强度", mp.chromaticSplit, 0f, 0.04f);
-            float newProtectR = EditorGUILayout.Slider("中心清晰保护半径", mp.innerProtectRadius, 0f, 0.6f);
-            float newProtectSoft = EditorGUILayout.Slider("保护圈羽化宽度", mp.innerProtectSoftness, 0.05f, 0.8f);
-
-            EditorGUILayout.Space(2);
-            EditorGUILayout.LabelField("2. 高温热浪空气畸变（纯 ALU 零贴图）", EditorStyles.miniBoldLabel);
-            float newHeatHaze = EditorGUILayout.Slider("热浪扭曲幅度", mp.heatHazeStrength, 0f, 0.03f);
-            float newHeatFreq = EditorGUILayout.Slider("热波空间密度", mp.heatWaveFrequency, 4f, 60f);
-            float newHeatSpeed = EditorGUILayout.Slider("热流上升速度", mp.heatWaveSpeed, 0f, 25f);
-            float newHeatFocus = EditorGUILayout.Slider("热浪聚焦陨石程度 (0全屏→1贴身)", mp.heatLocalFocus, 0f, 1f);
-
-            EditorGUILayout.Space(2);
-            EditorGUILayout.LabelField("3. 末日压边暗角 + 灼热过曝/对比（复用 Pass 1）", EditorStyles.miniBoldLabel);
-            float newVigStr = EditorGUILayout.Slider("压边暗角强度", mp.vignetteStrength, 0f, 1f);
-            float newVigStart = EditorGUILayout.Slider("暗角起始半径", mp.vignetteStart, 0.1f, 0.9f);
-            float newVigSoft = EditorGUILayout.Slider("暗角羽化宽度", mp.vignetteSoftness, 0.05f, 1.0f);
-            Color newVigCol = EditorGUILayout.ColorField("暗角底色", mp.vignetteColor);
-            float newExposure = EditorGUILayout.Slider("灼热曝光过曝增益", mp.exposureBoost, 0f, 2.0f);
-            float newContrast = EditorGUILayout.Slider("灼烧对比度收紧", mp.contrastBoost, 0f, 1.0f);
-            float newWarmWash = EditorGUILayout.Slider("暖金热浪全屏漫射", mp.warmWashIntensity, 0f, 1.2f);
-            float newCoreGlow = EditorGUILayout.Slider("陨石核心散射溢光", mp.coreGlowBoost, 0f, 1.5f);
-            Color newWarmCol = EditorGUILayout.ColorField(new GUIContent("热浪/炫光暖金色 (HDR)"), mp.warmWashColor, true, false, true);
-
-            EditorGUILayout.Space(2);
-            EditorGUILayout.LabelField("4. 镜头炙热横向炫光 + 高温胶片颗粒", EditorStyles.miniBoldLabel);
-            float newFlare = EditorGUILayout.Slider("横向电影炫光强度", mp.anamorphicFlareStrength, 0f, 1.5f);
-            float newGrain = EditorGUILayout.Slider("高温暗部胶片颗粒", mp.filmGrainStrength, 0f, 0.12f);
-
-            if (EditorGUI.EndChangeCheck())
-            {
-                Undo.RecordObject(ctrl, "Edit Meteor Descent Post Track");
                 mp.startTime = Mathf.Round(s * 100f) * 0.01f;
                 mp.endTime = Mathf.Round(end * 100f) * 0.01f;
-                mp.previewInEditMode = newEditPreview;
-                mp.followMeteorCenter = newFollowMeteor;
-                mp.intensityCurve = newIntCurve;
-                mp.scorchCurve = newScorchCurve;
-                mp.radialBlurStrength = newRadialBlur;
-                mp.chromaticSplit = newChromSplit;
-                mp.innerProtectRadius = newProtectR;
-                mp.innerProtectSoftness = newProtectSoft;
-                mp.heatHazeStrength = newHeatHaze;
-                mp.heatWaveFrequency = newHeatFreq;
-                mp.heatWaveSpeed = newHeatSpeed;
-                mp.heatLocalFocus = newHeatFocus;
-                mp.vignetteStrength = newVigStr;
-                mp.vignetteStart = newVigStart;
-                mp.vignetteSoftness = newVigSoft;
-                mp.vignetteColor = newVigCol;
-                mp.exposureBoost = newExposure;
-                mp.contrastBoost = newContrast;
-                mp.warmWashIntensity = newWarmWash;
-                mp.coreGlowBoost = newCoreGlow;
-                mp.warmWashColor = newWarmCol;
-                mp.anamorphicFlareStrength = newFlare;
-                mp.filmGrainStrength = newGrain;
-                ctrl.previewInEditMode = true;
-                ctrl.Evaluate(ctrl.currentTime);
-                EditorUtility.SetDirty(ctrl);
-                SceneView.RepaintAll();
-                EditorApplication.QueuePlayerLoopUpdate();
-                repaint?.Invoke();
             }
+            mp.previewInEditMode = newEditPreview;
+            mp.followMeteorCenter = newFollowMeteor;
+            mp.intensityCurve = newIntCurve;
+            mp.scorchCurve = newScorchCurve;
+            mp.radialBlurStrength = newRadialBlur;
+            mp.chromaticSplit = newChromSplit;
+            mp.innerProtectRadius = newProtectR;
+            mp.innerProtectSoftness = newProtectSoft;
+            mp.heatHazeStrength = newHeatHaze;
+            mp.heatWaveFrequency = newHeatFreq;
+            mp.heatWaveSpeed = newHeatSpeed;
+            mp.heatLocalFocus = newHeatFocus;
+            mp.vignetteStrength = newVigStr;
+            mp.vignetteStart = newVigStart;
+            mp.vignetteSoftness = newVigSoft;
+            mp.vignetteColor = newVigCol;
+            mp.exposureBoost = newExposure;
+            mp.contrastBoost = newContrast;
+            mp.warmWashIntensity = newWarmWash;
+            mp.coreGlowBoost = newCoreGlow;
+            mp.warmWashColor = newWarmCol;
+            mp.anamorphicFlareStrength = newFlare;
+            mp.filmGrainStrength = newGrain;
+            ctrl.previewInEditMode = true;
+            ctrl.Evaluate(ctrl.currentTime);
+            EditorUtility.SetDirty(ctrl);
+            SceneView.RepaintAll();
+            EditorApplication.QueuePlayerLoopUpdate();
+            repaint?.Invoke();
         }
     }
 
