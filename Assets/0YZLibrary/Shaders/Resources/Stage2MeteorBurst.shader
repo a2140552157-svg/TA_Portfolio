@@ -405,42 +405,52 @@ Shader "Hidden/YZ/Stage2MeteorBurst"
                     float edgeDist = d2 - d1;
                     float aa = clamp(0.5 * fwidth(edgeDist),0.0025,0.16);
                     float dryCrack = 1 - smoothstep(0.018,0.085 + aa * 1.5,edgeDist);
-                    float pitWall = smoothstep(0.42,0.56,rJitter) * (1 - smoothstep(0.56,0.78,rJitter));
-                    half3 slabColor = half3(0.095,0.112,0.132) * lerp(0.58,1.18,cellShade) * (1 + grit * 0.28);
-                    slabColor *= lerp(1.0,0.48,pitWall) * lerp(0.62,1.0,smoothstep(0.1,0.48,rJitter));
-                    //--------------------熔池浮壳--------------------
-                    float poolR = rJitter / 0.24;
-                    float poolMask = 1 - smoothstep(0.72,1.0,poolR);
-                    float poolRim = smoothstep(0.45,0.88,poolR) * poolMask;
-                    float2 lavaUV = uv - parallax * lerp(0.035,0.009,saturate(r));
-                    float crust = SAMPLE_TEXTURE2D(_DomeFireTex,sampler_DomeFireTex,lavaUV * 2.7 + seed + burstSeconds * float2(0.032,-0.021)).r;
-                    float vents = smoothstep(0.56,0.86,crust + grit * 0.14);
-                    float charred = max(dryCrack,poolMask);
-                    half3 darkColor = lerp(slabColor,half3(0.012,0.011,0.014),charred);
-                    half darkAlpha = lerp(0.68,0.90,max(charred,pitWall)) * lerp(1.0,0.68,smoothstep(0.65,1.0,rJitter) * (1 - dryCrack)) * saturate(_BurstCrater.z * 1.35) * pitMask * w;
                     //--------------------只点亮引导带内的石板缝--------------------
                     float channelMask = 1 - smoothstep(0.04,0.22,abs(lineDist));
                     float patchNoise = SAMPLE_TEXTURE2D(_NoiseTex,sampler_NoiseTex,uv * 1.47 + seed + 0.37).r;
                     float patchMask = smoothstep(0.32,0.72,patchNoise + (1 - r) * 0.35);
-                    float activeSeam = channelMask * patchMask * (1 - poolMask) * (1 - smoothstep(0.45,0.88,rJitter));
-                    float width = lerp(0.086,0.012,smoothstep(0.12,0.84,r)) * (1 - cool * 0.66);
-                    width = max(width,graze * 0.042 * (1 - cool * 0.5));
-                    float coreWidth = width * 0.34;
-                    float lavaSeam = (1 - smoothstep(width - aa,width + aa,edgeDist)) * saturate(max(width / aa,graze * 0.65));
-                    float lavaCore = (1 - smoothstep(coreWidth - aa,coreWidth + aa,edgeDist)) * saturate(max(coreWidth / aa,graze * 0.45));
-                    float lavaHalo = (1 - smoothstep(width,width + 0.105,edgeDist)) * (1 - lavaSeam);
-                    //--------------------橘红熔岩冷却--------------------
                     half3 colCool = half3(0.85,0.08,0.004), colMid = half3(2.45,0.48,0.012);
-                    half3 colHot = half3(4.10,1.65,0.06), colHalo = half3(0.85,0.16,0.012);
-                    half3 molten = lerp(colMid,colCool,smoothstep(0.06,0.85,cool));
-                    half3 hot = lerp(molten,colHot * (1 - cool * 0.75),1 - smoothstep(0.04,0.52,cool));
-                    half3 seam = molten * lavaSeam + (hot - molten) * lavaCore * activeSeam * 0.64;
-                    half3 pool = lerp(colCool * (0.12 + crust * 0.18),molten * 0.78,vents) * poolMask;
-                    pool = lerp(pool,lerp(molten,hot,0.38 * vents),saturate(poolRim * 1.35));
-                    float fade = 1 - smoothstep(lerp(0.78,0.86,saturate(midImpact)),1.0,cool);
-                    half3 emissive = (pool + activeSeam * (seam + colHalo * lavaHalo * 0.22)) * 0.78;
                     float glow = _BurstCrater.w * burstData.z;
-                    emissive *= glow * pitMask * fade * w;
+                    float2 lavaUV = uv - parallax * lerp(0.035,0.009,saturate(r));
+                    float2 crustUV = lavaUV * 2.7 + seed + burstSeconds * float2(0.032,-0.021);
+                    float2 crustDx = ddx(crustUV), crustDy = ddy(crustUV);
+                    // 外侧裂纹仍依赖 dryCrack 和 patchMask，只有坑内需要石板及熔池着色。
+                    half3 darkColor = 0, emissive = 0;
+                    half darkAlpha = 0;
+                    [branch] if (pitMask != 0)
+                    {
+                        float pitWall = smoothstep(0.42,0.56,rJitter) * (1 - smoothstep(0.56,0.78,rJitter));
+                        half3 slabColor = half3(0.095,0.112,0.132) * lerp(0.58,1.18,cellShade) * (1 + grit * 0.28);
+                        slabColor *= lerp(1.0,0.48,pitWall) * lerp(0.62,1.0,smoothstep(0.1,0.48,rJitter));
+                        //--------------------熔池浮壳--------------------
+                        float poolR = rJitter / 0.24;
+                        float poolMask = 1 - smoothstep(0.72,1.0,poolR);
+                        float poolRim = smoothstep(0.45,0.88,poolR) * poolMask;
+                        float crust = 0;
+                        [branch] if (poolMask != 0)
+                            crust = SAMPLE_TEXTURE2D_GRAD(_DomeFireTex,sampler_DomeFireTex,crustUV,crustDx,crustDy).r;
+                        float vents = smoothstep(0.56,0.86,crust + grit * 0.14);
+                        float charred = max(dryCrack,poolMask);
+                        darkColor = lerp(slabColor,half3(0.012,0.011,0.014),charred);
+                        darkAlpha = lerp(0.68,0.90,max(charred,pitWall)) * lerp(1.0,0.68,smoothstep(0.65,1.0,rJitter) * (1 - dryCrack)) * saturate(_BurstCrater.z * 1.35) * pitMask * w;
+                        float activeSeam = channelMask * patchMask * (1 - poolMask) * (1 - smoothstep(0.45,0.88,rJitter));
+                        float width = lerp(0.086,0.012,smoothstep(0.12,0.84,r)) * (1 - cool * 0.66);
+                        width = max(width,graze * 0.042 * (1 - cool * 0.5));
+                        float coreWidth = width * 0.34;
+                        float lavaSeam = (1 - smoothstep(width - aa,width + aa,edgeDist)) * saturate(max(width / aa,graze * 0.65));
+                        float lavaCore = (1 - smoothstep(coreWidth - aa,coreWidth + aa,edgeDist)) * saturate(max(coreWidth / aa,graze * 0.45));
+                        float lavaHalo = (1 - smoothstep(width,width + 0.105,edgeDist)) * (1 - lavaSeam);
+                        //--------------------橘红熔岩冷却--------------------
+                        half3 colHot = half3(4.10,1.65,0.06), colHalo = half3(0.85,0.16,0.012);
+                        half3 molten = lerp(colMid,colCool,smoothstep(0.06,0.85,cool));
+                        half3 hot = lerp(molten,colHot * (1 - cool * 0.75),1 - smoothstep(0.04,0.52,cool));
+                        half3 seam = molten * lavaSeam + (hot - molten) * lavaCore * activeSeam * 0.64;
+                        half3 pool = lerp(colCool * (0.12 + crust * 0.18),molten * 0.78,vents) * poolMask;
+                        pool = lerp(pool,lerp(molten,hot,0.38 * vents),saturate(poolRim * 1.35));
+                        float fade = 1 - smoothstep(lerp(0.78,0.86,saturate(midImpact)),1.0,cool);
+                        emissive = (pool + activeSeam * (seam + colHalo * lavaHalo * 0.22)) * 0.78;
+                        emissive *= glow * pitMask * fade * w;
+                    }
                     float mask = root * front * w * (1 - smoothstep(0.92,1,r / reach));
                     float web = dryCrack * cracks.w * (0.53 + grit * 0.33);
                     half trench = max(cracks.x * 0.96,web) * saturate(_BurstCrater.z * 1.35) * mask;

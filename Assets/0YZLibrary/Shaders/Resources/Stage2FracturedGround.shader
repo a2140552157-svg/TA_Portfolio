@@ -30,14 +30,10 @@ Shader "Hidden/YZ/Stage2FracturedGround"
             #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
-            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
-            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
-            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
-            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
-            #pragma multi_compile_fog
             ENDHLSL
         }
         Pass
@@ -47,9 +43,9 @@ Shader "Hidden/YZ/Stage2FracturedGround"
             ColorMask R
             HLSLPROGRAM
             #pragma target 3.5
-            #pragma vertex Vert
+            #pragma vertex DepthVert
             #pragma fragment DepthFrag
-            half DepthFrag(Varyings i) : SV_Target { return i.positionCS.z; }
+            half DepthFrag(float4 positionCS : SV_POSITION) : SV_Target { return positionCS.z; }
             ENDHLSL
         }
         Pass

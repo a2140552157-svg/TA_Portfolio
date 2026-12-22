@@ -209,6 +209,22 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
         psr.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
     }
 
+    private static readonly AnimationCurve FireSize = new AnimationCurve(new Keyframe(0f, 1.05f), new Keyframe(1f, 0.42f));
+    private static readonly AnimationCurve TrailWidth = new AnimationCurve(new Keyframe(0f, 0.50f), new Keyframe(0.35f, 1.05f), new Keyframe(1f, 0.52f));
+    private static readonly Gradient FragmentFade = CreateFragmentFade();
+    private Gradient debrisColors;
+    private float cachedRockSplit;
+
+    private static Gradient CreateFragmentFade()
+    {
+        Gradient fg = new Gradient();
+        fg.SetKeys(
+            new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+            new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.12f), new GradientAlphaKey(1f, 0.68f), new GradientAlphaKey(0f, 1f) }
+        );
+        return fg;
+    }
+
     private void ApplyParticleSettings()
     {
         configDirty = false;
@@ -268,16 +284,11 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
 
         var fCol = fireballPS.colorOverLifetime;
         fCol.enabled = true;
-        Gradient fg = new Gradient();
-        fg.SetKeys(
-            new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-            new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.12f), new GradientAlphaKey(1f, 0.68f), new GradientAlphaKey(0f, 1f) }
-        );
-        fCol.color = fg;
+        fCol.color = FragmentFade;
 
         var fSize = fireballPS.sizeOverLifetime;
         fSize.enabled = true;
-        fSize.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 1.05f), new Keyframe(1f, 0.42f)));
+        fSize.size = new ParticleSystem.MinMaxCurve(1f, FireSize);
 
         // 内置 Trails 模块（C++ 底层拼接波浪丝带）
         var fTrail = fireballPS.trails;
@@ -291,9 +302,7 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
         fTrail.inheritParticleColor = true;
         fTrail.textureMode = ParticleSystemTrailTextureMode.Stretch;
         fTrail.lifetime = new ParticleSystem.MinMaxCurve(followRainParent ? rainTrail : Mathf.Clamp(previewWindSpeed * 0.022f, 0.25f, 0.85f));
-        fTrail.widthOverTrail = new ParticleSystem.MinMaxCurve(trailWidthScale, new AnimationCurve(
-            new Keyframe(0f, 0.50f), new Keyframe(0.35f, 1.05f), new Keyframe(1f, 0.52f)
-        ));
+        fTrail.widthOverTrail = new ParticleSystem.MinMaxCurve(trailWidthScale, TrailWidth);
         fTrail.colorOverTrail = Color.white;
 
         fireballPSR.renderMode = poolFireballs ? ParticleSystemRenderMode.None : ParticleSystemRenderMode.Stretch; // 第二镜保留各自的原生拖带历史
@@ -319,13 +328,17 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
         dm.gravityModifier = 0f;
 
         // StartColor Fixed 双段色带随机抽选：R=0 焦黑碎岩 / R=1 飞溅火星（零 C# 逻辑，1 Draw Call）
-        Gradient dg = new Gradient { mode = GradientMode.Fixed };
         float rockSplit = Mathf.Clamp(1f - sparkRatio, 0.02f, 0.98f);
-        dg.SetKeys(
-            new[] { new GradientColorKey(new Color(0f, 0.78f, 1f, 1f), rockSplit), new GradientColorKey(Color.white, 1f) },
-            new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) }
-        );
-        dm.startColor = new ParticleSystem.MinMaxGradient(dg) { mode = ParticleSystemGradientMode.RandomColor };
+        if (debrisColors == null || cachedRockSplit != rockSplit)
+        {
+            debrisColors = new Gradient { mode = GradientMode.Fixed };
+            debrisColors.SetKeys(
+                new[] { new GradientColorKey(new Color(0f, 0.78f, 1f, 1f), rockSplit), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) }
+            );
+            cachedRockSplit = rockSplit;
+        }
+        dm.startColor = new ParticleSystem.MinMaxGradient(debrisColors) { mode = ParticleSystemGradientMode.RandomColor };
 
         var dShape = debrisPS.shape;
         dShape.enabled = true;
@@ -363,7 +376,7 @@ public sealed class MeteorSecondaryFragments : MonoBehaviour
 
         var dCol = debrisPS.colorOverLifetime;
         dCol.enabled = true;
-        dCol.color = fg;
+        dCol.color = FragmentFade;
 
         debrisPSR.renderMode = ParticleSystemRenderMode.Billboard;
         debrisPSR.sharedMaterial = debrisMaterial;

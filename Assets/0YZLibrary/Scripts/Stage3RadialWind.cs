@@ -10,6 +10,7 @@ internal sealed class Stage3RadialWind
     {
         public Texture2D texture, noiseTexture;
         public Vector3 originOffset;
+        public float pitchDeg;
         public float bottomRadius, topRadius, height, arcAngleDeg;
         public float innerJitter, centerDepth;
         public float depthScale, flattenAmount, speed, wideTileU;
@@ -47,6 +48,7 @@ internal sealed class Stage3RadialWind
     MeshRenderer renderer;
     Mesh mesh;
     Material material;
+    readonly Stage3MaterialState properties = new Stage3MaterialState();
 #if UNITY_EDITOR
     Texture2D fallback, noiseFallback;
 #endif
@@ -79,7 +81,7 @@ internal sealed class Stage3RadialWind
         result.vertices = vertices;
         result.SetUVs(0, uv);
         result.SetTriangles(indices, 0, false);
-        result.bounds = new Bounds(Vector3.zero, Vector3.one * 460f); // 最大外扩及纵深约 226
+        result.bounds = new Bounds(Vector3.zero, Vector3.one * 720f); // 最大外扩及纵深约 226
         result.UploadMeshData(true);
         return result;
     }
@@ -95,6 +97,7 @@ internal sealed class Stage3RadialWind
             go = new GameObject("Stage3_RadialWind") { hideFlags = HideFlags.HideAndDontSave, layer = host.gameObject.layer };
             mesh = BuildMesh();
             material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            properties.Bind(material);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             renderer = go.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
@@ -113,7 +116,7 @@ internal sealed class Stage3RadialWind
 
     public void SetWindTime(float windTime)
     {
-        if (material) material.SetFloat(WindTimeId, windTime);
+        if (material) properties.SetFloat(WindTimeId, windTime);
     }
 
     public void Hide()
@@ -138,11 +141,13 @@ internal sealed class Stage3RadialWind
         renderer = null;
         mesh = null;
         material = null;
+        properties.Bind(null);
     }
 
     //--------------------第三镜局部时间与相机水平基底--------------------
     public void Update(MonoBehaviour host, Camera cam, Vector3 stablePos, Vector3 horizFwd, float localTime, float progress, in Config cfg)
     {
+        if (cfg.opacity == 0f) { Hide(); return; }
         Texture2D texture = cfg.texture, noiseTexture = cfg.noiseTexture;
 #if UNITY_EDITOR
         if (!texture)
@@ -165,30 +170,32 @@ internal sealed class Stage3RadialWind
         }
         Vector3 horizRight = Vector3.Cross(Vector3.up, horizFwd);
         Vector3 origin = stablePos + horizRight * cfg.originOffset.x + Vector3.up * cfg.originOffset.y + horizFwd * cfg.originOffset.z;
-        go.transform.SetPositionAndRotation(origin, Quaternion.LookRotation(horizFwd, Vector3.up));
-        material.SetTexture(WindTexId, texture);
-        material.SetTexture(NoiseTexId, noiseTexture);
-        material.SetFloat(WindTimeId, localTime);
-        material.SetFloat(ProgressId, progress);
-        material.SetFloat(BottomRadiusId, cfg.bottomRadius);
-        material.SetFloat(InnerJitterId, cfg.innerJitter);
-        material.SetFloat(CenterDepthId, cfg.centerDepth);
-        material.SetFloat(TopRadiusId, cfg.topRadius);
-        material.SetFloat(HeightId, cfg.height);
-        material.SetFloat(ArcAngleDegId, cfg.arcAngleDeg);
-        material.SetFloat(DepthScaleId, cfg.depthScale);
-        material.SetFloat(FlattenAmountId, cfg.flattenAmount);
-        material.SetFloat(SpeedId, cfg.speed);
-        material.SetFloat(WideTileUId, cfg.wideTileU);
-        material.SetFloat(WideStrengthId, cfg.wideStrength);
-        material.SetFloat(CloudStrengthId, cfg.cloudStrength);
-        material.SetFloat(DetailStrengthId, cfg.detailStrength);
-        material.SetFloat(FineStrengthId, cfg.fineStrength);
-        material.SetFloat(MistStrengthId, cfg.mistStrength);
-        material.SetFloat(CutThresholdId, cfg.cutThreshold);
-        material.SetColor(NearColorId, cfg.nearColor);
-        material.SetColor(FarColorId, cfg.farColor);
-        material.SetFloat(OpacityId, cfg.opacity);
+        Quaternion rotation = Quaternion.LookRotation(horizFwd, Vector3.up);
+        if (cfg.pitchDeg != 0f) rotation *= Quaternion.Euler(cfg.pitchDeg, 0f, 0f);
+        go.transform.SetPositionAndRotation(origin, rotation);
+        properties.SetTexture(WindTexId, texture);
+        properties.SetTexture(NoiseTexId, noiseTexture);
+        properties.SetFloat(WindTimeId, localTime);
+        properties.SetFloat(ProgressId, progress);
+        properties.SetFloat(BottomRadiusId, cfg.bottomRadius);
+        properties.SetFloat(InnerJitterId, cfg.innerJitter);
+        properties.SetFloat(CenterDepthId, cfg.centerDepth);
+        properties.SetFloat(TopRadiusId, cfg.topRadius);
+        properties.SetFloat(HeightId, cfg.height);
+        properties.SetFloat(ArcAngleDegId, cfg.arcAngleDeg);
+        properties.SetFloat(DepthScaleId, cfg.depthScale);
+        properties.SetFloat(FlattenAmountId, cfg.flattenAmount);
+        properties.SetFloat(SpeedId, cfg.speed);
+        properties.SetFloat(WideTileUId, cfg.wideTileU);
+        properties.SetFloat(WideStrengthId, cfg.wideStrength);
+        properties.SetFloat(CloudStrengthId, cfg.cloudStrength);
+        properties.SetFloat(DetailStrengthId, cfg.detailStrength);
+        properties.SetFloat(FineStrengthId, cfg.fineStrength);
+        properties.SetFloat(MistStrengthId, cfg.mistStrength);
+        properties.SetFloat(CutThresholdId, cfg.cutThreshold);
+        properties.SetColor(NearColorId, cfg.nearColor);
+        properties.SetColor(FarColorId, cfg.farColor);
+        properties.SetFloat(OpacityId, cfg.opacity);
         if (!renderer.enabled) renderer.enabled = true;
     }
 }

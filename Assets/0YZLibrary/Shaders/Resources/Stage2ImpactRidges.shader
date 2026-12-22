@@ -84,7 +84,7 @@ Shader "Hidden/YZ/Stage2ImpactRidges"
             if (elapsed <= 0) return;
             float p = saturate(elapsed / min(0.09 + bias * 0.04,(_RidgeDuration - delay) * 0.55));
             float ct = seconds / _RidgeDuration;
-            float shake = sin(elapsed * 119 + jitter * TWO_PI) * (1 - smoothstep(0.05,0.19,elapsed));
+            float shake = elapsed < 0.19 ? sin(elapsed * 119 + jitter * TWO_PI) * (1 - smoothstep(0.05,0.19,elapsed)) : 0;
             float pop = 1 - pow(1 - p,3) + (0.12 * sin(p * PI) + 0.018 * shake) * p;
             float settle = 1 - smoothstep(0.77,1,ct);
             float2 dir = mul(rot,v.dir);

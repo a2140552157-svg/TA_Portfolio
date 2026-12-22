@@ -101,7 +101,8 @@ Shader "Practice/SmokeSilhouette"
                 float detailRange = max(_DetailFadeEnd - _DetailFadeStart,0.01);
                 o.fade.y = saturate((_DetailFadeEnd - distanceBeforeWind) / detailRange);
                 float cameraDistance = distanceBeforeWind;
-                [branch] if (o.fade.y > 0.0)
+                bool windActive = WIND_SETTINGS_Turbulence != 0 || (WIND_SETTINGS_GustSpeed > 0 && WIND_SETTINGS_GustScale != 0 && any(WIND_SETTINGS_WorldDirectionAndSpeed.xz != 0));
+                [branch] if (o.fade.y > 0.0 && windActive)
                 {
                     float windWeight = age * age * sqrt(v.uv1.w);
                     float4 wind = WIND_SETTINGS_WorldDirectionAndSpeed;
@@ -329,8 +330,6 @@ Shader "Practice/SmokeSilhouette"
             #pragma fragment Frag
             #pragma target 3.0
             #pragma shader_feature_local _ _SMOKE_SPECULAR
-            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
-            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
             Varyings ForwardVert(Attributes v)
             {
                 if (_BurstDeferStage3Rain > 0.5 && _Stage3RainAfterPost > 0.5) return (Varyings)0;
@@ -351,8 +350,6 @@ Shader "Practice/SmokeSilhouette"
             #pragma fragment Frag
             #pragma target 3.0
             #pragma shader_feature_local _ _SMOKE_SPECULAR
-            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
-            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
             Varyings LateRainVert(Attributes v)
             {
                 if (_Stage3RainAfterPost < 0.5) return (Varyings)0;

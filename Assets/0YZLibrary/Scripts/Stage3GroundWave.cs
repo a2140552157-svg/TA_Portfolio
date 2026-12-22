@@ -4,8 +4,61 @@ using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
+//--------------------气浪、风带和粒子独占材质的上传缓存--------------------
+internal sealed class Stage3MaterialState
+{
+    readonly Dictionary<int, Vector4> values = new Dictionary<int, Vector4>(48);
+    readonly Dictionary<int, Texture> textures = new Dictionary<int, Texture>(2);
+    Material target;
+
+    public void Bind(Material material)
+    {
+        target = material;
+        values.Clear();
+        textures.Clear();
+    }
+
+    bool Changed(int id, Vector4 value)
+    {
+        if (values.TryGetValue(id, out var previous) && previous.Equals(value)) return false;
+        values[id] = value;
+        return true;
+    }
+
+    public void SetFloat(int id, float value)
+    {
+        if (Changed(id, new Vector4(value, 0, 0, 0))) target.SetFloat(id, value);
+    }
+
+    public void SetVector(int id, Vector4 value)
+    {
+        if (Changed(id, value)) target.SetVector(id, value);
+    }
+
+    public void SetColor(int id, Color value)
+    {
+        if (Changed(id, value)) target.SetColor(id, value);
+    }
+
+    public void SetTexture(int id, Texture value)
+    {
+        if (textures.TryGetValue(id, out var previous) && ReferenceEquals(previous, value)) return;
+        textures[id] = value;
+        target.SetTexture(id, value);
+    }
+}
+
 internal sealed class Stage3GroundWave
 {
+    readonly string objectName;
+    readonly int queueOffset;
+
+    public Stage3GroundWave(string name = "Stage3_GroundWave", int renderQueueOffset = 0)
+    {
+        objectName = string.IsNullOrEmpty(name) ? "Stage3_GroundWave" : name;
+        queueOffset = renderQueueOffset;
+    }
+
     internal struct Config
     {
         public Texture2D styleTexture;
@@ -17,6 +70,7 @@ internal sealed class Stage3GroundWave
         public float outerHeight;
         public float baseLift;
         public float upCurvePower;
+        public float tailFadeStart, tailFadeSoftness, tailFadeNoiseAmp, tailFadeErode;
         public float sweepForward;
         public float curlBack;
         public float backLayerDepth;
@@ -59,6 +113,7 @@ internal sealed class Stage3GroundWave
     static readonly int InnerHeightId = Shader.PropertyToID("_InnerHeight");
     static readonly int OuterHeightId = Shader.PropertyToID("_OuterHeight");
     static readonly int BaseLiftId = Shader.PropertyToID("_BaseLift");
+    static readonly int TailFadeParamsId = Shader.PropertyToID("_TailFadeParams");
     static readonly int UpCurvePowerId = Shader.PropertyToID("_UpCurvePower");
     static readonly int SweepForwardId = Shader.PropertyToID("_SweepForward");
     static readonly int CurlBackId = Shader.PropertyToID("_CurlBack");
@@ -93,6 +148,9 @@ internal sealed class Stage3GroundWave
     static readonly int MaxBrightnessId = Shader.PropertyToID("_MaxBrightness");
     GameObject go;
     MeshRenderer renderer;
+    static Mesh sharedMesh;
+    static int meshUsers;
+    readonly Stage3MaterialState properties = new Stage3MaterialState();
     Mesh mesh;
     Material material;
 #if UNITY_EDITOR
@@ -128,7 +186,7 @@ internal sealed class Stage3GroundWave
         result.vertices = vertices;
         result.SetUVs(0, uv);
         result.SetTriangles(indices, 0, false);
-        result.bounds = new Bounds(Vector3.zero, Vector3.one * 220f);
+        result.bounds = new Bounds(Vector3.zero, Vector3.one * 460f);
         result.UploadMeshData(true);
         return result;
     }
@@ -141,9 +199,17 @@ internal sealed class Stage3GroundWave
             Shader shader = Resources.Load<Shader>("Stage3GroundWave");
             if (!shader) shader = Shader.Find("0YZLibrary/Stage3GroundWave");
             if (!shader) return false;
-            go = new GameObject("Stage3_GroundWave") { hideFlags = HideFlags.HideAndDontSave, layer = host.gameObject.layer };
-            mesh = BuildMesh();
+            go = new GameObject(objectName) { hideFlags = HideFlags.HideAndDontSave, layer = host.gameObject.layer };
+            if (!sharedMesh)
+            {
+                sharedMesh = BuildMesh();
+                meshUsers = 0;
+            }
+            mesh = sharedMesh;
+            meshUsers++;
             material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            properties.Bind(material);
+            if (queueOffset != 0) material.renderQueue = shader.renderQueue + queueOffset;
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             renderer = go.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
@@ -162,7 +228,7 @@ internal sealed class Stage3GroundWave
     public float LastMeteorBottomY { get; private set; } = 0.7f;
     public float LastMeteorLightMul { get; private set; } = 1f;
 
-    static float ComputeMeteorBottomViewportY(Camera cam, CloudEyeScreenSpaceMeteor giant)
+    internal static float ComputeMeteorBottomViewportY(Camera cam, CloudEyeScreenSpaceMeteor giant)
     {
         if (!cam || !giant) return 0.7f;
         Vector3 c = cam.transform.InverseTransformDirection(giant.CurrentWorldCenter - cam.transform.position);
@@ -179,7 +245,7 @@ internal sealed class Stage3GroundWave
 
     public void SetWaveTime(float waveTime)
     {
-        if (material) material.SetFloat(WaveTimeId, waveTime);
+        if (material) properties.SetFloat(WaveTimeId, waveTime);
     }
 
     public void Hide()
@@ -198,7 +264,12 @@ internal sealed class Stage3GroundWave
     {
         Hide();
         Release(go);
-        Release(mesh);
+        if (mesh && ReferenceEquals(mesh, sharedMesh) && --meshUsers == 0)
+        {
+            Release(sharedMesh);
+            sharedMesh = null;
+        }
+        properties.Bind(null);
         Release(material);
         go = null;
         renderer = null;
@@ -207,8 +278,9 @@ internal sealed class Stage3GroundWave
     }
 
     //--------------------第三镜局部时间与相机水平基底--------------------
-    public void Update(MonoBehaviour host, Camera cam, Vector3 stablePos, Vector3 horizFwd, CloudEyeScreenSpaceMeteor giant, float localTime, float progress, in Config cfg)
+    public void Update(MonoBehaviour host, Camera cam, Vector3 stablePos, Vector3 horizFwd, CloudEyeScreenSpaceMeteor giant, float bottomY, float localTime, float progress, in Config cfg)
     {
+        if (cfg.opacity == 0f) { Hide(); return; }
         Texture2D styleTexture = cfg.styleTexture, controlTexture = cfg.controlTexture;
 #if UNITY_EDITOR
         if (!styleTexture)
@@ -232,7 +304,6 @@ internal sealed class Stage3GroundWave
         go.transform.SetPositionAndRotation(origin, Quaternion.LookRotation(horizFwd, Vector3.up));
         Vector3 lightPosWS = giant ? giant.CurrentWorldCenter - Vector3.up * (giant.CurrentWorldRadius * 0.55f)
             : stablePos + horizFwd * 40f + Vector3.up * 65f;
-        float bottomY = ComputeMeteorBottomViewportY(cam, giant);
         float meteorLightMul = 1f;
         if (cfg.linkMeteorHeight && giant)
         {
@@ -242,48 +313,49 @@ internal sealed class Stage3GroundWave
         }
         LastMeteorBottomY = bottomY;
         LastMeteorLightMul = meteorLightMul;
-        material.SetVector(MeteorLightPosWSId, new Vector4(lightPosWS.x, lightPosWS.y, lightPosWS.z, meteorLightMul));
-        material.SetColor(SunLightColorId, cfg.sunLightColor);
-        material.SetFloat(SunLightIntensityId, cfg.sunLightIntensity);
-        material.SetFloat(SunRimStrengthId, cfg.sunRimStrength);
-        material.SetFloat(SunWrapId, cfg.sunWrap);
-        material.SetFloat(SoftDepthId, cfg.softDepthFade);
-        material.SetFloat(ContactGlowId, cfg.contactGlow);
-        material.SetVector(LightGradientId, new Vector4(cfg.bottomLightScale, cfg.topLightScale, cfg.lightStartV, cfg.lightPower));
+        properties.SetVector(MeteorLightPosWSId, new Vector4(lightPosWS.x, lightPosWS.y, lightPosWS.z, meteorLightMul));
+        properties.SetColor(SunLightColorId, cfg.sunLightColor);
+        properties.SetFloat(SunLightIntensityId, cfg.sunLightIntensity);
+        properties.SetFloat(SunRimStrengthId, cfg.sunRimStrength);
+        properties.SetFloat(SunWrapId, cfg.sunWrap);
+        properties.SetFloat(SoftDepthId, cfg.softDepthFade);
+        properties.SetFloat(ContactGlowId, cfg.contactGlow);
+        properties.SetVector(LightGradientId, new Vector4(cfg.bottomLightScale, cfg.topLightScale, cfg.lightStartV, cfg.lightPower));
         SetWaveTime(localTime);
-        material.SetFloat(ProgressId, progress);
-        material.SetTexture(StyleTexId, styleTexture);
-        material.SetTexture(ControlTexId, controlTexture);
-        material.SetFloat(CenterGapId, cfg.centerGap);
-        material.SetFloat(WingWidthId, cfg.wingWidth);
-        material.SetFloat(InnerHeightId, cfg.innerHeight);
-        material.SetFloat(OuterHeightId, cfg.outerHeight);
-        material.SetFloat(BaseLiftId, cfg.baseLift);
-        material.SetFloat(UpCurvePowerId, cfg.upCurvePower);
-        material.SetFloat(SweepForwardId, cfg.sweepForward);
-        material.SetFloat(CurlBackId, cfg.curlBack);
-        material.SetFloat(BackLayerDepthId, cfg.backLayerDepth);
-        material.SetFloat(CrestSwellId, cfg.crestSwell);
-        material.SetFloat(SpeedId, cfg.speed);
-        material.SetFloat(StyleTileUId, cfg.styleTileU);
-        material.SetFloat(NoiseTileUId, cfg.noiseTileU);
-        material.SetFloat(StyleBalanceId, cfg.styleBalance);
-        material.SetFloat(DistortStrengthId, cfg.distortStrength);
-        material.SetFloat(ErosionStrengthId, cfg.erosionStrength);
-        material.SetFloat(RegionMaskStrengthId, cfg.regionMaskStrength);
-        material.SetFloat(DetailStrengthId, cfg.detailStrength);
-        material.SetFloat(CutThresholdId, cfg.cutThreshold);
-        material.SetFloat(EdgeSoftnessId, cfg.edgeSoftness);
-        material.SetFloat(DustFringeStrengthId, cfg.dustFringeStrength);
-        material.SetFloat(BottomEdgeNoiseId, cfg.bottomEdgeNoise);
-        material.SetColor(CoreColorId, cfg.coreColor);
-        material.SetColor(MidColorId, cfg.midColor);
-        material.SetColor(ShadowColorId, cfg.shadowColor);
-        material.SetColor(GroundEdgeColorId, cfg.groundEdgeColor);
-        material.SetColor(BackDustColorId, cfg.backDustColor);
-        material.SetFloat(BackDustOpacityId, cfg.backDustOpacity);
-        material.SetFloat(OpacityId, cfg.opacity);
-        material.SetFloat(MaxBrightnessId, cfg.maxBrightness);
+        properties.SetFloat(ProgressId, progress);
+        properties.SetTexture(StyleTexId, styleTexture);
+        properties.SetTexture(ControlTexId, controlTexture);
+        properties.SetFloat(CenterGapId, cfg.centerGap);
+        properties.SetFloat(WingWidthId, cfg.wingWidth);
+        properties.SetFloat(InnerHeightId, cfg.innerHeight);
+        properties.SetFloat(OuterHeightId, cfg.outerHeight);
+        properties.SetFloat(BaseLiftId, cfg.baseLift);
+        properties.SetFloat(UpCurvePowerId, cfg.upCurvePower);
+        properties.SetVector(TailFadeParamsId, new Vector4(cfg.tailFadeStart > 0f ? cfg.tailFadeStart : 1f, cfg.tailFadeSoftness, cfg.tailFadeNoiseAmp, cfg.tailFadeErode));
+        properties.SetFloat(SweepForwardId, cfg.sweepForward);
+        properties.SetFloat(CurlBackId, cfg.curlBack);
+        properties.SetFloat(BackLayerDepthId, cfg.backLayerDepth);
+        properties.SetFloat(CrestSwellId, cfg.crestSwell);
+        properties.SetFloat(SpeedId, cfg.speed);
+        properties.SetFloat(StyleTileUId, cfg.styleTileU);
+        properties.SetFloat(NoiseTileUId, cfg.noiseTileU);
+        properties.SetFloat(StyleBalanceId, cfg.styleBalance);
+        properties.SetFloat(DistortStrengthId, cfg.distortStrength);
+        properties.SetFloat(ErosionStrengthId, cfg.erosionStrength);
+        properties.SetFloat(RegionMaskStrengthId, cfg.regionMaskStrength);
+        properties.SetFloat(DetailStrengthId, cfg.detailStrength);
+        properties.SetFloat(CutThresholdId, cfg.cutThreshold);
+        properties.SetFloat(EdgeSoftnessId, cfg.edgeSoftness);
+        properties.SetFloat(DustFringeStrengthId, cfg.dustFringeStrength);
+        properties.SetFloat(BottomEdgeNoiseId, cfg.bottomEdgeNoise);
+        properties.SetColor(CoreColorId, cfg.coreColor);
+        properties.SetColor(MidColorId, cfg.midColor);
+        properties.SetColor(ShadowColorId, cfg.shadowColor);
+        properties.SetColor(GroundEdgeColorId, cfg.groundEdgeColor);
+        properties.SetColor(BackDustColorId, cfg.backDustColor);
+        properties.SetFloat(BackDustOpacityId, cfg.backDustOpacity);
+        properties.SetFloat(OpacityId, cfg.opacity);
+        properties.SetFloat(MaxBrightnessId, cfg.maxBrightness);
         if (!renderer.enabled) renderer.enabled = true;
     }
 }

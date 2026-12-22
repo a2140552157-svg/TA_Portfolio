@@ -134,8 +134,15 @@ public sealed class MeteorBowShock : MonoBehaviour
         if (meshRenderer == null || Mathf.Approximately(value,lastUploadedImpactFade)) return;
         mpb ??= new MaterialPropertyBlock();
         meshRenderer.GetPropertyBlock(mpb);
-        mpb.SetFloat(IdImpactFade,value);
+        WriteImpactFade(mpb, value);
         meshRenderer.SetPropertyBlock(mpb);
+    }
+
+    // 背景雨与流动相位共用同一次属性块提交。
+    internal void WriteImpactFade(MaterialPropertyBlock block, float value)
+    {
+        impactFade = value;
+        block.SetFloat(IdImpactFade, value);
         lastUploadedImpactFade = value;
         propertyBlockActive = true;
     }

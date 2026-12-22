@@ -209,27 +209,27 @@ Shader "DayNight/AdvancedDayNightSky"
             }
             Varyings vert(Attributes v)
             {
-                Varyings o;//创建顶点着色器输出
+                Varyings o = (Varyings)0;//创建顶点着色器输出
                 o.positionCS=TransformObjectToHClip(v.positionOS.xyz);//把天空盒顶点转换到裁剪空间
                 o.directionWS=TransformObjectToWorldDir(v.positionOS.xyz);//把天空盒顶点方向转换到世界空间
                 o.sunDir = normalize(_SunDir.xyz);
                 float3 skyDirection = normalize(o.directionWS);
-                //计算月亮uv
-                o.moonDir = normalize(_MoonDir.xyz);//月亮的方向信息
-                float3 packageMoonForward = -o.moonDir;//由月亮指向物体
-                float3 referenceAxisMoon = abs(packageMoonForward.y) > 0.999? float3(0,0,1) : float3(0,-1,0);//防0判断
-                float3 moonRight = normalize(cross(packageMoonForward,referenceAxisMoon));//前方和下方叉乘得到右方 //得到月亮的右向量
-                float3 moonUp = normalize(cross(packageMoonForward,moonRight));//前向和左右向叉乘得到上方 //得到月亮的上向量
-                //skyDirection : 当前天空像素对应的世界空间观察方向
-                //当前天空像素方向在月亮的右方向上有多少分量       当前天空像素方向在月亮的“上方向”有多少分量？
-                float2 moonPlane = float2(dot(moonRight,skyDirection),dot(moonUp,skyDirection));
-                o.moonUV = moonPlane * (20.7 - _MoonScale) + 0.5;
-                o.moonGlowUV = moonPlane * (16 - _MoonScale) + 0.5;
-                
-                //把当前天空像素的世界空间方向转换到Stars局部空间，用于旋转真正的星星和银河Cubemap
-                o.starDirection=mul((float3x3)_StarsMatrix,skyDirection);
-                //用一张不断变化的旋转矩阵旋转噪声采样方向，只改变闪烁噪声采样位置，不改变星星本身的位置
-                o.twinklingDirection=mul((float3x3)_StarsTwinklingMatrix,skyDirection);
+                [branch] if (_EnableMoon > 0.5)
+                {
+                    //计算月亮uv
+                    o.moonDir = normalize(_MoonDir.xyz);//月亮的方向信息
+                    float3 packageMoonForward = -o.moonDir;//由月亮指向物体
+                    float3 referenceAxisMoon = abs(packageMoonForward.y) > 0.999? float3(0,0,1) : float3(0,-1,0);//防0判断
+                    float3 moonRight = normalize(cross(packageMoonForward,referenceAxisMoon));//前方和下方叉乘得到右方 //得到月亮的右向量
+                    float3 moonUp = normalize(cross(packageMoonForward,moonRight));//前向和左右向叉乘得到上方 //得到月亮的上向量
+                    //skyDirection : 当前天空像素对应的世界空间观察方向
+                    //当前天空像素方向在月亮的右方向上有多少分量       当前天空像素方向在月亮的“上方向”有多少分量？
+                    float2 moonPlane = float2(dot(moonRight,skyDirection),dot(moonUp,skyDirection));
+                    o.moonUV = moonPlane * (20.7 - _MoonScale) + 0.5;
+                    o.moonGlowUV = moonPlane * (16 - _MoonScale) + 0.5;
+                }
+                if (_EnableStars > 0.5 || _EnableGalaxy > 0.5) o.starDirection = mul((float3x3)_StarsMatrix,skyDirection);
+                if (_EnableStars > 0.5 && _EnableTwinkling > 0.5) o.twinklingDirection = mul((float3x3)_StarsTwinklingMatrix,skyDirection);
                 return o;
             }
             

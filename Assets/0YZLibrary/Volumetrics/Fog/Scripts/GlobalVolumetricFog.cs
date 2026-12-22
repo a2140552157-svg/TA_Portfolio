@@ -212,6 +212,7 @@ public class GlobalVolumetricFog : MonoBehaviour
     private static readonly int VerticalOffsetId = Shader.PropertyToID("_VerticalOffset");
     
     private static readonly int BlueNoiseId = Shader.PropertyToID("_BlueNoise");
+    private static readonly int FogOptionsId = Shader.PropertyToID("_FogOptions");
     
     [Header("3D细节噪声")] [SerializeField, InspectorName("启用3D细节噪声")]
     private bool useDetailNoise;
@@ -933,10 +934,8 @@ public class GlobalVolumetricFog : MonoBehaviour
         fogMaterial.SetColor(AmbientLightColorId,currentAmbientLightColor);
         fogMaterial.SetColor(DetailColorId,detailColor);
 
-        float currentMultipleScatteringIntensity = Mathf.Clamp01(multipleScatteringIntensity * multipleScatteringMultiplier);
+        float currentMultipleScatteringIntensity = enableMultipleScattering ? Mathf.Clamp01(multipleScatteringIntensity * multipleScatteringMultiplier) : 0f;
         fogMaterial.SetFloat(MultipleScatteringIntensityId,currentMultipleScatteringIntensity);
-        if (enableMultipleScattering && currentMultipleScatteringIntensity > 0f) fogMaterial.EnableKeyword("FOG_MULTIPLE_SCATTERING");
-        else fogMaterial.DisableKeyword("FOG_MULTIPLE_SCATTERING");
 
         bool useBaseNoise = !constantDensity && noiseTexture != null && noiseFinalMultiplier > 0f;
         if (applyMaterialSettings) fogMaterial.SetFloat(UseBaseNoiseId,useBaseNoise ? 1f : 0f);
@@ -1143,7 +1142,7 @@ public class GlobalVolumetricFog : MonoBehaviour
         fogMaterial.SetVector(RayMarchSettingsId,new Vector4(1.0f / safeQuality,profileDithering,jittering,safeMinStep));
 
         fogMaterial.SetTexture(BlueNoiseId,blueNoiseTexture);
-        CoreUtils.SetKeyword(fogMaterial,"FOG_BLUE_NOISE",useBlueNoiseJitter && blueNoiseTexture != null);
+        fogMaterial.SetVector(FogOptionsId, new Vector4(useBlueNoiseJitter && blueNoiseTexture != null ? 1f : 0f, useMainLightCookie ? 1f : 0f, 0f, 0f));
         fogMaterial.SetFloat(DeepObscuranceId,deepObscurance);
         fogMaterial.SetFloat(LightDiffusionIntensityId,lightDiffusionIntensity);
         fogMaterial.SetFloat(LightDiffusionPowerId,lightDiffusionPower);
@@ -1170,9 +1169,6 @@ public class GlobalVolumetricFog : MonoBehaviour
             receiveShadows && shadowMaxDistance > 0f && (shadowIntensity > 0f || shadowCancellation > 0f);
         if (useRealtimeShadows) fogMaterial.EnableKeyword("FOG_SHADOWS");
         else fogMaterial.DisableKeyword("FOG_SHADOWS");
-
-        if (useMainLightCookie) fogMaterial.EnableKeyword("FOG_COOKIE");
-        else fogMaterial.DisableKeyword("FOG_COOKIE");
 
         if (enableNativeLights) fogMaterial.EnableKeyword("NATIVE_LIGHTS");
         else fogMaterial.DisableKeyword("NATIVE_LIGHTS");

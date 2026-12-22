@@ -402,13 +402,14 @@ public sealed partial class BurstSequenceController
     {
         bool previewGround = groundOnly != null;
         var slots = previewGround ? groundPaths : swarmSlots;
-        Stage2RainSettings rain = Stage2Rain.settings;
+        var track = Stage2Rain;
+        Stage2RainSettings rain = track.settings;
         Span<float> parentRatios = stackalloc float[previewGround ? rain.near.count : 0];
         bool hasShell = false;
         Vector3 baseScale = Vector3.one;
         if (previewGround)
         {
-            var template = Stage2Rain.templateOverride ? Stage2Rain.templateOverride : ResolveYHSmokeRoot();
+            var template = track.templateOverride ? track.templateOverride : ResolveYHSmokeRoot();
             if (template)
             {
                 baseScale = MeteorBaseScale(template);
@@ -423,7 +424,7 @@ public sealed partial class BurstSequenceController
         }
         int closeCount = Mathf.Clamp(rain.closeCount,0,rain.near.count), selected = 0;
         int margin = Mathf.Min(rain.near.count / 4,(rain.near.count - closeCount) / 2);
-        float masterBrightness = Mathf.Max(0f,Stage2Rain.masterBrightness);
+        float masterBrightness = Mathf.Max(0f,track.masterBrightness);
         if (!previewGround)
         {
             if (rainForeground != null) rainForeground.localScale = Vector3.one * rain.foregroundScale;
@@ -439,7 +440,7 @@ public sealed partial class BurstSequenceController
                 if (mat.HasProperty(RainBrightnessId)) mat.SetFloat(RainBrightnessId,masterBrightness);
             }
         }
-        var cfg = Stage2Rain.impact;
+        var cfg = track.impact;
         // 砸地槽位固定保留，静音砸地轨时不把这些陨石变成背景雨。
         int nearHits = Mathf.Clamp(cfg.nearCount,0,rain.near.count);
         int midHits = Mathf.Clamp(cfg.midCount,0,rain.mid.count);
@@ -1249,7 +1250,8 @@ public sealed partial class BurstSequenceController
     //--------------------第二镜陨石雨砸地--------------------
     private Transform ResolveStage2ImpactGround()
     {
-        if (Stage2Rain.impactGround != null) return Stage2Rain.impactGround;
+        var groundOverride = Stage2Rain.impactGround;
+        if (groundOverride != null) return groundOverride;
         if (meteorSwarm != null && meteorSwarm.rainGround != null) return meteorSwarm.rainGround;
         var scene = gameObject.scene;
         if (scene.IsValid() && scene.isLoaded)

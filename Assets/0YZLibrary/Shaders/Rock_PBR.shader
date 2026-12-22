@@ -139,6 +139,18 @@ Shader "0YZLibrary/Rock_PBR"
         CBUFFER_END
 
         TEXTURE2D(_MaskMap); SAMPLER(sampler_MaskMap); // R:Metallic, G:AO, B:Height, A:Roughness
+        float4 _Stage3MeteorStretchCenter, _Stage3MeteorStretchAxis;
+        float4 _Stage4BottomGlowRange; // 底腹幂次、底核幂次、描边起点、终点，x 为零时沿用第三镜
+
+        float3 ApplyStage3MeteorStretch(float3 ws)
+        {
+            if (_Stage2MeteorHeight.z > 0.5 && _Stage2MeteorScreen.z > 0.5 && abs(_Stage3MeteorStretchAxis.w) > 0.0001)
+            {
+                float3 rel = ws - _Stage3MeteorStretchCenter.xyz;
+                ws += _Stage3MeteorStretchAxis.xyz * (dot(rel, _Stage3MeteorStretchAxis.xyz) * _Stage3MeteorStretchAxis.w);
+            }
+            return ws;
+        }
 
         // 公共顶点高度置换：供 ForwardLit 与 DepthOnly 共享，保证颜色与深度轮廓严丝合缝
         float3 ApplyRockVertexDisplacement(float3 positionOS, float3 normalOS, float2 uv)
@@ -169,11 +181,9 @@ Shader "0YZLibrary/Rock_PBR"
             #pragma vertex Vert
             #pragma fragment Frag
 
-            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
-            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
-            #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #pragma shader_feature_local_fragment _USE_CUSTOM_CUBEMAP
 
@@ -379,8 +389,17 @@ Shader "0YZLibrary/Rock_PBR"
                 VertexPositionInputs posInputs = GetVertexPositionInputs(displacedPosOS);
                 VertexNormalInputs   nrmInputs = GetVertexNormalInputs(v.normalOS, v.tangentOS);
 
-                o.positionCS  = posInputs.positionCS;
-                o.screenYW = posInputs.positionNDC.yw;
+                if (_Stage2MeteorHeight.z > 0.5 && _Stage2MeteorScreen.z > 0.5 && abs(_Stage3MeteorStretchAxis.w) > 0.0001)
+                {
+                    float4 cs = TransformWorldToHClip(ApplyStage3MeteorStretch(posInputs.positionWS));
+                    o.positionCS = cs;
+                    o.screenYW = float2(cs.y * 0.5 * _ProjectionParams.x + cs.w * 0.5, cs.w);
+                }
+                else
+                {
+                    o.positionCS = posInputs.positionCS;
+                    o.screenYW = posInputs.positionNDC.yw;
+                }
                 o.positionWS  = posInputs.positionWS;
                 o.uv          = uv;
                 o.normalWS    = nrmInputs.normalWS;
@@ -440,7 +459,8 @@ Shader "0YZLibrary/Rock_PBR"
                 half  metallic            = saturate(maskSample.r * _Metallic);
                 half  ao                  = lerp(1.0, maskSample.g, _AOStrength);
                 half  perceptualRoughness = clamp(maskSample.a * _Roughness, 0.045, 1.0);
-                half3 emission            = SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, uv).rgb * i.emissionMul;
+                half3 emission = 0;
+                [branch] if (any(i.emissionMul != 0)) emission = SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, uv).rgb * i.emissionMul;
 
                 half3 N                = normalize(normalTS.x * T_ws + normalTS.y * B_ws + normalTS.z * N_geo);
                 half  NdotV            = max(dot(N, V), 1e-4h);
@@ -484,12 +504,16 @@ Shader "0YZLibrary/Rock_PBR"
                 half3 indirectDiffuse = shIrradiance * albedo * kD_Indirect * ao * _IndirectDiffuseIntensity;
 
                 // 间接镜面反射：预过滤 CubeMap × BRDF 查找表（Split-Sum 近似）
-                half3 R = reflect(-V, N);
-                half3 prefilteredColor = SamplePrefilteredEnvironment(R, perceptualRoughness);
-                half2 envBRDF = SAMPLE_TEXTURE2D(_BRDFLUT, sampler_BRDFLUT, saturate(half2(NdotV, perceptualRoughness))).rg;
-                // 镜面环境遮蔽（防止暗部岩石缝隙透出过亮天空反射）
-                half  specAO = saturate(pow(max(NdotV + ao, 1e-4), exp2(-16.0 * perceptualRoughness - 1.0)) - 1.0 + ao);
-                half3 indirectSpecular = prefilteredColor * (F_Indirect * envBRDF.x + envBRDF.y) * specAO * _IndirectSpecIntensity;
+                half3 indirectSpecular = 0;
+                [branch] if (_IndirectSpecIntensity != 0)
+                {
+                    half3 R = reflect(-V, N);
+                    half3 prefilteredColor = SamplePrefilteredEnvironment(R, perceptualRoughness);
+                    half2 envBRDF = SAMPLE_TEXTURE2D(_BRDFLUT, sampler_BRDFLUT, saturate(half2(NdotV, perceptualRoughness))).rg;
+                    // 镜面环境遮蔽（防止暗部岩石缝隙透出过亮天空反射）
+                    half  specAO = saturate(pow(max(NdotV + ao, 1e-4), exp2(-16.0 * perceptualRoughness - 1.0)) - 1.0 + ao);
+                    indirectSpecular = prefilteredColor * (F_Indirect * envBRDF.x + envBRDF.y) * specAO * _IndirectSpecIntensity;
+                }
 
                 //--------------------第二镜大陨石整体染色与裂纹发光--------------------
                 half3 finalColor = directLighting + indirectDiffuse + indirectSpecular;
@@ -587,10 +611,12 @@ Shader "0YZLibrary/Rock_PBR"
                         float alignRaw = dot(dirWS,_Stage3BottomGlow.xyz);
                         float align = saturate(alignRaw);
                         float safeAlign = max(align,1e-4);
-                        float coreGlow = align > 0.0 ? pow(safeAlign,20.0) : 0.0;
-                        float bellyGlow = align > 0.0 ? pow(safeAlign,6.5) : 0.0;
+                        float4 glowRange = _Stage4BottomGlowRange.x > 0.001 ? _Stage4BottomGlowRange : float4(6.5, 20.0, -0.35, 0.25);
+                        float rimEnd = max(glowRange.w, glowRange.z + 0.05);
+                        float coreGlow = align > 0.0 ? pow(safeAlign, glowRange.y) : 0.0;
+                        float bellyGlow = align > 0.0 ? pow(safeAlign, glowRange.x) : 0.0;
                         float rim = saturate(1.0 - saturate(dot(dirWS,(float3)V)));
-                        float rimGlow = (rim > 0.0 ? pow(max(rim,1e-4),3.0) : 0.0) * smoothstep(-0.35,0.25,alignRaw);
+                        float rimGlow = (rim > 0.0 ? pow(max(rim,1e-4),3.0) : 0.0) * smoothstep(glowRange.z, rimEnd, alignRaw);
                         half3 goldCol = half3(9.5h,3.0h,0.12h);
                         half3 rimCol = half3(7.0h,1.45h,0.02h);
                         half3 coreCol = half3(11.0h,5.5h,1.1h);
@@ -644,7 +670,7 @@ Shader "0YZLibrary/Rock_PBR"
 
                 float2 uv = TRANSFORM_TEX(v.uv, _BaseMap);
                 float3 displacedPosOS = ApplyRockVertexDisplacement(v.positionOS.xyz, v.normalOS, uv);
-                o.positionCS = GetVertexPositionInputs(displacedPosOS).positionCS;
+                o.positionCS = TransformWorldToHClip(ApplyStage3MeteorStretch(TransformObjectToWorld(displacedPosOS)));
                 return o;
             }
 
@@ -695,7 +721,7 @@ Shader "0YZLibrary/Rock_PBR"
 
                 float2 uv = TRANSFORM_TEX(v.uv, _BaseMap);
                 float3 displacedPosOS = ApplyRockVertexDisplacement(v.positionOS.xyz, v.normalOS, uv);
-                o.positionCS = GetVertexPositionInputs(displacedPosOS).positionCS;
+                o.positionCS = TransformWorldToHClip(ApplyStage3MeteorStretch(TransformObjectToWorld(displacedPosOS)));
                 o.normalWS   = TransformObjectToWorldNormal(v.normalOS);
                 return o;
             }

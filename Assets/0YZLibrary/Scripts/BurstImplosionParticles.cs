@@ -71,19 +71,23 @@ public sealed class BurstImplosionParticles : MonoBehaviour
             return;
         }
 
-        if (generatedMesh == null)
+        generatedMesh = BuildQuadMesh(generatedMesh, particleCount, randomSeed, boundsSize, "BurstImplosionParticles_GPUMesh");
+        if (Application.isPlaying)
         {
-            generatedMesh = new Mesh
-            {
-                name = "BurstImplosionParticles_GPUMesh",
-                hideFlags = HideFlags.DontSave
-            };
-        }
-        else
-        {
-            generatedMesh.Clear();
+            generatedMesh.UploadMeshData(markNoLongerReadable: true);
         }
 
+        mf.sharedMesh = generatedMesh;
+
+        builtCount = particleCount;
+        builtSeed = randomSeed;
+        builtBounds = boundsSize;
+    }
+
+    internal static Mesh BuildQuadMesh(Mesh target, int particleCount, int randomSeed, float boundsSize, string meshName)
+    {
+        if (target == null) target = new Mesh { name = meshName, hideFlags = HideFlags.DontSave };
+        else target.Clear();
         int vCount = particleCount * 4;
         int iCount = particleCount * 6;
 
@@ -128,21 +132,12 @@ public sealed class BurstImplosionParticles : MonoBehaviour
             indices[iBase + 5] = b + 2;
         }
 
-        generatedMesh.vertices = vertices;
-        generatedMesh.SetUVs(1, uv1);
-        generatedMesh.SetTriangles(indices, 0, calculateBounds: false);
-        generatedMesh.bounds = new Bounds(Vector3.zero, Vector3.one * boundsSize);
+        target.vertices = vertices;
+        target.SetUVs(1, uv1);
+        target.SetTriangles(indices, 0, calculateBounds: false);
+        target.bounds = new Bounds(Vector3.zero, Vector3.one * boundsSize);
 
-        if (Application.isPlaying)
-        {
-            generatedMesh.UploadMeshData(markNoLongerReadable: true);
-        }
-
-        mf.sharedMesh = generatedMesh;
-
-        builtCount = particleCount;
-        builtSeed = randomSeed;
-        builtBounds = boundsSize;
+        return target;
     }
 
     private void AssignDefaultMaterialIfMissing()

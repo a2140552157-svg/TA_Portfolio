@@ -347,7 +347,8 @@ public sealed partial class BurstSequenceController
         bool inWindow = timeSec >= start && timeSec <= end;
         float s3Start = giantMeteor.stage3StartTime;
         float s3End = Mathf.Max(giantMeteor.stage3EndTime, s3Start + 0.05f);
-        bool inStage3 = giantMeteor.stage3Enabled && timeSec >= s3Start - 0.0001f && timeSec <= s3End + 0.0001f;
+        bool inStage3 = IsInStage3Window(timeSec);
+        float pb = inStage3 ? Stage3PullbackProgress(timeSec) : 0f;
 
         if (!inWindow && !inStage3)
         {
@@ -432,10 +433,26 @@ public sealed partial class BurstSequenceController
                 float elevDeg;
                 if (inStage3)
                 {
+                    giantMeteor.EnsureStage4MeteorDescent();
                     float u3 = Mathf.Clamp01((timeSec - s3Start) / (s3End - s3Start));
                     float eased3 = Mathf.Pow(u3, Mathf.Clamp(giantMeteor.stage3DescentPower, 0.25f, 5f));
                     elevDeg = Mathf.Clamp(Mathf.Lerp(giantMeteor.stage3ElevationStartDeg, giantMeteor.stage3ElevationEndDeg, eased3), 5f, 130f);
                     stage2HalfAngle = Mathf.Clamp(Mathf.Lerp(giantMeteor.stage3AngularRadiusStartDeg, giantMeteor.stage3AngularRadiusEndDeg, eased3), 8f, 66f);
+                    if (pb > 0f)
+                    {
+                        float targetElev = giantMeteor.stage3PullbackElevationDeg;
+                        float targetHalfAngle = giantMeteor.stage3PullbackAngularRadiusDeg;
+                        if (giantMeteor.stage4MeteorDescentEnabled)
+                        {
+                            float d = Stage4MeteorDescentProgress(timeSec);
+                            targetElev -= giantMeteor.stage4MeteorDescentDegrees * d;
+                            targetHalfAngle += giantMeteor.stage4MeteorAngularRadiusGrowDeg * d;
+                        }
+                        elevDeg = Mathf.Clamp(Mathf.Lerp(elevDeg, targetElev, pb), 5f, 130f);
+                        stage2HalfAngle = Mathf.Clamp(Mathf.Lerp(stage2HalfAngle, targetHalfAngle, pb), 8f, 66f);
+                    }
+                    Stage3CurrentMeteorElevationDeg = elevDeg;
+                    Stage3CurrentMeteorAngularRadiusDeg = stage2HalfAngle;
                 }
                 else
                 {
@@ -491,6 +508,10 @@ public sealed partial class BurstSequenceController
             }
         }
 
+        float bottomGlowStrength = inStage3 ? giantMeteor.stage3BottomGlowStrength : 0f;
+        float lookProgress = inStage3 ? Stage4LookProgress(timeSec) : 0f;
+        if (lookProgress > 0f) bottomGlowStrength = Mathf.Lerp(bottomGlowStrength, giantMeteor.stage4BottomGlowStrength, lookProgress);
+
         bool useFrontCloudOcc = !inStage3 && useStage2 && giantMeteor.stage2UseStormFrontCloudOcclusion;
         bool pureSolid = inStage3 || (useStage2 && !useFrontCloudOcc && giantMeteor.stage2PureSolidEntity);
         Vector2 frontDirXZ = new Vector2(stage2HorizFwd.x, stage2HorizFwd.z);
@@ -506,7 +527,7 @@ public sealed partial class BurstSequenceController
             overrideMeteorVfx = inStage3,
             meteorVfxEnabled = giantMeteor.stage3EnableMeteorVfx,
             vaporForwardTiltDeg = inStage3 ? giantMeteor.stage3VaporTiltDeg : 0f,
-            stage3BottomGlowStrength = inStage3 ? giantMeteor.stage3BottomGlowStrength : 0f,
+            stage3BottomGlowStrength = bottomGlowStrength,
             stage2SkyDirection = stage2Dir,
             stage2AngularRadiusDeg = stage2HalfAngle,
             stage2OverrideCloudComposite = useFrontCloudOcc || pureSolid || giantMeteor.stage2OverrideCloudComposite,

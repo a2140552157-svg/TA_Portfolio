@@ -11,6 +11,7 @@ Shader "0YZLibrary/Stage3GroundWave"
         _InnerHeight("远端起始浪高", Float) = 1.5
         _OuterHeight("近端翻卷浪高", Float) = 6.2
         _BaseLift("近端底边高低偏移", Float) = 0.0
+        _TailFadeParams("尾部淡出 (起点 柔边 噪声打散 丝缕侵蚀)", Vector) = (1.0, 0.36, 0.55, 0.75)
         _UpCurvePower("近大远小透视分布", Float) = 1.65
         _SweepForward("迎面向镜头冲刺纵深", Float) = 32.0
         _CurlBack("浪脊向外翻开弧度", Float) = 2.6
@@ -71,6 +72,7 @@ Shader "0YZLibrary/Stage3GroundWave"
                 float _OuterHeight;
                 float _BaseLift;
                 float _UpCurvePower;
+                float4 _TailFadeParams;
                 float _SweepForward;
                 float _CurlBack;
                 float _BackLayerDepth;
@@ -106,16 +108,16 @@ Shader "0YZLibrary/Stage3GroundWave"
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
-                float2 uv : TEXCOORD0;
+                float3 uv : TEXCOORD0;
                 nointerpolation float3 motion : TEXCOORD1;
                 float3 posWS : TEXCOORD2;
                 float3 normalWS : TEXCOORD3;
             };
 
-            float3 EvalWavePosOS(float u, float v, float layer, float wing, float wt)
+            float3 EvalWavePosOS(float u, float v, float layer, float wing, float wt, out float s)
             {
                 // 沿远端中心 -> 镜头左下/右下贴地直冲的 3D 透视射线，并用透视分布加密近景网格与纹理
-                float s = 1.0 - pow(max(1e-4, 1.0 - u), max(0.35, _UpCurvePower));
+                s = 1.0 - pow(max(1e-4, 1.0 - u), max(0.35, _UpCurvePower));
                 float dx = max(0.01, _WingWidth - _CenterGap);
                 float dz = max(0.01, _SweepForward);
                 float2 outXZ = normalize(float2(wing * dz, dx));
@@ -140,9 +142,10 @@ Shader "0YZLibrary/Stage3GroundWave"
                 // 边界改用反向采点，保持切线指向 UV 正向。
                 float du = u > 0.985 ? -0.015 : 0.015;
                 float dv = v > 0.98 ? -0.02 : 0.02;
-                float3 p0 = EvalWavePosOS(u, v, layer, wing, wt);
-                float3 tU = SafeNormalize((EvalWavePosOS(u + du, v, layer, wing, wt) - p0) * sign(du));
-                float3 tV = SafeNormalize((EvalWavePosOS(u, v + dv, layer, wing, wt) - p0) * sign(dv));
+                float s, unusedS;
+                float3 p0 = EvalWavePosOS(u, v, layer, wing, wt, s);
+                float3 tU = SafeNormalize((EvalWavePosOS(u + du, v, layer, wing, wt, unusedS) - p0) * sign(du));
+                float3 tV = SafeNormalize((EvalWavePosOS(u, v + dv, layer, wing, wt, unusedS) - p0) * sign(dv));
                 float3 nOS = cross(tU, tV) * (-wing);
                 // 浪尖过卷或反向外翻时，保持双面薄壳的受光法线朝内、朝上。
                 nOS.x = -wing * max(abs(nOS.x), 0.001);
@@ -150,14 +153,14 @@ Shader "0YZLibrary/Stage3GroundWave"
                 o.posWS = TransformObjectToWorld(p0);
                 o.positionCS = TransformWorldToHClip(o.posWS);
                 o.normalWS = TransformObjectToWorldNormal(nOS);
-                o.uv = uv.xy;
+                o.uv = float3(uv.xy, u >= 1.0 ? 1.0 : s); // 低次幂时补齐 pow 安全下限留下的末端误差
                 o.motion = float3(layer, wing, wt);
                 return o;
             }
 
             half4 Frag(Varyings i) : SV_Target
             {
-                float u = i.uv.x, v = i.uv.y;
+                float u = i.uv.x, v = i.uv.y, s = i.uv.z;
                 float layer = i.motion.x, wing = i.motion.y, wt = i.motion.z;
                 //--------------------慢速大形与快速侵蚀--------------------
                 float uFlow = u + (wing < 0.0 ? 0.17 : 0.0) + layer * 0.29;
@@ -172,9 +175,31 @@ Shader "0YZLibrary/Stage3GroundWave"
                 float styleBlend = saturate(lerp(ctrlSlow.b, _StyleBalance, abs(_StyleBalance - 0.5) * 1.6));
                 float rawShape = lerp(style.r, style.g, styleBlend);
                 float baseSupport = (1.0 - smoothstep(0.08, 0.34, v)) * (0.72 + 0.28 * ctrlSlow.b);
+                //--------------------沿实际伸展长度消散浪尾--------------------
+                float tailActive = saturate((0.999 - _TailFadeParams.x) * 20.0);
+                float tailFade = 1.0, tailDustFade = 1.0, tailErosion = 0.0;
+                UNITY_BRANCH
+                if (tailActive > 0.001)
+                {
+                    float sFlow = s * 1.35 + (wing < 0.0 ? 0.23 : 0.0) + layer * 0.31;
+                    float4 tailCtrl = SAMPLE_TEXTURE2D(_ControlTex, sampler_ControlTex, float2(sFlow * _NoiseTileU - wt * 0.42, v * 0.95 - wt * 0.14));
+                    float tailNoise = tailCtrl.r * 0.45 + tailCtrl.g * 0.35 + ctrlSlow.b * 0.20;
+                    float tailStart = min(0.994, _TailFadeParams.x); // 接近关闭时仍保持柔边区间为正
+                    float tailEnd = min(0.995, tailStart + max(0.05, _TailFadeParams.y));
+                    float tailZone = smoothstep(max(0.0, tailStart - 0.12), 1.0, s) * tailActive;
+                    baseSupport *= 1.0 - smoothstep(tailStart, tailEnd, s) * tailActive;
+                    tailErosion = tailZone * (1.0 - tailNoise) * _TailFadeParams.w;
+
+                    float jitter = (tailNoise - 0.5) * _TailFadeParams.z;
+                    float tailCoord = s + jitter + v * 0.08 * _TailFadeParams.z;
+                    float dustCoord = s - 0.04 + jitter * 1.15;
+                    float tipGuard = 1.0 - smoothstep(lerp(0.9999, 0.94, tailActive), 1.0, s);
+                    tailFade = lerp(1.0, (1.0 - smoothstep(tailStart, tailEnd, tailCoord)), tailActive) * tipGuard;
+                    tailDustFade = lerp(1.0, (1.0 - smoothstep(tailStart, min(0.998, tailEnd + 0.04), dustCoord)), tailActive) * tipGuard;
+                }
                 float shape = max(rawShape, baseSupport * (layer < 0.5 ? 0.95 : 0.45));
                 float erosionZone = smoothstep(0.12, 0.72, v);
-                float eroded = shape - (1.0 - ctrlFast.g) * _ErosionStrength * erosionZone - (1.0 - ctrlSlow.b) * _RegionMaskStrength * smoothstep(0.06, 0.65, v);
+                float eroded = shape - (1.0 - ctrlFast.g) * _ErosionStrength * erosionZone - (1.0 - ctrlSlow.b) * _RegionMaskStrength * smoothstep(0.06, 0.65, v) - tailErosion;
 
                 //--------------------贴地轮廓与暖色压边共用流动边界--------------------
                 float bottomNoiseAmt = saturate(_BottomEdgeNoise * 0.5);
@@ -204,6 +229,7 @@ Shader "0YZLibrary/Stage3GroundWave"
                 {
                     float mainMask = smoothstep(_CutThreshold, _CutThreshold + max(0.015, _EdgeSoftness), eroded);
                     float fringe = style.a * lerp(0.5, 1.2, ctrlFast.g) * _DustFringeStrength * smoothstep(0.18, 0.85, v) * (1.0 - mainMask * 0.75);
+                    if (mainMask == 0 && fringe == 0) discard;
                     // 保留完整浪身底色纹理，由垂向受光梯度拉出“上亮下暗”HDR 层次
                     float shade = saturate(style.b * 0.72 + v * 0.40 + (ctrlFast.a - 0.5) * _DetailStrength * lerp(0.42, 0.15, smoothstep(0.35, 0.9, v)) + (eroded - _CutThreshold) * 0.25);
                     col = lerp(_ShadowColor.rgb, _MidColor.rgb, smoothstep(0.18, 0.56, shade));
@@ -222,6 +248,7 @@ Shader "0YZLibrary/Stage3GroundWave"
                 {
                     float dustVal = max(style.a * 1.15, rawShape * 0.40) * lerp(0.50, 1.12, ctrlFast.g) * lerp(0.45, 1.0, ctrlSlow.b);
                     float dustMask = smoothstep(0.10, 0.62, dustVal);
+                    if (dustMask == 0) discard;
                     float dustSun = lightGrad * saturate(0.45 + 0.55 * wrapDiff) * (0.65 + 0.35 * forwardScatter) * centerSunPool;
                     col = lerp(_BackDustColor.rgb, _MidColor.rgb, saturate(v * 0.45 + fold * 0.25)) * verticalLight;
                     col += sun * dustSun * (_SunLightIntensity * 0.52 + _SunRimStrength * 0.46);
@@ -230,6 +257,8 @@ Shader "0YZLibrary/Stage3GroundWave"
 
                 float innerEdge = smoothstep(0.0, 0.18, u + (ctrlFast.g - 0.5) * 0.08);
                 float edgeFade = innerEdge * bottomFade * (1.0 - smoothstep(0.92, 1.0, v)) * smoothstep(0.0, 0.06, saturate(_Progress));
+                edgeFade *= layer < 0.5 ? tailFade : tailDustFade;
+                if (alpha * edgeFade == 0) discard;
                 if (_SoftDepthFade > 0.001)
                 {
                     float rawZ = SampleSceneDepth(GetNormalizedScreenSpaceUV(i.positionCS));

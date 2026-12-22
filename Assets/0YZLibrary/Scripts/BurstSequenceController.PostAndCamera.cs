@@ -5,6 +5,54 @@ using UnityEngine.SceneManagement;
 
 public sealed partial class BurstSequenceController
 {
+    private bool stage4ImpactFrame6Active;
+
+    private void ClearStage4ImpactFrame6()
+    {
+        if (!stage4ImpactFrame6Active) return;
+        BurstImpactOverrideState.ClearImpactFrame6(this);
+        stage4ImpactFrame6Active = false;
+    }
+
+    private bool EvaluateStage4ImpactFrame6(float timeSec)
+    {
+        giantMeteor?.EnsureStage4ImpactFrame6();
+        var layer = giantMeteor?.stage4ImpactFrame6;
+        if (layer == null || !giantMeteor.enabled || !layer.enabled || layer.masterIntensity <= 0.001f ||
+            (!Application.isPlaying && (!previewInEditMode || !giantMeteor.previewInEditMode)) ||
+            (layer.followPullbackStart && (!giantMeteor.stage3Enabled || !giantMeteor.stage3PullbackEnabled)))
+        {
+            ClearStage4ImpactFrame6();
+            return false;
+        }
+        layer.GetWindow(giantMeteor.stage3PullbackStartTime, out float start, out float end);
+        if (timeSec < start || timeSec >= end)
+        {
+            ClearStage4ImpactFrame6();
+            return false;
+        }
+        float fps = Mathf.Clamp(layer.frameRate, 4f, 120f);
+        int idx = Mathf.Clamp(Mathf.FloorToInt((timeSec - start) * fps), 0, 5);
+        if (idx < 5 && timeSec - start >= (idx + 1) / fps - 0.000001f) idx++; // 消除整帧边界的浮点舍入误差
+        var style = layer.frames[idx];
+        Vector3 worldOrigin = default;
+        bool track = layer.trackGiantMeteor && appliedGiantMeteor != null && appliedGiantMeteor.TryGetTimelineWorldCenter(out worldOrigin);
+        BurstImpactOverrideState.SetImpactFrame6(this, new BurstImpactOverrideState.ImpactFrame6Settings
+        {
+            active = true, masterIntensity = Mathf.Clamp01(layer.masterIntensity), frameIndex = idx,
+            useWorldOrigin = track, worldOrigin = worldOrigin, fallbackCenterUV = layer.fallbackCenterUV, scratchTexture = layer.scratchTextureOverride,
+            twoToneOnly = style.twoToneOnly, darkColor = style.darkColor, midColor = style.midColor, lightColor = style.lightColor,
+            lowThreshold = style.lowThreshold, highThreshold = style.highThreshold, edgeSoftness = style.edgeSoftness,
+            lumaContrast = layer.lumaContrast, thresholdBias = layer.thresholdBias, coreFocusBoost = style.coreFocusBoost,
+            edgeInkStrength = layer.edgeInkStrength * style.edgeInkMul, brushNoiseStrength = layer.brushNoiseStrength * style.brushMul,
+            slashMode = style.slashMode, slashIntensity = layer.slashIntensity * style.slashStrength, slashCount = style.slashCount,
+            slashSharpness = style.slashSharpness, slashSeed = style.slashSeed, coreBurstRadius = style.coreBurstRadius, coreBurstStrength = style.coreBurstStrength,
+            zoomPunch = style.zoomPunch * layer.zoomKickScale, jitterX = style.jitter.x * layer.zoomKickScale, jitterY = style.jitter.y * layer.zoomKickScale
+        });
+        stage4ImpactFrame6Active = true;
+        return layer.suppressRetreatAirflowDuringImpact;
+    }
+
     private void ClearOnlySpaceCollapsePost()
     {
         if (spaceCollapsePostActive)
@@ -172,7 +220,7 @@ public sealed partial class BurstSequenceController
             heatLocalFocus = post.heatLocalFocus,
             contrastBoost = post.contrastBoost * warmGain,
             anamorphicFlareStrength = post.anamorphicFlareStrength * warmGain,
-            filmGrainStrength = post.filmGrainStrength * gain
+            filmGrainStrength = ReferenceEquals(post, stage3DescentPost) && giantMeteor != null && giantMeteor.UseStage3Grain ? 0f : post.filmGrainStrength * gain
         });
     }
 
@@ -372,6 +420,10 @@ public sealed partial class BurstSequenceController
         return null;
     }
 
+    private bool hasStage4CameraPose;
+    private Pose stage4BasePose, stage4AppliedPose;
+    private float stage4BaseFov, stage4AppliedFov;
+
     public void RestoreCameraRecoil()
     {
         if (!hasAppliedCameraRecoil) return;
@@ -379,22 +431,51 @@ public sealed partial class BurstSequenceController
         if (appliedCamRef != null)
         {
             Transform camTf = appliedCamRef.transform;
-            camTf.position -= appliedCamPosDelta;
-            if (appliedCamRotDelta != Quaternion.identity)
+            // 拉镜跨度大，直接还原未被外部编辑的分量，避免反复加减产生漂移。
+            if (hasStage4CameraPose && camTf.localPosition.Equals(stage4AppliedPose.position)) camTf.localPosition = stage4BasePose.position;
+            else camTf.position -= appliedCamPosDelta;
+            if (hasStage4CameraPose && camTf.localRotation.Equals(stage4AppliedPose.rotation)) camTf.localRotation = stage4BasePose.rotation;
+            else if (appliedCamRotDelta != Quaternion.identity)
             {
                 camTf.localRotation = Quaternion.Normalize(camTf.localRotation * Quaternion.Inverse(appliedCamRotDelta));
             }
             if (!appliedCamRef.orthographic)
             {
-                appliedCamRef.fieldOfView -= appliedCamFovDelta;
+                if (hasStage4CameraPose && appliedCamRef.fieldOfView == stage4AppliedFov) appliedCamRef.fieldOfView = stage4BaseFov;
+                else appliedCamRef.fieldOfView -= appliedCamFovDelta;
             }
         }
 
+        hasStage4CameraPose = false;
         appliedCamRef = null;
         appliedCamPosDelta = Vector3.zero;
         appliedCamRotDelta = Quaternion.identity;
         appliedCamFovDelta = 0f;
         hasAppliedCameraRecoil = false;
+    }
+
+    private static void EvaluateShakeAxes(
+        float t, float amp, float swayFreq, float bumpFreq, float pothole, float seed,
+        float pitchDeg, float yawDeg, float rollDeg, float verticalBounce, float lateralLurch,
+        out Vector3 eulerDeg, out Vector2 bounceLurch)
+    {
+        if (amp <= 1e-4f)
+        {
+            eulerDeg = Vector3.zero;
+            bounceLurch = Vector2.zero;
+            return;
+        }
+        float sf = Mathf.Max(0.2f, swayFreq);
+        float bf = Mathf.Max(0.4f, bumpFreq);
+        float ph = Mathf.Max(0f, pothole);
+        float rollNoise = SampleBumpyAxis(t, sf, bf, ph, seed + 3.1f);
+        float pitchNoise = SampleBumpyAxis(t, sf * 1.12f, bf * 1.08f, ph, seed + 19.7f);
+        float yawNoise = SampleBumpyAxis(t, sf * 0.78f, bf * 0.85f, ph * 0.7f, seed + 41.3f);
+        float bounceExtra = SampleBumpyAxis(t, sf * 1.25f, bf * 1.15f, ph, seed + 73.1f);
+        eulerDeg = new Vector3(pitchNoise * pitchDeg * amp, yawNoise * yawDeg * amp, rollNoise * rollDeg * amp);
+        bounceLurch = new Vector2(
+            (pitchNoise * 0.65f + bounceExtra * 0.45f) * verticalBounce * amp,
+            (rollNoise * 0.55f + yawNoise * 0.45f) * lateralLurch * amp);
     }
 
     private static float SampleBumpyAxis(float t, float swayFreq, float bumpFreq, float pothole, float seed)
@@ -572,7 +653,7 @@ public sealed partial class BurstSequenceController
     }
 
     private Camera stage3StableCamera;
-    private Vector3 stage3StablePosition, stage3StableForward;
+    private Vector3 stage3PullbackAnchorPosition, stage3StablePosition, stage3StableForward;
 
     private void EvaluateCameraRecoil(float timeSec)
     {
@@ -583,7 +664,7 @@ public sealed partial class BurstSequenceController
         bool allowStage3Cam = giantMeteor != null && giantMeteor.enabled && giantMeteor.stage3Enabled && giantMeteor.stage3CameraEnabled
             && (Application.isPlaying || (previewInEditMode && giantMeteor.previewInEditMode))
             && timeSec >= giantMeteor.stage3StartTime - 0.0001f
-            && (timeSec <= Mathf.Max(giantMeteor.stage3EndTime, giantMeteor.stage3StartTime + 0.05f) + 0.0001f || (cameraCutPullback != null && cameraCutPullback.holdAtEnd));
+            && (timeSec <= Stage3VisualEndTime() + 0.0001f || (cameraCutPullback != null && cameraCutPullback.holdAtEnd));
         bool allowCutPullback = cameraCutPullback != null && cameraCutPullback.enabled
             && (Application.isPlaying || (previewInEditMode && cameraCutPullback.previewInEditMode));
         if (allowCutPullback)
@@ -608,9 +689,20 @@ public sealed partial class BurstSequenceController
         }
 
         bool stage3SwayWindow = allowStage3Cam && IsInStage3Window(timeSec);
-        bool allowSway = cameraBumpySway != null && cameraBumpySway.enabled
+        if (stage3SwayWindow) giantMeteor.EnsureStage4CameraShake(false, cameraBumpySway);
+        float lookPb = stage3SwayWindow ? Stage4LookProgress(timeSec) : 0f;
+        bool stage4ShakeActive = stage3SwayWindow && lookPb > 0f
+            && giantMeteor.stage4CameraShake != null && giantMeteor.stage4CameraShake.enabled
+            && (Application.isPlaying || (previewInEditMode && giantMeteor.previewInEditMode && giantMeteor.stage4CameraShake.previewInEditMode));
+        bool stage3ShakeActive = stage3SwayWindow && lookPb < 1f
+            && cameraBumpySway != null && cameraBumpySway.enabled
             && (Application.isPlaying || (previewInEditMode && cameraBumpySway.previewInEditMode))
-            && (stage3SwayWindow ? giantMeteor.stage3ReuseCameraShake : timeSec >= cameraBumpySway.startTime && timeSec <= cameraBumpySway.endTime);
+            && giantMeteor.stage3ReuseCameraShake;
+        bool allowSway = stage3SwayWindow
+            ? (stage3ShakeActive || stage4ShakeActive)
+            : (cameraBumpySway != null && cameraBumpySway.enabled
+                && (Application.isPlaying || (previewInEditMode && cameraBumpySway.previewInEditMode))
+                && timeSec >= cameraBumpySway.startTime && timeSec <= cameraBumpySway.endTime);
 
         if (!allowCutPullback && !allowRecoil && !beforeRecoil && !allowSway)
         {
@@ -626,7 +718,7 @@ public sealed partial class BurstSequenceController
         {
             cam = ResolveRecoilCamera();
         }
-        if (cam == null && allowSway && cameraBumpySway.targetCamera != null && cameraBumpySway.targetCamera.cameraType == CameraType.Game)
+        if (cam == null && allowSway && cameraBumpySway != null && cameraBumpySway.targetCamera != null && cameraBumpySway.targetCamera.cameraType == CameraType.Game)
         {
             cam = cameraBumpySway.targetCamera;
         }
@@ -669,12 +761,29 @@ public sealed partial class BurstSequenceController
                 horizFwd = horizFwd.sqrMagnitude > 1e-4f ? horizFwd.normalized : Vector3.forward;
                 Vector3 horizRight = Vector3.Cross(Vector3.up, horizFwd).normalized;
                 Vector3 offset = giantMeteor.stage3CameraOffset;
-                desiredWorldPos = p2 + horizRight * offset.x + Vector3.up * offset.y + horizFwd * offset.z;
-                desiredWorldRot = Quaternion.Normalize(Quaternion.LookRotation(horizFwd, Vector3.up) * Quaternion.Euler(giantMeteor.stage3CameraPitchDeg, giantMeteor.stage3CameraYawOffsetDeg, 0f));
+                Vector3 stage3BasePos = p2 + horizRight * offset.x + Vector3.up * offset.y + horizFwd * offset.z;
+                Quaternion stage3BaseRot = Quaternion.Normalize(Quaternion.LookRotation(horizFwd, Vector3.up) * Quaternion.Euler(giantMeteor.stage3CameraPitchDeg, giantMeteor.stage3CameraYawOffsetDeg, 0f));
+                Vector3 stableFwd = Vector3.ProjectOnPlane(stage3BaseRot * Vector3.forward, Vector3.up).normalized;
+                if (stableFwd.sqrMagnitude < 1e-4f) stableFwd = horizFwd;
+                // 保持第三镜世界锚点不动，后退时碎地/气浪/粒子自然留在原地拉开透视。
                 stage3StableCamera = cam;
-                stage3StablePosition = desiredWorldPos;
-                stage3StableForward = Vector3.ProjectOnPlane(desiredWorldRot * Vector3.forward, Vector3.up).normalized;
-                if (!cam.orthographic) clampedFov = Mathf.Clamp(giantMeteor.stage3CameraFov, 10f, 150f);
+                stage3StablePosition = stage3BasePos;
+                stage3StableForward = stableFwd;
+                desiredWorldPos = stage3BasePos;
+                desiredWorldRot = stage3BaseRot;
+                float stage3Fov = giantMeteor.stage3CameraFov;
+                float pb = Stage3PullbackProgress(timeSec);
+                if (pb > 0f)
+                {
+                    Vector3 pullRight = Vector3.Cross(Vector3.up, stableFwd).normalized;
+                    Vector3 pull = giantMeteor.stage3PullbackCameraOffset;
+                    desiredWorldPos = stage3BasePos + pullRight * (pull.x * pb) + Vector3.up * (pull.y * pb) + stableFwd * (pull.z * pb);
+                    float pitch = Mathf.Lerp(giantMeteor.stage3CameraPitchDeg, giantMeteor.stage3PullbackCameraPitchDeg, pb);
+                    desiredWorldRot = Quaternion.Normalize(Quaternion.LookRotation(horizFwd, Vector3.up) * Quaternion.Euler(pitch, giantMeteor.stage3CameraYawOffsetDeg, 0f));
+                    stage3Fov = Mathf.Lerp(stage3Fov, giantMeteor.stage3PullbackCameraFov, pb);
+                }
+                stage3PullbackAnchorPosition = desiredWorldPos;
+                if (!cam.orthographic) clampedFov = Mathf.Clamp(stage3Fov, 10f, 150f);
             }
             else
             {
@@ -786,41 +895,54 @@ public sealed partial class BurstSequenceController
         {
             stage3StableCamera = cam;
             stage3StablePosition = camTf.position + totalPosDelta;
+            stage3PullbackAnchorPosition = stage3StablePosition;
             stage3StableForward = Vector3.ProjectOnPlane((camTf.rotation * totalRotDelta) * Vector3.forward, Vector3.up).normalized;
         }
-        if (stage3SwayWindow) swayScale = giantMeteor.stage3CameraShakeMultiplier * Mathf.Lerp(0.8f, giantMeteor.stage3CameraShakeRamp, Stage3Progress(timeSec));
 
-        if (allowSway && swayScale > 1e-4f)
+        if (allowSway)
         {
-            float span = Mathf.Max(cameraBumpySway.endTime - cameraBumpySway.startTime, 0.0001f);
-            float localT = Mathf.Max(0f, timeSec - cameraBumpySway.startTime);
-            float u = Mathf.Clamp01(localT / span);
-            float env = !stage3SwayWindow && cameraBumpySway.envelopeCurve != null
-                ? Mathf.Max(0f, cameraBumpySway.envelopeCurve.Evaluate(u))
-                : 1f;
-            float amp = env * Mathf.Max(0f, cameraBumpySway.overallStrength) * swayScale;
-            if (amp > 1e-4f)
+            Vector3 finalEuler = Vector3.zero;
+            Vector2 finalBL = Vector2.zero;
+            bool applyBase = false;
+            if (!stage3SwayWindow || stage3ShakeActive)
             {
-                float sf = Mathf.Max(0.2f, cameraBumpySway.swayFrequency);
-                float bf = Mathf.Max(0.4f, cameraBumpySway.bumpFrequency);
-                float ph = Mathf.Max(0f, cameraBumpySway.potholeIntensity);
-                float seed = cameraBumpySway.noiseSeed;
-
-                float rollNoise = SampleBumpyAxis(localT, sf, bf, ph, seed + 3.1f);
-                float pitchNoise = SampleBumpyAxis(localT, sf * 1.12f, bf * 1.08f, ph, seed + 19.7f);
-                float yawNoise = SampleBumpyAxis(localT, sf * 0.78f, bf * 0.85f, ph * 0.7f, seed + 41.3f);
-                float bounceExtra = SampleBumpyAxis(localT, sf * 1.25f, bf * 1.15f, ph, seed + 73.1f);
-
-                Quaternion swayRot = Quaternion.Euler(
-                    pitchNoise * cameraBumpySway.pitchDegrees * amp,
-                    yawNoise * cameraBumpySway.yawDegrees * amp,
-                    rollNoise * cameraBumpySway.rollDegrees * amp);
-                totalRotDelta = Quaternion.Normalize(totalRotDelta * swayRot);
-
-                float bounce = (pitchNoise * 0.65f + bounceExtra * 0.45f) * cameraBumpySway.verticalBounce * amp;
-                float lurch = (rollNoise * 0.55f + yawNoise * 0.45f) * cameraBumpySway.lateralLurch * amp;
-                totalPosDelta += swayUpAxis * bounce + swayRightAxis * lurch;
+                var sway = cameraBumpySway;
+                float localT = Mathf.Max(0f, timeSec - sway.startTime);
+                float env = 1f;
+                if (stage3SwayWindow)
+                    swayScale = giantMeteor.stage3CameraShakeMultiplier * Mathf.Lerp(0.8f, giantMeteor.stage3CameraShakeRamp, Stage3Progress(timeSec));
+                else if (sway.envelopeCurve != null)
+                    env = Mathf.Max(0f, sway.envelopeCurve.Evaluate(Mathf.Clamp01(localT / Mathf.Max(sway.endTime - sway.startTime, 0.0001f))));
+                float amp = env * Mathf.Max(0f, sway.overallStrength) * swayScale;
+                applyBase = swayScale > 1e-4f && amp > 1e-4f;
+                if (applyBase)
+                    EvaluateShakeAxes(localT, amp, sway.swayFrequency, sway.bumpFrequency, sway.potholeIntensity, sway.noiseSeed,
+                        sway.pitchDegrees, sway.yawDegrees, sway.rollDegrees, sway.verticalBounce, sway.lateralLurch, out finalEuler, out finalBL);
             }
+
+            if (lookPb > 0f)
+            {
+                Vector3 euler4 = Vector3.zero;
+                Vector2 bl4 = Vector2.zero;
+                if (stage4ShakeActive)
+                {
+                    var s4 = giantMeteor.stage4CameraShake;
+                    float s4Start = giantMeteor.stage3PullbackStartTime;
+                    float s4End = Mathf.Max(s4Start + 0.05f, Stage3VisualEndTime());
+                    float s4LocalT = Mathf.Max(0f, timeSec - s4Start);
+                    float s4Progress = Mathf.Clamp01(s4LocalT / (s4End - s4Start));
+                    float kick = s4.pullbackKick * Mathf.Sin(Mathf.Clamp01(Stage3PullbackProgress(timeSec)) * Mathf.PI);
+                    float amp4 = Mathf.Max(0f, s4.strength) * (Mathf.Lerp(s4.startScale, s4.endScale, s4Progress) + kick);
+                    EvaluateShakeAxes(s4LocalT, amp4, s4.swayFrequency, s4.bumpFrequency, s4.potholeIntensity, s4.noiseSeed,
+                        s4.pitchDegrees, s4.yawDegrees, s4.rollDegrees, s4.verticalBounce, s4.lateralLurch, out euler4, out bl4);
+                }
+                // 各自按本镜时间采样，只混合最终角度与位移，避免频率变化牵动噪声相位。
+                finalEuler = Vector3.Lerp(finalEuler, euler4, lookPb);
+                finalBL = Vector2.Lerp(finalBL, bl4, lookPb);
+            }
+            if (applyBase || finalEuler.sqrMagnitude > 1e-8f)
+                totalRotDelta = Quaternion.Normalize(totalRotDelta * Quaternion.Euler(finalEuler));
+            totalPosDelta += swayUpAxis * finalBL.x + swayRightAxis * finalBL.y;
         }
 
         bool hasRot = totalRotDelta != Quaternion.identity;
@@ -829,6 +951,12 @@ public sealed partial class BurstSequenceController
             return;
         }
 
+        hasStage4CameraPose = stage3SwayWindow && giantMeteor.stage3PullbackEnabled && timeSec >= giantMeteor.stage3PullbackStartTime;
+        if (hasStage4CameraPose)
+        {
+            stage4BasePose = new Pose(camTf.localPosition, camTf.localRotation);
+            stage4BaseFov = cam.fieldOfView;
+        }
         camTf.position += totalPosDelta;
         if (hasRot)
         {
@@ -839,6 +967,11 @@ public sealed partial class BurstSequenceController
             cam.fieldOfView = clampedFov;
         }
 
+        if (hasStage4CameraPose)
+        {
+            stage4AppliedPose = new Pose(camTf.localPosition, camTf.localRotation);
+            stage4AppliedFov = cam.fieldOfView;
+        }
         appliedCamRef = cam;
         appliedCamPosDelta = totalPosDelta;
         appliedCamRotDelta = totalRotDelta;

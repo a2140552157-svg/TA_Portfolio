@@ -93,6 +93,41 @@ public sealed class BurstImpactVolumeComponent : VolumeComponent, IPostProcessCo
 /// </summary>
 public static class BurstImpactOverrideState
 {
+    public struct ImpactFrame6Settings
+    {
+        public bool active, useWorldOrigin, twoToneOnly;
+        public float masterIntensity;
+        public int frameIndex;
+        public Vector3 worldOrigin;
+        public Vector2 fallbackCenterUV;
+        public Texture scratchTexture;
+        public Color darkColor, midColor, lightColor;
+        public float lowThreshold, highThreshold, edgeSoftness;
+        public float lumaContrast, thresholdBias, coreFocusBoost;
+        public float edgeInkStrength, brushNoiseStrength;
+        public float slashIntensity, slashCount, slashSharpness, slashSeed;
+        public float slashMode, coreBurstRadius, coreBurstStrength;
+        public float zoomPunch, jitterX, jitterY;
+    }
+
+    private static UnityEngine.Object impactFrame6Owner;
+    private static ImpactFrame6Settings currentImpactFrame6;
+    public static bool HasActiveImpactFrame6 => impactFrame6Owner && currentImpactFrame6.active && currentImpactFrame6.masterIntensity > 0.001f;
+    public static ImpactFrame6Settings CurrentImpactFrame6 => currentImpactFrame6;
+
+    public static void SetImpactFrame6(UnityEngine.Object owner, in ImpactFrame6Settings settings)
+    {
+        impactFrame6Owner = owner;
+        currentImpactFrame6 = settings;
+    }
+
+    public static void ClearImpactFrame6(UnityEngine.Object owner)
+    {
+        if (impactFrame6Owner != owner) return;
+        impactFrame6Owner = null;
+        currentImpactFrame6 = default;
+    }
+
     public struct Settings
     {
         public bool active;

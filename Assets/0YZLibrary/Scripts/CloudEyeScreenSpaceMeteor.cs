@@ -166,12 +166,26 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
         gameObject.AddComponent<MeteorReentryVaporShell>();
     }
 
+    private int placedFrame = -1;
+    private Camera placedCamera;
+    private Matrix4x4 placedView, placedProjection, placedTransform;
+
     public void SetTimelineControl(UnityEngine.Object owner, TimelineControlState state)
     {
         if (owner == null) return;
         timelineOwner = owner;
         timelineControl = state;
         ApplyScreenSpacePlacement(forceRefreshBounds: false);
+        placedFrame = -1;
+        if (Application.isPlaying && state.active && state.visible && state.useStage2Override && state.stage2AngularRadiusDeg > 1f)
+        {
+            placedCamera = ResolveGameCamera();
+            if (!placedCamera) return;
+            placedFrame = Time.frameCount;
+            placedView = placedCamera.worldToCameraMatrix;
+            placedProjection = placedCamera.projectionMatrix;
+            placedTransform = transform.localToWorldMatrix;
+        }
     }
 
     public bool TryGetTimelineWorldCenter(out Vector3 worldCenter)
@@ -275,6 +289,10 @@ public sealed class CloudEyeScreenSpaceMeteor : MonoBehaviour
 
     private void LateUpdate()
     {
+        // 时间轴刚完成定位时去掉重复的 LateUpdate，渲染前仍按最终相机刷新遮挡与汽波。
+        if (placedFrame == Time.frameCount && timelineControl.active && placedCamera && placedCamera == ResolveGameCamera()
+            && placedView.Equals(placedCamera.worldToCameraMatrix) && placedProjection.Equals(placedCamera.projectionMatrix)
+            && placedTransform.Equals(transform.localToWorldMatrix)) return;
         ApplyScreenSpacePlacement(forceRefreshBounds: false);
     }
 

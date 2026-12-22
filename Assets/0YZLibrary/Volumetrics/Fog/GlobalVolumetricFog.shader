@@ -45,8 +45,9 @@ Shader "GlobalVolumetricFog/GlobalVolumetricFog"
         [HideInInspector] _DistantFogData("远景雾数据",Vector) = (1000,0.5,0,0.5)
         [HideInInspector] _DistantFogColor("远景雾颜色",Color) = (0.358,0.358,0.358,1)
         [HideInInspector] _BlueNoise("蓝噪声纹理",2D) = "black" {}
+        [HideInInspector] _FogOptions("蓝噪声与主光 Cookie",Vector) = (0,0,0,0)
         [HideInInspector] _PhaseAnisotropy("各向异性", Range(-0.85,0.85)) = 0.5
-        [HideInInspector] _MultipleScatteringIntensity("近似多重散射强度",Range(0,1)) = 0.35
+        [HideInInspector] _MultipleScatteringIntensity("近似多重散射强度",Range(0,1)) = 0
         [HideInInspector] _FogProtectionParams("雾遮挡保护参数",Vector) = (1,1,0.55,0.14)
         [HideInInspector] _CloudFogFarDistance("普通云雾渐浓最远距离",Float) = 96000
     }
@@ -245,19 +246,14 @@ Shader "GlobalVolumetricFog/GlobalVolumetricFog"
             #pragma shader_feature_local_fragment _ DEPTH_GRADIENT
             #pragma shader_feature_local_fragment _ HEIGHT_GRADIENT
             #pragma shader_feature_local_fragment _ FOG_SHADOWS
-            #pragma shader_feature_local_fragment _ FOG_COOKIE
             #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_fragment _ _LIGHT_COOKIES
             #pragma shader_feature_local_fragment _ NATIVE_LIGHTS
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
-            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
-            #pragma multi_compile _ _FORWARD_PLUS
             #pragma shader_feature_local _ DISTANT_FOG
             #pragma shader_feature_local_fragment _ FOG_VOIDS
-            #pragma multi_compile_local_fragment _ FOG_BLUE_NOISE
             #pragma shader_feature_local_fragment _ FOG_HG_PHASE
-            #pragma shader_feature_local_fragment _ FOG_MULTIPLE_SCATTERING
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Random.hlsl"
 
@@ -280,6 +276,7 @@ Shader "GlobalVolumetricFog/GlobalVolumetricFog"
             float _DetailStrength;
             float _DetailOffset;
             float _UseBaseNoise;
+            float4 _FogOptions;
             float4 _BoundsBorder; //Box：x、z = 边界淡出宽度，y、w = 开始淡出的位置 
             // Sphere：x = 半径平方空间中的淡出宽度，y = 开始淡出的半径平方
             float4 _DistanceData; // z：近远变色距离的倒数，w：近处淡入距离的倒数
@@ -324,13 +321,18 @@ Shader "GlobalVolumetricFog/GlobalVolumetricFog"
             //给每条 Ray March 射线生成一个 0~1 的随机偏移值。然后这个随机值会拿去扰动第一步采样位置。
             float GetRayJitter(float2 pixelPosition)
             {
-                #if defined(FOG_BLUE_NOISE)
-                float2 noiseUV = pixelPosition * _BlueNoise_TexelSize.xy;//屏幕上的每个像素，根据自己的像素坐标去蓝噪声纹理里找一个值。
-                return SAMPLE_TEXTURE2D_LOD(_BlueNoise,sampler_PointRepeat,noiseUV,0).r;
-                #else
-                float3 magic = float3(0.06711056,0.00583715,52.9829189);//人为选的一组常数，用来把像素坐标打乱。
-                return frac(magic.z * frac(dot(pixelPosition,magic.xy)));
-                #endif
+                float jitter;
+                [branch] if (_FogOptions.x > 0.5)
+                {
+                    float2 noiseUV = pixelPosition * _BlueNoise_TexelSize.xy;
+                    jitter = SAMPLE_TEXTURE2D_LOD(_BlueNoise,sampler_PointRepeat,noiseUV,0).r;
+                }
+                else
+                {
+                    float3 magic = float3(0.06711056,0.00583715,52.9829189);
+                    jitter = frac(magic.z * frac(dot(pixelPosition,magic.xy)));
+                }
+                return jitter;
             }
             
             //--------------------光照相位函数--------------------
@@ -381,10 +383,8 @@ Shader "GlobalVolumetricFog/GlobalVolumetricFog"
             }
 
             //--------------------场景深度截断--------------------
-            void ClampRayDepth(float3 rayStart,float4 screenPos,inout float t1)
+            void ClampRayDepth(float3 rayStart,float2 uv,float rawDepth,inout float t1)
             {
-                float2 uv = screenPos.xy / screenPos.w;
-                float rawDepth = SampleGlobalFogDepth(uv);
                 #if !UNITY_REVERSED_Z
                     rawDepth = lerp(UNITY_NEAR_CLIP_VALUE,1.0,rawDepth);
                 #endif
@@ -556,7 +556,7 @@ Shader "GlobalVolumetricFog/GlobalVolumetricFog"
     else
     {
         t1 = rayLength; // 这条远景雾射线理论上的最大长度
-        ClampRayDepth(rayStart,screenPos,t1); // 截断到当前像素真正可见的场景表面
+        ClampRayDepth(rayStart,uv,rawDepth,t1); // 截断到当前像素真正可见的场景表面
         t1 = min(t1, cameraClip); // 远端实体表面同步收敛到球面远距，与天空无缝衔接
     }
     float startDistance = min(_DistantFogData.x,maxDepth); // 保证远景雾起点不会超过远裁剪面
@@ -659,8 +659,8 @@ for(int iteration = 0;iteration < 64;iteration++)
             localDensity *= lerp(1.0h,shadow,_ShadowCancellation);
 
             //--------------------主光Cookie--------------------
-            #if defined(FOG_COOKIE) && defined(_LIGHT_COOKIES)
-                directFogRGB *= SampleMainLightCookie(samplePosition);
+            #if defined(_LIGHT_COOKIES)
+                if (_FogOptions.y > 0.5) directFogRGB *= SampleMainLightCookie(samplePosition);
             #endif
 
             half3 fogRGB = directFogRGB + ambientFogRGB;
@@ -683,14 +683,15 @@ for(int iteration = 0;iteration < 64;iteration++)
             half stepTransmission = exp(-opticalDepth * _Density);
             half sampleOpacity = 1.0 - stepTransmission;
 
-            #if defined(FOG_MULTIPLE_SCATTERING)
+            [branch] if (_MultipleScatteringIntensity > 0)
+            {
                 half accumulatedOpacity = saturate(1.0h - finalColor.a); //前面路径已经积累的雾量
                 half multipleScatteringMask = saturate(accumulatedOpacity + sampleOpacity); //厚雾和当前高密度段获得更多间接光
                 half3 mainLightColor = _LightColor.rgb;
                 half3 bouncedLight = _AmbientLightColor.rgb + mainLightColor * lerp(0.05h,0.25h,shadowVisibility); //只保留少量主光反弹，避免洗掉阴影
                 // 尊重深层遮蔽 mediumColor，避免调暗雾色或拉高深层遮蔽时被多重散射洗回灰白
                 fogRGB += bouncedLight * lerp(mediumColor, sampleColor, 0.35h) * multipleScatteringMask * saturate(_MultipleScatteringIntensity);
-            #endif
+            }
 
             finalColor.rgb += fogRGB * sampleOpacity * finalColor.a;
             finalColor.a *= stepTransmission;
@@ -742,7 +743,7 @@ for(int iteration = 0;iteration < 64;iteration++)
                     if(!RayBoxIntersection(rayStart,rayDir,boxMin,boxMax,t0,t1)) return 0.0;
                 #endif
 
-                ClampRayDepth(rayStart,i.screenPos,t1);
+                ClampRayDepth(rayStart,depthUV,rawDepth,t1);
                 t1 = min(maxFogDistance,t1);
                 if(t0 >= t1) return 0.0;
 

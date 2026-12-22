@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>四级联 FFT 物理海洋 · Three.js</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "./vendor/three/three.module.js"
+        }
+    }
+    </script>
+</head>
+<body>
+    <div id="canvas-wrap"></div>
+
+    <!-- 左上角精简信息角标 -->
+    <header class="hud-badge">
+        <div class="hud-title">四级联 IFFT 物理海洋</div>
+        <div class="hud-meta">
+            <span>4 × 256²</span>
+            <span class="dot">·</span>
+            <span>PM 频谱 + 高斯噪声</span>
+            <span class="dot">·</span>
+            <span id="hud-precision">FFT</span>
+            <span class="dot">·</span>
+            <span id="hud-fps">-- FPS</span>
+        </div>
+    </header>
+
+    <!-- 右上角可折叠控制面板（默认收起，保证首屏视野开阔） -->
+    <aside id="control-panel" class="panel collapsed">
+        <div class="panel-header">
+            <span class="panel-title">海洋参数</span>
+            <button id="panel-toggle" class="btn-toggle" type="button">参数调校</button>
+        </div>
+
+        <div class="panel-body">
+            <section class="group">
+                <div class="group-label">光照氛围</div>
+                <div class="chip-grid cols-2">
+                    <button class="chip" type="button" data-preset="golden">黄金午后</button>
+                    <button class="chip" type="button" data-preset="noon">晴朗正午</button>
+                    <button class="chip" type="button" data-preset="storm">烈风夕阳</button>
+                    <button class="chip" type="button" data-preset="night">月夜涛声</button>
+                </div>
+            </section>
+
+            <section class="group">
+                <div class="group-label">调试视图</div>
+                <div class="chip-grid cols-2">
+                    <button class="chip" type="button" data-debug="0">最终海洋</button>
+                    <button class="chip" type="button" data-debug="1">世界法线</button>
+                    <button class="chip" type="button" data-debug="2">Mip 方差</button>
+                    <button class="chip" type="button" data-debug="3">挤压白沫</button>
+                    <button class="chip span-2" type="button" data-debug="4">四级联波浪分层</button>
+                </div>
+            </section>
+
+            <section class="group">
+                <div class="group-label">频谱与波浪</div>
+                <label class="slider-row">
+                    <span>风速</span><output id="val-windSpeed">15.0 m/s</output>
+                    <input id="ctrl-windSpeed" type="range" min="4" max="24" step="0.5" value="15.0" />
+                </label>
+                <label class="slider-row">
+                    <span>风向</span><output id="val-windAngle">36°</output>
+                    <input id="ctrl-windAngle" type="range" min="0" max="360" step="1" value="36" />
+                </label>
+                <label class="slider-row">
+                    <span>涌浪聚焦</span><output id="val-swell">0.44</output>
+                    <input id="ctrl-swell" type="range" min="0" max="1" step="0.02" value="0.44" />
+                </label>
+                <label class="slider-row">
+                    <span>尖浪挤压 λ</span><output id="val-choppiness">1.34</output>
+                    <input id="ctrl-choppiness" type="range" min="0" max="2.0" step="0.02" value="1.34" />
+                </label>
+                <label class="slider-row">
+                    <span>波幅缩放</span><output id="val-heightScale">1.00</output>
+                    <input id="ctrl-heightScale" type="range" min="0.2" max="1.8" step="0.02" value="1.0" />
+                </label>
+                <label class="slider-row">
+                    <span>白沫强度</span><output id="val-foamStrength">1.18</output>
+                    <input id="ctrl-foamStrength" type="range" min="0" max="2.0" step="0.05" value="1.18" />
+                </label>
+            </section>
+
+            <section class="group">
+                <div class="group-label">太阳与时间</div>
+                <label class="slider-row">
+                    <span>太阳高度</span><output id="val-sunElev">16°</output>
+                    <input id="ctrl-sunElev" type="range" min="1" max="80" step="1" value="16" />
+                </label>
+                <label class="slider-row">
+                    <span>太阳方位</span><output id="val-sunAzim">160°</output>
+                    <input id="ctrl-sunAzim" type="range" min="0" max="360" step="1" value="160" />
+                </label>
+                <label class="slider-row">
+                    <span>时间倍速</span><output id="val-timeScale">1.00×</output>
+                    <input id="ctrl-timeScale" type="range" min="0.1" max="2.5" step="0.05" value="1.0" />
+                </label>
+            </section>
+
+            <section class="group">
+                <div class="group-label">法线 MipMap &amp; 级联开关</div>
+                <label class="toggle-row">
+                    <input id="ctrl-varianceMip" type="checkbox" checked />
+                    <span>法线斜率方差过滤（防远景闪烁）</span>
+                </label>
+                <div class="cascade-grid">
+                    <label class="cascade-item"><input id="ctrl-c0" type="checkbox" checked /><span>C0 巨浪 437m</span></label>
+                    <label class="cascade-item"><input id="ctrl-c1" type="checkbox" checked /><span>C1 中浪 113m</span></label>
+                    <label class="cascade-item"><input id="ctrl-c2" type="checkbox" checked /><span>C2 碎浪 29m</span></label>
+                    <label class="cascade-item"><input id="ctrl-c3" type="checkbox" checked /><span>C3 微浪 7.3m</span></label>
+                </div>
+            </section>
+
+            <div class="action-row">
+                <button id="btn-pause" class="btn-action" type="button">暂停海浪</button>
+                <button id="btn-reset" class="btn-action" type="button">恢复默认</button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 底部轻量交互提示 -->
+    <div class="hud-hint">左键拖拽环绕 · 滚轮缩放 · 右键平移</div>
+
+    <div id="error-banner" class="error-banner" hidden></div>
+
+    <script type="module" src="./src/main.js"></script>
+</body>
+</html>

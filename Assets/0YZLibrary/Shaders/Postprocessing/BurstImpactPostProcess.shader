@@ -18,7 +18,7 @@ Shader "Hidden/Custom/URP/BurstImpactPostProcess"
         Cull Off
 
         // =========================================================================
-        // 公共顶点与 Blit 坐标工具（5 个 Pass 共享）：
+        // 公共顶点与 Blit 坐标工具（6 个 Pass 共享）：
         // - 在 3 个顶点内完成 _BlitScaleBias 逆映射与安全采样边界计算（自动兼容 DX11 Y 翻转）
         // - 片元彻底消除每像素 abs / rcp(safeScale) 以及模糊/色散循环内的重复乘加
         // =========================================================================
@@ -789,12 +789,109 @@ Shader "Hidden/Custom/URP/BurstImpactPostProcess"
                     rain.rb = lerp(rain.rb, half2(red.r, blue.b), 0.8h);
                     rain.a = max(rain.a, 0.8h * max(red.a, blue.a));
                 }
+                if (all(rain == 0)) discard; // 预乘混合也要保留零 Alpha 的加色贡献
                 // 预乘颜色空间内按覆盖率调整对比度与暖光，透明处保持为零。
                 half vignette = smoothstep(0, 1, r * _BHVignette.y + _BHVignette.z) * _BHVignette.x;
                 half3 graded = rain.rgb * lerp(1.0h, _BHVignetteColor.rgb, vignette) * _BHGradeMul.rgb;
                 graded = max(0.0h, graded + (graded - 0.24h * rain.a) * _BHVignette.w);
                 graded += _BHWarmColor.rgb * (rain.a * saturate(1.15 - r * 0.55) * _BHFlash.x);
                 return half4(lerp(rain.rgb, graded, _RainPostScale), rain.a);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "Stage4ImpactFrame6"
+            HLSLPROGRAM
+            #pragma vertex BurstVert
+            #pragma fragment FragImpactFrame6
+
+            TEXTURE2D(_IF6ScratchTex);
+            SAMPLER(sampler_IF6_Linear_Clamp);
+            SAMPLER(sampler_IF6_Linear_Repeat);
+            float4 _IF6Main, _IF6Thresholds, _IF6Grade;
+            float4 _IF6Slash, _IF6Burst, _IF6Motion;
+            half4 _IF6DarkColor, _IF6MidColor, _IF6LightColor;
+
+            float IF6Hash(float2 cell)
+            {
+                float3 h = frac(cell.xyx * float3(0.1031, 0.1030, 0.0973));
+                h += dot(h, h.yzx + 33.33);
+                return frac((h.x + h.y) * h.z);
+            }
+
+            half IF6Luma(half3 color)
+            {
+                half lin = dot(saturate(color), half3(0.2126h, 0.7152h, 0.0722h));
+                return sqrt(max(lin, 0.0h)); // 在线性缓冲中近似感知明度
+            }
+
+            half IF6Neighbor(float2 uv, float4 bounds)
+            {
+                return IF6Luma(SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_IF6_Linear_Clamp, clamp(uv, bounds.xy, bounds.zw), 0).rgb);
+            }
+
+            half4 FragImpactFrame6(BurstVaryings i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float2 center = _IF6Main.zw;
+                float2 vp = center + (i.vpUV - center) / (1.0 + _IF6Motion.x) + _IF6Motion.yz;
+                float2 uv = clamp(vp * i.blitScaleBias.xy + i.blitScaleBias.zw, i.uvBounds.xy, i.uvBounds.zw);
+                half3 src = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_IF6_Linear_Clamp, uv).rgb;
+                float edge = 0;
+                [branch] if (_IF6Grade.w > 0.001)
+                {
+                    float2 texel = (_ScreenParams.zw - 1.0) * i.blitScaleBias.xy;
+                    float2 d = texel * 1.8;
+                    float2 e = float2(d.x, -d.y);
+                    float gx = IF6Neighbor(uv + d, i.uvBounds) - IF6Neighbor(uv - d, i.uvBounds);
+                    float gy = IF6Neighbor(uv + e, i.uvBounds) - IF6Neighbor(uv - e, i.uvBounds);
+                    edge = saturate(length(float2(gx, gy)) * _IF6Grade.w);
+                }
+
+                float2 corr = (vp - center) * float2(_IF6Main.y, 1);
+                float r = length(corr), ang = atan2(corr.y, corr.x + 1e-7);
+                float seed = _IF6Slash.w, turn = frac(ang / TWO_PI + seed);
+                float brush = IF6Hash(floor(float2(turn * 720, r * 12))) * 0.65
+                            + IF6Hash(floor(float2(turn * 1560, r * 31))) * 0.35 - 0.5;
+                [branch] if (_IF6Motion.w > 0.5)
+                    brush = lerp(brush, SAMPLE_TEXTURE2D_LOD(_IF6ScratchTex, sampler_IF6_Linear_Repeat, float2(turn * 6, r + seed), 0).r - 0.5, 0.4);
+
+                float count = max(1, round(_IF6Slash.y));
+                float phase = ang * count + seed * TWO_PI;
+                float sector = floor(frac((phase / TWO_PI + 0.5) / count) * count);
+                float reach = IF6Hash(float2(sector, seed));
+                float wave = cos(phase) + 0.24 * sin(phase * 2 + ang * 3 + seed);
+                float ray = pow(saturate(0.52 + 0.52 * wave + brush * 0.15), max(1, _IF6Slash.z));
+                float radius = max(_IF6Burst.y, 0.05);
+                float core = exp(-r / radius) * _IF6Burst.z;
+                float v = (IF6Luma(src) - 0.5) * _IF6Grade.x + 0.5 + _IF6Grade.y;
+                v += exp(-r * r * 3.8) * _IF6Grade.z + brush * _IF6Burst.w - edge * 0.52;
+                float mode = _IF6Burst.x;
+                if (mode < 0.5)
+                    v += core * 0.25 + (ray - 0.42) * _IF6Slash.x * smoothstep(0.04, 0.55, r) * (0.85 + reach * 0.75);
+                else
+                {
+                    ray *= 1 - smoothstep(0.12, 0.48 + reach * 0.65, r);
+                    // 收紧径向补光，保留爆心周围的陨石剪影。
+                    v += core * (1 - smoothstep(0, radius * 0.24, r));
+                    if (mode > 1.5) v += ray * _IF6Slash.x * 0.45;
+                }
+
+                float soft = max(0.004, _IF6Thresholds.z);
+                float2 steps = smoothstep(_IF6Thresholds.xy - soft, _IF6Thresholds.xy + soft, v);
+                half3 styled = lerp(_IF6DarkColor.rgb, _IF6LightColor.rgb, steps.x);
+                if (_IF6Thresholds.w < 0.5)
+                {
+                    styled = lerp(lerp(_IF6DarkColor.rgb, _IF6MidColor.rgb, steps.x), _IF6LightColor.rgb, steps.y);
+                    float stroke = smoothstep(0.32, 0.86, ray * _IF6Slash.x + brush * _IF6Burst.w);
+                    if (mode > 0.5 && mode < 1.5) styled = lerp(styled, _IF6MidColor.rgb, stroke);
+                    float star = smoothstep(0.36, 0.60, core) * (1 - smoothstep(0, radius * 0.22, r));
+                    if (mode > 1.5) star = max(star, stroke * (1 - smoothstep(radius * 0.3, radius * 1.85, r)));
+                    styled = lerp(styled, _IF6LightColor.rgb, star);
+                }
+                return half4(lerp(src, styled, (half)_IF6Main.x), 1.0h);
             }
             ENDHLSL
         }

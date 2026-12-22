@@ -34,12 +34,40 @@ internal sealed class Stage3BackgroundRain
 
     readonly Slot[] mid = new Slot[64], far = new Slot[64];
     MaterialPropertyBlock phaseBlock;
+    static readonly int DynamicStrengthId = Shader.PropertyToID("_DynamicStrength");
+    struct LayoutState
+    {
+        public Vector3 position;
+        public Quaternion rotation;
+        public Vector4 projection, scales;
+        public float distance;
+        public int seed;
+        public bool continuous;
+        public Stage3BgRainLayer mid, far;
+
+        static bool Same(in Stage3BgRainLayer a, in Stage3BgRainLayer b) =>
+            a.enabled == b.enabled && a.count == b.count && a.depthMulRange.Equals(b.depthMulRange)
+            && a.brightness == b.brightness && a.opacity == b.opacity && a.tint.Equals(b.tint)
+            && a.widthScale == b.widthScale && a.lengthScale == b.lengthScale && a.fallSpeed == b.fallSpeed
+            && a.halfWidth == b.halfWidth && a.maxTiltDeg == b.maxTiltDeg && a.scatter == b.scatter && a.sizeVariation == b.sizeVariation;
+
+        public bool Matches(in LayoutState next) =>
+            position.Equals(next.position) && rotation.Equals(next.rotation) && projection.Equals(next.projection)
+            && scales.Equals(next.scales) && distance == next.distance && seed == next.seed && continuous == next.continuous
+            && Same(mid, next.mid) && Same(far, next.far);
+    }
+    LayoutState lastLayout;
+    bool layoutValid;
     const int TrailSteps = 30;
     readonly ParticleSystem.Particle[] trailBuffer = new ParticleSystem.Particle[64 * TrailSteps];
     ParticleSystem trailPs, trailTemplate;
     ParticleSystemRenderer trailRenderer;
     Material trailMat, trailOriginal;
     MaterialPropertyBlock trailBlock;
+    static readonly int FireAgeId = Shader.PropertyToID("_FireAgeScale"), BrightnessId = Shader.PropertyToID("_RainBrightness"), TintId = Shader.PropertyToID("_RainTint");
+    Vector4 lastTrailTint;
+    float lastFireScale, lastBrightness;
+    bool trailBlockValid;
     Vector3 trailRight, trailUp;
     float trailSize, trailSpan, trailWidth, trailSpeed;
     float trailOffset;
@@ -141,8 +169,20 @@ internal sealed class Stage3BackgroundRain
             return;
         }
         entrance = Mathf.SmoothStep(0f, 1f, progress / 0.06f);
-        Layout(mid, ref midCount, cfg.midLayer, cfg.midBaseScale, false, cam, distance, limit, time, cfg);
-        Layout(far, ref farCount, cfg.farLayer, cfg.farBaseScale, true, cam, distance, limit, time, cfg);
+        var layout = new LayoutState
+        {
+            position = cam.transform.position, rotation = cam.transform.rotation, distance = distance,
+            projection = new Vector4(cam.fieldOfView, cam.aspect, cam.nearClipPlane, limit),
+            scales = new Vector4(cfg.midBaseScale, cfg.farBaseScale, cfg.trailRatio, 0f),
+            seed = cfg.seed, continuous = cfg.continuous, mid = cfg.midLayer, far = cfg.farLayer
+        };
+        if (!layoutValid || !lastLayout.Matches(layout))
+        {
+            Layout(mid, ref midCount, cfg.midLayer, cfg.midBaseScale, false, cam, distance, limit, time, cfg);
+            Layout(far, ref farCount, cfg.farLayer, cfg.farBaseScale, true, cam, distance, limit, time, cfg);
+            lastLayout = layout;
+            layoutValid = true;
+        }
         if (!pool.activeSelf) pool.SetActive(true);
         if (IsVisible) activePools.Add(this);
         else activePools.Remove(this);
@@ -167,7 +207,7 @@ internal sealed class Stage3BackgroundRain
         float nearZ = Mathf.Clamp(distance * Mathf.Max(1.05f, layer.depthMulRange.x), cam.nearClipPlane + 1f, limit);
         float farZ = Mathf.Clamp(distance * Mathf.Max(layer.depthMulRange.x, layer.depthMulRange.y), nearZ, limit);
         Material mat = distant ? farMat : midMat;
-        if (mat.HasProperty("_DynamicStrength") && mat.GetFloat("_DynamicStrength") != strength) mat.SetFloat("_DynamicStrength", strength);
+        if (mat.HasProperty(DynamicStrengthId) && mat.GetFloat(DynamicStrengthId) != strength) mat.SetFloat(DynamicStrengthId, strength);
         for (int i = 0; i < count; i++)
         {
             Slot slot = slots[i];
@@ -223,13 +263,13 @@ internal sealed class Stage3BackgroundRain
         for (int i = 0; i < count; i++)
         {
             Slot slot = slots[i];
-            if (!slot.bow) continue;
+            if (!slot.bow) { layoutValid = false; continue; }
             float u = Mathf.Repeat(time * slot.rate + slot.phase + slot.phaseOffset, 1f);
             slot.root.position = Vector3.Lerp(slot.from, slot.to, u);
             float fade = Mathf.SmoothStep(0f, 1f, u / 0.08f) * (1f - Mathf.SmoothStep(0f, 1f, (u - 0.82f) / 0.18f));
-            slot.bow.SetImpactFade(fade * entrance);
             // 同步壳内流动，确保时间轴回拖时不受 Shader 全局时间影响。
             slot.renderer.GetPropertyBlock(phaseBlock);
+            slot.bow.WriteImpactFade(phaseBlock, fade * entrance);
             phaseBlock.SetFloat(ExternalId, 1f);
             phaseBlock.SetFloat(PhaseId, time * flowSpeed + slot.phase);
             slot.renderer.SetPropertyBlock(phaseBlock);
@@ -294,6 +334,7 @@ internal sealed class Stage3BackgroundRain
         if (trailMat.HasProperty(LateDrawId)) trailMat.SetFloat(LateDrawId, 1f);
         trailRenderer.sharedMaterial = trailMat;
         trailBlock ??= new MaterialPropertyBlock();
+        trailBlockValid = false;
         trailBlock.SetFloat("_PooledTrail", 0f);
         trailBlock.SetFloat("_MidTrail", 1f);
         trailBlock.SetFloat("_ImpactTrailFade", 1f);
@@ -332,9 +373,15 @@ internal sealed class Stage3BackgroundRain
         else if (trailSpeed != cfg.trailSpeed) trailOffset += time * (trailSpeed - cfg.trailSpeed);
         continuousTrail = cfg.continuous;
         trailSpeed = cfg.trailSpeed;
-        trailBlock.SetFloat("_FireAgeScale", cfg.trailFireScale);
-        trailBlock.SetFloat("_RainBrightness", cfg.trailBrightness);
-        trailBlock.SetVector("_RainTint", new Vector4(cfg.trailTint.r, cfg.trailTint.g, cfg.trailTint.b, Mathf.Clamp(cfg.trailOpacity, 0.05f, 0.94f)));
+        var tint = new Vector4(cfg.trailTint.r, cfg.trailTint.g, cfg.trailTint.b, Mathf.Clamp(cfg.trailOpacity, 0.05f, 0.94f));
+        if (trailBlockValid && lastTrailTint.Equals(tint) && lastFireScale == cfg.trailFireScale && lastBrightness == cfg.trailBrightness) return;
+        lastTrailTint = tint;
+        lastFireScale = cfg.trailFireScale;
+        lastBrightness = cfg.trailBrightness;
+        trailBlockValid = true;
+        trailBlock.SetFloat(FireAgeId, lastFireScale);
+        trailBlock.SetFloat(BrightnessId, lastBrightness);
+        trailBlock.SetVector(TintId, tint);
         trailRenderer.SetPropertyBlock(trailBlock);
     }
 
@@ -380,6 +427,7 @@ internal sealed class Stage3BackgroundRain
 
     public void Hide()
     {
+        layoutValid = false;
         activePools.Remove(this);
         ClearTrail();
         if (pool && pool.activeSelf) pool.SetActive(false);

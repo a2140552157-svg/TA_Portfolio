@@ -23,41 +23,12 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
     [Tooltip("是否在 Scene 编辑视口中同步预览冲击帧效果")]
     [SerializeField] private bool renderInSceneView = true;
 
-    private sealed class SharedTempTarget
-    {
-        private RTHandle handle;
-
-        public RTHandle Handle => handle;
-
-        public void EnsureAllocated(ref RenderingData renderingData)
-        {
-            RenderTextureDescriptor desc = renderingData.cameraData.cameraTargetDescriptor;
-            desc.depthBufferBits = 0;
-            desc.msaaSamples = 1;
-
-            RenderingUtils.ReAllocateIfNeeded(
-                ref handle,
-                desc,
-                FilterMode.Bilinear,
-                TextureWrapMode.Clamp,
-                name: "_BurstSharedTempColor"
-            );
-        }
-
-        public void Dispose()
-        {
-            handle?.Release();
-            handle = null;
-        }
-    }
 
     private Material material;
     private Material meteorPostMaterial;
-    private SharedTempTarget sharedTempTarget;
+    private int rainComposite = -1;
     private BurstSpaceCollapseRenderPass collapsePass;
     private BurstImpactRenderPass pass;
-    private bool collapseEnqueued;
-    private bool passEnqueued;
     private Stage3RainPass rainPass;
 
     //--------------------第三镜背景雨--------------------
@@ -72,10 +43,10 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
         private float influence;
         private int composite;
 
-        public void Setup(Material mat, float strength, RenderPassEvent evt)
+        public void Setup(Material mat, int passIndex, float strength, RenderPassEvent evt)
         {
             post = mat;
-            composite = mat != null ? mat.FindPass("Stage3RainComposite") : -1;
+            composite = passIndex;
             influence = composite >= 0 ? strength : 0f;
             renderPassEvent = influence > 0f ? evt : RenderPassEvent.AfterRenderingPostProcessing;
         }
@@ -121,21 +92,81 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
         public override void OnCameraCleanup(CommandBuffer cmd) => cmd.SetGlobalFloat(DeferRainId, 0f);
     }
 
+    private int impactFrame6Pass = -1;
+    private Stage4ImpactFrameRenderPass impactFramePass;
+
+    private bool TryResolveImpactFrame6Settings(out BurstImpactOverrideState.ImpactFrame6Settings resolved)
+    {
+        resolved = default;
+        if (!BurstImpactOverrideState.HasActiveImpactFrame6) return false;
+        resolved = BurstImpactOverrideState.CurrentImpactFrame6;
+        if (!resolved.scratchTexture) resolved.scratchTexture = defaultScratchTexture;
+        return true;
+    }
+
+    private sealed class Stage4ImpactFrameRenderPass : ScriptableRenderPass
+    {
+        private static readonly int MainId = Shader.PropertyToID("_IF6Main");
+        private static readonly int ThresholdsId = Shader.PropertyToID("_IF6Thresholds");
+        private static readonly int GradeId = Shader.PropertyToID("_IF6Grade");
+        private static readonly int SlashId = Shader.PropertyToID("_IF6Slash");
+        private static readonly int BurstId = Shader.PropertyToID("_IF6Burst");
+        private static readonly int MotionId = Shader.PropertyToID("_IF6Motion");
+        private static readonly int ScratchTexId = Shader.PropertyToID("_IF6ScratchTex");
+        private static readonly int DarkColorId = Shader.PropertyToID("_IF6DarkColor");
+        private static readonly int MidColorId = Shader.PropertyToID("_IF6MidColor");
+        private static readonly int LightColorId = Shader.PropertyToID("_IF6LightColor");
+        private Material material;
+        private int passIndex;
+        private BurstImpactOverrideState.ImpactFrame6Settings data;
+
+        public Stage4ImpactFrameRenderPass(RenderPassEvent evt) => renderPassEvent = evt;
+
+        public void SetupData(Material mat, int index, in BurstImpactOverrideState.ImpactFrame6Settings settings)
+        {
+            material = mat;
+            passIndex = index;
+            data = settings;
+        }
+
+        public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
+        {
+            if (!material || passIndex < 0) return;
+            ref readonly var d = ref data;
+            var desc = renderingData.cameraData.cameraTargetDescriptor;
+            float aspect = desc.width / (float)Mathf.Max(1, desc.height);
+            Vector2 center = ProjectCenterUV(renderingData.cameraData.camera, d.useWorldOrigin, d.worldOrigin, d.fallbackCenterUV);
+            material.SetVector(MainId, new Vector4(d.masterIntensity, aspect, center.x, center.y));
+            material.SetVector(ThresholdsId, new Vector4(d.lowThreshold, d.highThreshold, d.edgeSoftness, d.twoToneOnly ? 1f : 0f));
+            material.SetVector(GradeId, new Vector4(d.lumaContrast, d.thresholdBias, d.coreFocusBoost, d.edgeInkStrength));
+            material.SetVector(SlashId, new Vector4(d.slashIntensity, d.slashCount, d.slashSharpness, d.slashSeed));
+            material.SetVector(BurstId, new Vector4(d.slashMode, d.coreBurstRadius, d.coreBurstStrength, d.brushNoiseStrength));
+            material.SetVector(MotionId, new Vector4(d.zoomPunch, d.jitterX, d.jitterY, d.scratchTexture ? 1f : 0f));
+            material.SetTexture(ScratchTexId, d.scratchTexture ? d.scratchTexture : Texture2D.grayTexture);
+            bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
+            material.SetVector(DarkColorId, linear ? d.darkColor.linear : d.darkColor);
+            material.SetVector(MidColorId, linear ? d.midColor.linear : d.midColor);
+            material.SetVector(LightColorId, linear ? d.lightColor.linear : d.lightColor);
+            var cmd = CommandBufferPool.Get("Stage4ImpactFrame6");
+            Blit(cmd, ref renderingData, material, passIndex);
+            context.ExecuteCommandBuffer(cmd);
+            cmd.Clear();
+            CommandBufferPool.Release(cmd);
+        }
+    }
+
     public override void Create()
     {
         EnsureMaterial();
-        sharedTempTarget = new SharedTempTarget();
-        // 两阶段 Pass 生命周期严格不重叠，共用同一张临时 RT（显存直降 50%）
-        collapsePass = new BurstSpaceCollapseRenderPass(RenderPassEvent.BeforeRenderingTransparents, sharedTempTarget);
+        collapsePass = new BurstSpaceCollapseRenderPass(RenderPassEvent.BeforeRenderingTransparents);
         rainPass?.Dispose();
         rainPass = new Stage3RainPass();
-        pass = new BurstImpactRenderPass(injectionPoint, sharedTempTarget);
+        pass = new BurstImpactRenderPass(injectionPoint);
+        impactFramePass = new Stage4ImpactFrameRenderPass(RenderPassEvent.AfterRenderingPostProcessing);
     }
 
     public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
     {
-        collapseEnqueued = false;
-        passEnqueued = false;
         if (pass == null || collapsePass == null) return;
 
         CameraType camType = renderingData.cameraData.cameraType;
@@ -163,10 +194,11 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
         bool separateRain = Stage3BackgroundRain.HasActiveRain && rainAmount < 1f;
         if (separateRain && rainAmount <= 0f)
         {
-            rainPass.Setup(null, 0f, injectionPoint);
+            rainPass.Setup(null, -1, 0f, injectionPoint);
             renderer.EnqueuePass(rainPass);
         }
-        if (!hasCollapseWarp && !hasCollapseOptics && !hasImpact && !hasBlackHole && !hasMeteorPost)
+        bool hasImpactFrame6 = TryResolveImpactFrame6Settings(out var resolvedImpactFrame6);
+        if (!hasCollapseWarp && !hasCollapseOptics && !hasImpact && !hasBlackHole && !hasMeteorPost && !hasImpactFrame6)
         {
             return;
         }
@@ -179,7 +211,6 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
         {
             collapsePass.SetupData(material, resolvedCollapse);
             renderer.EnqueuePass(collapsePass);
-            collapseEnqueued = true;
         }
 
         // 2. 全屏光学与镜头后处理（含向心拖影/局部色散/蓄力微颤/冲击帧/黑洞爆发/陨石压境）：在透明层之后执行
@@ -194,39 +225,28 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
                 hasBlackHole, resolvedBlackHole,
                 hasMeteorPost, resolvedMeteorPost);
             renderer.EnqueuePass(pass);
-            passEnqueued = true;
             // 同事件按入队顺序执行，复用刚上传的陨石后处理参数。
             if (separateRain && rainAmount > 0f)
             {
-                rainPass.Setup(meteorPostMaterial, rainAmount, injectionPoint);
+                rainPass.Setup(meteorPostMaterial, rainComposite, rainAmount, injectionPoint);
                 renderer.EnqueuePass(rainPass);
             }
         }
-    }
-
-    public override void SetupRenderPasses(ScriptableRenderer renderer, in RenderingData renderingData)
-    {
-        if (collapseEnqueued && collapsePass != null)
+        if (hasImpactFrame6 && impactFrame6Pass >= 0)
         {
-            collapsePass.SetSourceTarget(renderer.cameraColorTargetHandle);
-        }
-        if (passEnqueued && pass != null)
-        {
-            pass.SetSourceTarget(renderer.cameraColorTargetHandle);
+            impactFramePass.SetupData(material, impactFrame6Pass, resolvedImpactFrame6);
+            renderer.EnqueuePass(impactFramePass);
         }
     }
 
     protected override void Dispose(bool disposing)
     {
+        impactFramePass = null;
+        impactFrame6Pass = -1;
         rainPass?.Dispose();
-        collapsePass?.Dispose();
         collapsePass = null;
-
-        pass?.Dispose();
         pass = null;
-
-        sharedTempTarget?.Dispose();
-        sharedTempTarget = null;
+        rainComposite = -1;
 
         CoreUtils.Destroy(material);
         material = null;
@@ -237,6 +257,9 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
 
     private void EnsureMaterial()
     {
+        // Shader 热重载可能晚于材质创建，入队前重新查找上次缺失的 Pass。
+        if (material != null && impactFrame6Pass < 0) impactFrame6Pass = material.FindPass("Stage4ImpactFrame6");
+        if (meteorPostMaterial != null && rainComposite < 0) rainComposite = meteorPostMaterial.FindPass("Stage3RainComposite");
         if (material != null && meteorPostMaterial != null) return;
 
         Shader s = postProcessShader != null
@@ -245,8 +268,16 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
 
         if (s != null)
         {
-            if (material == null) material = CoreUtils.CreateEngineMaterial(s);
-            if (meteorPostMaterial == null) meteorPostMaterial = CoreUtils.CreateEngineMaterial(s);
+            if (material == null)
+            {
+                material = CoreUtils.CreateEngineMaterial(s);
+                impactFrame6Pass = material.FindPass("Stage4ImpactFrame6");
+            }
+            if (meteorPostMaterial == null)
+            {
+                meteorPostMaterial = CoreUtils.CreateEngineMaterial(s);
+                rainComposite = meteorPostMaterial.FindPass("Stage3RainComposite");
+            }
         }
     }
 
@@ -419,15 +450,12 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
         private static readonly int IdSCPull = Shader.PropertyToID("_SCPull");
         private static readonly int IdSCRipple = Shader.PropertyToID("_SCRipple");
 
-        private readonly SharedTempTarget sharedTemp;
         private Material material;
         private BurstImpactOverrideState.SpaceCollapseSettings collapseData;
-        private RTHandle sourceTarget;
 
-        public BurstSpaceCollapseRenderPass(RenderPassEvent evt, SharedTempTarget tempTarget)
+        public BurstSpaceCollapseRenderPass(RenderPassEvent evt)
         {
             renderPassEvent = evt;
-            sharedTemp = tempTarget;
         }
 
         public void SetupData(Material mat, in BurstImpactOverrideState.SpaceCollapseSettings settings)
@@ -436,20 +464,9 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
             collapseData = settings;
         }
 
-        public void SetSourceTarget(RTHandle source)
-        {
-            sourceTarget = source;
-        }
-
-        public override void OnCameraSetup(CommandBuffer cmd, ref RenderingData renderingData)
-        {
-            sharedTemp?.EnsureAllocated(ref renderingData);
-        }
-
         public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
         {
-            RTHandle tempColorTarget = sharedTemp != null ? sharedTemp.Handle : null;
-            if (material == null || sourceTarget == null || tempColorTarget == null) return;
+            if (material == null) return;
             if (collapseData.masterIntensity <= 0.001f) return;
 
             Camera cam = renderingData.cameraData.camera;
@@ -495,8 +512,7 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
             CommandBuffer cmd = CommandBufferPool.Get(ProfilerTag);
             using (new ProfilingScope(cmd, Sampler))
             {
-                Blitter.BlitCameraTexture(cmd, sourceTarget, tempColorTarget, material, 2);
-                Blitter.BlitCameraTexture(cmd, tempColorTarget, sourceTarget);
+                Blit(cmd, ref renderingData, material, 2);
             }
 
             context.ExecuteCommandBuffer(cmd);
@@ -504,10 +520,6 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
             CommandBufferPool.Release(cmd);
         }
 
-        public void Dispose()
-        {
-            sourceTarget = null;
-        }
     }
 
     private sealed class BurstImpactRenderPass : ScriptableRenderPass
@@ -542,7 +554,6 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
         private static readonly int IdSCOptShake = Shader.PropertyToID("_SCOptShake");
         private static readonly int IdSCOptColor = Shader.PropertyToID("_SCOptColor");
 
-        private readonly SharedTempTarget sharedTemp;
         private Material material;
         private Material meteorMaterial;
         private bool runCollapseOptics;
@@ -553,12 +564,10 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
         private BurstImpactOverrideState.BlackHoleSettings blackHoleData;
         private bool runMeteorPost;
         private BurstImpactOverrideState.BlackHoleSettings meteorPostData;
-        private RTHandle sourceTarget;
 
-        public BurstImpactRenderPass(RenderPassEvent evt, SharedTempTarget tempTarget)
+        public BurstImpactRenderPass(RenderPassEvent evt)
         {
             renderPassEvent = evt;
-            sharedTemp = tempTarget;
         }
 
         public void SetupData(
@@ -585,17 +594,9 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
             meteorPostData = mpSettings;
         }
 
-        public void SetSourceTarget(RTHandle source) => sourceTarget = source;
-
-        public override void OnCameraSetup(CommandBuffer cmd, ref RenderingData renderingData)
-        {
-            sharedTemp?.EnsureAllocated(ref renderingData);
-        }
-
         public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
         {
-            RTHandle tempColorTarget = sharedTemp != null ? sharedTemp.Handle : null;
-            if (material == null || sourceTarget == null || tempColorTarget == null) return;
+            if (material == null) return;
 
             bool doCollapseOptics = runCollapseOptics && collapseOpticsData.masterIntensity > 0.001f;
             bool doImpact = runImpact && impactData.masterIntensity > 0.001f;
@@ -616,34 +617,11 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
             CommandBuffer cmd = CommandBufferPool.Get(ProfilerTag);
             using (new ProfilingScope(cmd, Sampler))
             {
-                RTHandle currSrc = sourceTarget;
-                RTHandle currDst = tempColorTarget;
-
-                if (doCollapseOptics)
-                {
-                    Blitter.BlitCameraTexture(cmd, currSrc, currDst, material, 3);
-                    RTHandle tmp = currSrc; currSrc = currDst; currDst = tmp;
-                }
-                if (doImpact)
-                {
-                    Blitter.BlitCameraTexture(cmd, currSrc, currDst, material, 0);
-                    RTHandle tmp = currSrc; currSrc = currDst; currDst = tmp;
-                }
-                if (doBlackHole)
-                {
-                    Blitter.BlitCameraTexture(cmd, currSrc, currDst, material, 1);
-                    RTHandle tmp = currSrc; currSrc = currDst; currDst = tmp;
-                }
-                if (doMeteorPost)
-                {
-                    Blitter.BlitCameraTexture(cmd, currSrc, currDst, meteorMaterial != null ? meteorMaterial : material, 1);
-                    RTHandle tmp = currSrc; currSrc = currDst; currDst = tmp;
-                }
-
-                if (!ReferenceEquals(currSrc, sourceTarget))
-                {
-                    Blitter.BlitCameraTexture(cmd, currSrc, sourceTarget);
-                }
+                // 每次 Blit 后 URP 交换前后缓冲，下一次从当前相机颜色读取。
+                if (doCollapseOptics) Blit(cmd, ref renderingData, material, 3);
+                if (doImpact) Blit(cmd, ref renderingData, material, 0);
+                if (doBlackHole) Blit(cmd, ref renderingData, material, 1);
+                if (doMeteorPost) Blit(cmd, ref renderingData, meteorMaterial != null ? meteorMaterial : material, 1);
             }
 
             context.ExecuteCommandBuffer(cmd);
@@ -869,9 +847,5 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
             targetMat.SetColor(IdBHWarmColor, data.warmWashColor);
         }
 
-        public void Dispose()
-        {
-            sourceTarget = null;
-        }
     }
 }

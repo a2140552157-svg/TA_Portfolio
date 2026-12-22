@@ -865,8 +865,482 @@ public sealed partial class BurstSequenceController
     }
 
     [Serializable]
+    public sealed class Stage4SmokeWaveLayer
+    {
+        public bool enabled = true;
+        [Range(0f, 1f)] public float followCamera = 1f;
+        public Vector3 originOffset;
+        [Range(0f, 80f)] public float centerGap;
+        [Range(2f, 140f)] public float wingWidth;
+        [Range(0f, 120f)] public float sweepForward;
+        [Range(0.1f, 45f)] public float innerHeight;
+        [Range(0.5f, 50f)] public float outerHeight;
+        [Range(-20f, 20f)] public float baseLift;
+        [Range(0.35f, 6f)] public float upCurvePower;
+        [Range(-25f, 25f)] public float curlBack;
+        [Range(0f, 20f)] public float backLayerDepth;
+        [Range(0f, 1.5f)] public float crestSwell = 0.55f;
+        [Range(0.1f, 3f)] public float speedScale;
+        public float timeOffset;
+        [Range(0.3f, 4f)] public float styleTileU;
+        [Range(0.3f, 5f)] public float noiseTileU;
+        [Range(0f, 1f)] public float styleBalance = 0.82f;
+        [Range(0f, 1.5f)] public float distortStrength = 1.15f;
+        [Range(0f, 1.2f)] public float erosionStrength = 0.52f;
+        [Range(0f, 1f)] public float regionMaskStrength = 0.34f;
+        [Range(0f, 1.5f)] public float detailStrength = 0.72f;
+        [Range(0.05f, 0.75f)] public float cutThreshold = 0.28f;
+        [Range(0.015f, 0.4f)] public float edgeSoftness = 0.28f;
+        [Range(0f, 1.5f)] public float dustFringeStrength = 0.75f;
+        [Range(0f, 2f)] public float bottomEdgeNoise = 0.95f;
+        [Range(0.1f, 1f)] public float tailFadeStart;
+        [Range(0.05f, 0.8f)] public float tailFadeSoftness = 0.30f;
+        [Range(0f, 1.5f)] public float tailFadeNoiseAmp = 0.58f;
+        [Range(0f, 1.5f)] public float tailFadeErode = 0.68f;
+        public Texture2D styleTextureOverride, controlTextureOverride;
+        public Color coreColor = new Color(0.76f, 0.70f, 0.63f, 1f);
+        public Color midColor = new Color(0.45f, 0.41f, 0.39f, 1f);
+        public Color shadowColor = new Color(0.19f, 0.18f, 0.19f, 1f);
+        public Color groundEdgeColor = new Color(0.11f, 0.10f, 0.10f, 1f);
+        public Color backDustColor = new Color(0.48f, 0.44f, 0.42f, 1f);
+        [Range(0f, 1f)] public float backDustOpacity = 0.62f;
+        [Range(0f, 1f)] public float opacity;
+        [ColorUsage(false, true)] public Color sunLightColor = new Color(1.08f, 0.82f, 0.54f, 1f);
+        [Range(0f, 4f)] public float sunLightIntensity = 0.78f;
+        [Range(0f, 4f)] public float sunRimStrength = 0.62f;
+        [Range(0.1f, 1.5f)] public float sunWrap = 0.88f;
+        [Range(0.1f, 1.5f)] public float bottomLightScale = 0.45f;
+        [Range(0.5f, 3f)] public float topLightScale = 1.15f;
+        [Range(0f, 0.75f)] public float lightStartV = 0.22f;
+        [Range(0.4f, 4f)] public float lightPower = 1.45f;
+        [Range(0.5f, 4f)] public float maxBrightness = 1.32f;
+        [Range(0f, 15f)] public float softDepthFade = 3.2f;
+        [Range(0f, 1.5f)] public float contactGlow = 0.08f;
+        public bool linkMeteorHeight = true;
+        [Range(0f, 2f)] public float meteorHighLight = 0.75f, meteorLowLight = 1.22f;
+
+        public float WaveTime(float time) => time * speedScale + timeOffset;
+
+        public void ApplyPreset(bool edgeLayer)
+        {
+            enabled = true;
+            followCamera = 1f;
+            originOffset = edgeLayer ? new Vector3(0f, -4f, 34f) : new Vector3(0f, -4.2f, 58f);
+            tailFadeNoiseAmp = 0.55f;
+            centerGap = edgeLayer ? 24f : 36f;
+            wingWidth = edgeLayer ? 56f : 78f;
+            sweepForward = edgeLayer ? 26f : 36f;
+            innerHeight = edgeLayer ? 2.2f : 1.8f;
+            outerHeight = edgeLayer ? 12.8f : 15.5f;
+            baseLift = edgeLayer ? -1.5f : -1.8f;
+            upCurvePower = edgeLayer ? 1.9f : 2.6f;
+            curlBack = edgeLayer ? 2.8f : 2.2f;
+            backLayerDepth = edgeLayer ? 2.8f : 3.2f;
+            speedScale = edgeLayer ? 0.72f : 0.84f;
+            timeOffset = edgeLayer ? 3.41f : 1.73f;
+            styleTileU = edgeLayer ? 0.76f : 0.88f;
+            noiseTileU = edgeLayer ? 1.12f : 1.25f;
+            tailFadeStart = edgeLayer ? 0.82f : 0.72f;
+            tailFadeSoftness = edgeLayer ? 0.22f : 0.28f;
+            tailFadeErode = edgeLayer ? 0.62f : 0.65f;
+            opacity = edgeLayer ? 0.86f : 0.78f;
+            sunLightIntensity = edgeLayer ? 0.68f : 0.82f;
+            sunRimStrength = edgeLayer ? 0.52f : 0.65f;
+            maxBrightness = edgeLayer ? 1.24f : 1.32f;
+            softDepthFade = edgeLayer ? 3f : 3.2f;
+            coreColor = edgeLayer ? new Color(0.68f, 0.63f, 0.58f) : new Color(0.76f, 0.70f, 0.63f);
+            midColor = edgeLayer ? new Color(0.38f, 0.35f, 0.34f) : new Color(0.45f, 0.41f, 0.39f);
+            shadowColor = edgeLayer ? new Color(0.15f, 0.14f, 0.15f) : new Color(0.19f, 0.18f, 0.19f);
+        }
+    }
+
+    [Serializable]
+    public sealed class Stage4WindParticlesLayer
+    {
+        [Range(0.1f, 4f)] public float densityMultiplier = 1f;
+        [Range(0f, 1.5f)] public float rockSizeRandom = 0.65f;
+        [Range(0f, 1.5f)] public float starSizeRandom = 0.50f;
+        [Range(0f, 1.2f)] public float speedRandom = 0.37f;
+        public bool enabled, continuousFlow, alignToStage4Wind, useStage3Colors;
+        public float followCamera, pitchDeg;
+        public Vector3 originOffset;
+        public int particleCount, particleSeed;
+        public float visibleRatio, rockRatio;
+        public Vector2 startDepth, startRadius;
+        public float endZ, outerSpreadX, outerSpreadY, arcAngleDeg;
+        public float rockSpeed, starSpeed, accelPower, turbulenceAmp;
+        public float rockSize, rockSpin, rockRimStrength, rockOpacity;
+        public float starSize, starCrossRatio, starDiamondRatio, starTwinkle;
+        public float sparkStretch, starBrightness, softDepth, nearFade;
+        public Color rockShadowColor, rockLitColor;
+        [ColorUsage(false, true)] public Color rockRimColor, starCoreColor, starOuterColor, sparkColor;
+
+        public Stage4WindParticlesLayer() => ApplyDefaults();
+
+        public void ResetVariations()
+        {
+            densityMultiplier = 1f;
+            rockSizeRandom = 0.65f;
+            starSizeRandom = 0.50f;
+            speedRandom = 0.37f;
+        }
+
+        public void ApplyDefaults()
+        {
+            ResetVariations();
+            enabled = true;
+            continuousFlow = true;
+            followCamera = 1f;
+            alignToStage4Wind = true;
+            pitchDeg = -10f;
+            originOffset = new Vector3(0f, 3f, 0f);
+            particleCount = 420;
+            particleSeed = 4096;
+            visibleRatio = 1f;
+            rockRatio = 0.34f;
+            startDepth = new Vector2(90f, 155f);
+            endZ = -6f;
+            startRadius = new Vector2(5f, 22f);
+            outerSpreadX = 62f;
+            outerSpreadY = 38f;
+            arcAngleDeg = 260f;
+            rockSpeed = 0.58f;
+            starSpeed = 0.72f;
+            accelPower = 1.65f;
+            turbulenceAmp = 2.4f;
+            rockSize = 0.28f;
+            rockSpin = 5.5f;
+            rockRimStrength = 1.35f;
+            rockOpacity = 0.92f;
+            starSize = 0.30f;
+            starCrossRatio = 0.20f;
+            starDiamondRatio = 0.22f;
+            starTwinkle = 0.35f;
+            sparkStretch = 4.6f;
+            starBrightness = 1.65f;
+            softDepth = 1.2f;
+            nearFade = 5.5f;
+            useStage3Colors = true;
+            rockShadowColor = new Color(0.13f, 0.085f, 0.065f, 1f);
+            rockLitColor = new Color(0.36f, 0.23f, 0.14f, 1f);
+            rockRimColor = new Color(1.45f, 0.78f, 0.28f, 1f);
+            starCoreColor = new Color(2.9f, 2.25f, 1.35f, 1f);
+            starOuterColor = new Color(2.25f, 1.05f, 0.28f, 1f);
+            sparkColor = new Color(2.55f, 1.3f, 0.36f, 1f);
+        }
+    }
+
+    [Serializable]
+    public sealed class Stage4RetreatAirflowLayer
+    {
+        public bool enabled, followPullbackStart, continuousPreview;
+        public float startOffset, duration, customStartTime, customEndTime;
+        public float movePower, pitchOffsetDeg;
+        public Texture2D windTextureOverride, noiseTextureOverride;
+        public Vector3 originOffset;
+        public float tileU, tileV, flowSpeed, softnessLod;
+        public float crossSpread, bottomFlare, sheetWidth, startDepth;
+        public float pushBackDepth, wingNearBias, startOffsetY, endOffsetY;
+        public float retreatSpreadX;
+        public float centerLead, edgeNoiseAmp, retreatSoftness, lateCenterOpen;
+        public float fadeInRatio, fadeOutStart;
+        public float wideStrength, cloudStrength, detailStrength, fineStrength;
+        public float mistStrength, cutThreshold, distortStrength, crestGlow;
+        public float surgeHold, surgeFill, additiveGlow;
+        public float maxBrightness, opacity;
+        [ColorUsage(false, true)] public Color coreColor, midColor, wingColor;
+
+        public Stage4RetreatAirflowLayer() => ApplyDefaults();
+
+        public void ApplyDefaults()
+        {
+            enabled = followPullbackStart = true;
+            continuousPreview = false;
+            startOffset = pitchOffsetDeg = 0f;
+            duration = 0.55f;
+            customStartTime = 6.20f;
+            customEndTime = 6.75f;
+            movePower = 1.65f;
+            windTextureOverride = noiseTextureOverride = null;
+            originOffset = Vector3.zero;
+            tileU = 0.36f;
+            tileV = 0.22f;
+            flowSpeed = 3.4f;
+            softnessLod = 0.65f;
+            crossSpread = 0.82f;
+            bottomFlare = 1.35f;
+            sheetWidth = 1.85f;
+            startDepth = 8f;
+            pushBackDepth = 24f;
+            wingNearBias = 0.55f;
+            startOffsetY = 0.32f;
+            endOffsetY = -1.05f;
+            retreatSpreadX = 1.50f;
+            centerLead = 0.24f;
+            edgeNoiseAmp = 0.36f;
+            retreatSoftness = 0.32f;
+            lateCenterOpen = 0.68f;
+            fadeInRatio = 0.02f;
+            fadeOutStart = 0.76f;
+            surgeHold = 0.30f;
+            surgeFill = 1.15f;
+            additiveGlow = 0.85f;
+            wideStrength = 1.65f;
+            cloudStrength = 1.55f;
+            detailStrength = 0.72f;
+            fineStrength = 0.75f;
+            mistStrength = 0.75f;
+            cutThreshold = 0.08f;
+            distortStrength = 1.05f;
+            crestGlow = 0.95f;
+            maxBrightness = 6.5f;
+            opacity = 0.96f;
+            coreColor = new Color(3.85f, 3.15f, 2.05f, 1f);
+            midColor = new Color(2.35f, 1.18f, 0.42f, 1f);
+            wingColor = new Color(0.92f, 0.84f, 0.82f, 1f);
+        }
+
+        public void GetWindow(float pullbackStart, out float start, out float end)
+        {
+            start = followPullbackStart ? pullbackStart + startOffset : customStartTime;
+            end = followPullbackStart ? start + Mathf.Max(0.05f, duration) : Mathf.Max(start + 0.05f, customEndTime);
+        }
+    }
+
+    [Serializable]
+    public struct ImpactFrame6Style
+    {
+        public string label;
+        public bool twoToneOnly;
+        public Color darkColor, midColor, lightColor;
+        public float lowThreshold, highThreshold, edgeSoftness;
+        public float coreFocusBoost, edgeInkMul, brushMul;
+        public float slashMode, slashCount, slashSharpness, slashStrength;
+        public float slashSeed, coreBurstRadius, coreBurstStrength, zoomPunch;
+        public Vector2 jitter;
+    }
+
+    [Serializable]
+    public sealed class Stage4ImpactFrame6Layer
+    {
+        public bool enabled, followPullbackStart, suppressRetreatAirflowDuringImpact, trackGiantMeteor;
+        public float startOffset, customStartTime, frameRate;
+        public Vector2 fallbackCenterUV;
+        public float masterIntensity, lumaContrast, thresholdBias, edgeInkStrength;
+        public float brushNoiseStrength, slashIntensity, zoomKickScale;
+        public Texture2D scratchTextureOverride;
+        public ImpactFrame6Style[] frames;
+
+        public Stage4ImpactFrame6Layer() => ApplyDefaults();
+
+        public void ApplyDefaults()
+        {
+            enabled = followPullbackStart = suppressRetreatAirflowDuringImpact = trackGiantMeteor = true;
+            startOffset = thresholdBias = 0f;
+            customStartTime = 6.20f;
+            frameRate = 24f;
+            fallbackCenterUV = new Vector2(0.5f, 0.56f);
+            masterIntensity = slashIntensity = zoomKickScale = 1f;
+            lumaContrast = 1.28f;
+            edgeInkStrength = 1.35f;
+            brushNoiseStrength = 0.16f;
+            scratchTextureOverride = null;
+            frames = DefaultFrames();
+        }
+
+        private static Color RGB(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
+
+        private static ImpactFrame6Style Style(string label, int dark, int mid, int light, float low, float high, float soft,
+            float mode, float count, float sharp, float strength, float seed, float radius, float burst, float zoom, float x, float y)
+        {
+            return new ImpactFrame6Style
+            {
+                label = label, twoToneOnly = mode == 0f, darkColor = RGB(dark), midColor = RGB(mid), lightColor = RGB(light),
+                lowThreshold = low, highThreshold = high, edgeSoftness = soft, coreFocusBoost = 0.08f, edgeInkMul = 1f, brushMul = 1f,
+                slashMode = mode, slashCount = count, slashSharpness = sharp, slashStrength = strength, slashSeed = seed,
+                coreBurstRadius = radius, coreBurstStrength = burst, zoomPunch = zoom, jitter = new Vector2(x, y)
+            };
+        }
+
+        private static ImpactFrame6Style[] DefaultFrames()
+        {
+            return new[]
+            {
+                Style("黑白闪", 0x030303, 0x030303, 0xFDFDF9, 0.48f, 1f, 0.015f, 0f, 8f, 2.4f, 1.05f, 0.13f, 0.22f, 0.45f, 0.035f, 0.004f, -0.003f),
+                Style("水墨绿橙", 0x113B22, 0xF55E0B, 0xF7EED8, 0.34f, 0.56f, 0.025f, 1f, 16f, 3.2f, 0.95f, 0.37f, 0.26f, 0.50f, 0.018f, -0.003f, 0.004f),
+                Style("黑金赤红", 0x050304, 0xC8141C, 0xFFE47A, 0.45f, 0.70f, 0.022f, 2f, 22f, 3.6f, 1.15f, 0.59f, 0.34f, 0.95f, 0.045f, 0.005f, 0.003f),
+                Style("黑白红漫画", 0x050406, 0xDC1524, 0xFFFDF4, 0.40f, 0.63f, 0.014f, 2f, 28f, 4.8f, 1.25f, 0.77f, 0.30f, 1.05f, 0.055f, -0.005f, -0.004f),
+                Style("红底黑剪影", 0x0B0608, 0xF2434A, 0xFFF4F0, 0.42f, 0.87f, 0.018f, 2f, 14f, 3.4f, 0.85f, 0.91f, 0.20f, 0.75f, 0.025f, 0.003f, -0.004f),
+                Style("黑白闪收尾", 0x020202, 0x020202, 0xFFFFFF, 0.50f, 1f, 0.012f, 0f, 7f, 2.2f, 1.15f, 0.64f, 0.26f, 0.55f, 0.060f, -0.004f, 0.005f)
+            };
+        }
+
+        public void EnsureFramesValid()
+        {
+            if (frames != null && frames.Length == 6) return;
+            var restored = DefaultFrames();
+            if (frames != null) Array.Copy(frames, restored, Mathf.Min(frames.Length, 6));
+            frames = restored;
+        }
+
+        public void GetWindow(float pullbackStart, out float start, out float end)
+        {
+            start = followPullbackStart ? pullbackStart + startOffset : customStartTime;
+            end = start + 6f / Mathf.Clamp(frameRate, 4f, 120f);
+        }
+    }
+
+    [Serializable]
+    public sealed class Stage4BoomCrownLayer
+    {
+        public bool enabled, continuousFlow, showInStage3;
+        public bool followPullbackWindow, holdToShotEnd;
+        public float startOffset, duration, customStartTime, customEndTime;
+        public float boomAnimDuration, startExpand, fadeInRatio, fadeOutDuration;
+        public float endExpand, bottomExpandMul, expandPower, innerLag;
+        public float minRingWidth, startHeightScale, endHeightScale;
+        public float rushTowardCam, nearCameraFade, latTravel;
+        public float followCamera, pitchDeg, yawOffsetDeg;
+        public Vector3 originOffset;
+        public float bottomRadius, topRadius, height, arcAngleDeg;
+        public float depthScale, flarePower, heightPower, radiusJitter;
+        public float latMin, latMax, latMinSoft, latMaxSoft;
+        public float edgeNoiseAmp;
+        public Texture2D windTextureOverride, noiseTextureOverride;
+        public int radialRepeatU, windTilePerSpike;
+        public float repeatV, burstSpeed, noiseLod, distortStrength;
+        public float spikeShape, spikeWidth, spikeJitter;
+        public float wideStrength, cloudStrength, detailStrength, fineStrength;
+        public float rootCoreStrength, cutThreshold, softDepthFade;
+        [ColorUsage(false, true)] public Color coreColor, midColor, edgeColor;
+        public float additiveGlow, maxBrightness, opacity;
+
+        public Stage4BoomCrownLayer() => ApplyDefaults();
+
+        public void ApplyDefaults()
+        {
+            enabled = true;
+            continuousFlow = true;
+            showInStage3 = false;
+            followPullbackWindow = true;
+            holdToShotEnd = false;
+            startOffset = 0f;
+            duration = 0.85f;
+            customStartTime = 6.20f;
+            customEndTime = 7.05f;
+            boomAnimDuration = 0.78f;
+            startExpand = 0.25f;
+            endExpand = 3.4f;
+            bottomExpandMul = 6.5f;
+            expandPower = 1.65f;
+            innerLag = 2.25f;
+            minRingWidth = 36f;
+            rushTowardCam = 18f;
+            nearCameraFade = 5.5f;
+            startHeightScale = 0.72f;
+            endHeightScale = 1.35f;
+            latTravel = 0.12f;
+            fadeInRatio = 0.03f;
+            fadeOutDuration = 0.22f;
+            followCamera = 1f;
+            originOffset = new Vector3(0f, -3.2f, 54f);
+            pitchDeg = 0f;
+            yawOffsetDeg = 0f;
+            bottomRadius = 12f;
+            topRadius = 115f;
+            height = 26f;
+            arcAngleDeg = 360f;
+            depthScale = 0.58f;
+            flarePower = 0.75f;
+            heightPower = 1.28f;
+            radiusJitter = 0.14f;
+            latMin = 0.0f;
+            latMax = 0.94f;
+            latMinSoft = 0.12f;
+            latMaxSoft = 0.18f;
+            edgeNoiseAmp = 0.24f;
+            windTextureOverride = null;
+            noiseTextureOverride = null;
+            radialRepeatU = 8;
+            windTilePerSpike = 1;
+            repeatV = 0.38f;
+            burstSpeed = 3.2f;
+            noiseLod = 0.75f;
+            distortStrength = 0.72f;
+            spikeShape = 0.90f;
+            spikeWidth = 1.12f;
+            spikeJitter = 0.65f;
+            wideStrength = 1.65f;
+            cloudStrength = 1.35f;
+            detailStrength = 0.65f;
+            fineStrength = 0.28f;
+            rootCoreStrength = 0.45f;
+            cutThreshold = 0.10f;
+            softDepthFade = 0.5f;
+            coreColor = new Color(3.6f, 2.95f, 1.75f, 1f);
+            midColor = new Color(2.85f, 1.52f, 0.38f, 1f);
+            edgeColor = new Color(2.15f, 0.72f, 0.14f, 1f);
+            additiveGlow = 0.85f;
+            maxBrightness = 7.5f;
+            opacity = 0.94f;
+        }
+
+        public void GetWindow(float stage3Start, float pullbackStart, float shotEnd, out float start, out float end)
+        {
+            start = followPullbackWindow ? pullbackStart + startOffset : customStartTime;
+            end = followPullbackWindow ? (holdToShotEnd ? shotEnd : start + Mathf.Max(0.05f, duration)) : customEndTime;
+            if (showInStage3) start = Mathf.Min(start, stage3Start);
+        }
+    }
+
+    [Serializable]
     public sealed class GiantMeteorTrack
     {
+        public Stage4BoomCrownLayer stage4BoomCrown = new Stage4BoomCrownLayer();
+        [SerializeField, HideInInspector] private bool stage4BoomCrownInitialized;
+        [SerializeField, HideInInspector] private bool stage4BoomCrownV2Initialized;
+        [SerializeField, HideInInspector] private bool stage4BoomCrownV3Initialized;
+
+        public void EnsureStage4BoomCrown(bool reset = false)
+        {
+            if (stage4BoomCrown == null) stage4BoomCrown = new Stage4BoomCrownLayer();
+            else if (!stage4BoomCrownInitialized || !stage4BoomCrownV2Initialized || !stage4BoomCrownV3Initialized || reset) stage4BoomCrown.ApplyDefaults();
+            stage4BoomCrownInitialized = stage4BoomCrownV2Initialized = stage4BoomCrownV3Initialized = true;
+        }
+
+        public Stage4ImpactFrame6Layer stage4ImpactFrame6 = new Stage4ImpactFrame6Layer();
+        [SerializeField, HideInInspector] private bool stage4ImpactFrame6Initialized;
+
+        public void EnsureStage4ImpactFrame6(bool reset = false)
+        {
+            if (stage4ImpactFrame6 == null) stage4ImpactFrame6 = new Stage4ImpactFrame6Layer();
+            else if (!stage4ImpactFrame6Initialized || reset) stage4ImpactFrame6.ApplyDefaults();
+            stage4ImpactFrame6Initialized = true;
+            stage4ImpactFrame6.EnsureFramesValid();
+        }
+
+        public Stage4RetreatAirflowLayer stage4RetreatAirflow = new Stage4RetreatAirflowLayer();
+        [SerializeField, HideInInspector] private bool stage4RetreatAirflowInitialized;
+        [SerializeField, HideInInspector] private bool stage4RetreatAirflowV2Initialized;
+        public void EnsureStage4RetreatAirflow(bool reset = false)
+        {
+            if (stage4RetreatAirflow == null) stage4RetreatAirflow = new Stage4RetreatAirflowLayer();
+            else if (!stage4RetreatAirflowInitialized || !stage4RetreatAirflowV2Initialized || reset) stage4RetreatAirflow.ApplyDefaults();
+            stage4RetreatAirflowInitialized = stage4RetreatAirflowV2Initialized = true;
+        }
+
+        public Stage4WindParticlesLayer stage4WindParticles = new Stage4WindParticlesLayer();
+        [SerializeField, HideInInspector] private bool stage4WindParticlesInitialized;
+        [SerializeField, HideInInspector] private bool stage4WindParticlesExtrasInitialized;
+        public void EnsureStage4WindParticles(bool reset = false)
+        {
+            if (stage4WindParticles == null) stage4WindParticles = new Stage4WindParticlesLayer();
+            else if (!stage4WindParticlesInitialized || reset) stage4WindParticles.ApplyDefaults();
+            else if (!stage4WindParticlesExtrasInitialized) stage4WindParticles.ResetVariations();
+            stage4WindParticlesExtrasInitialized = true;
+            stage4WindParticlesInitialized = true;
+        }
+
         public bool enabled = true;
         public float startTime = 1.38f;
         public float endTime = 5.07f;
@@ -971,6 +1445,25 @@ public sealed partial class BurstSequenceController
         public bool stage3LavaFlow = true, stage3DisableGroundShadows = true;
         public bool stage3ReuseGround = true;
         public bool stage3DetailedGround = true, stage3FloatEnabled = true;
+        [Range(0, 360)] public int stage3GroundDetailCount = 90;
+        [SerializeField, HideInInspector] private bool stage3GroundDetailCountInitialized;
+        [Range(0.15f, 1f)] public float stage3GroundBaseScale = 0.45f;
+        [SerializeField, HideInInspector] private bool stage3GroundBaseScaleInitialized;
+
+        public void EnsureStage3GroundDetail()
+        {
+            if (!stage3GroundDetailCountInitialized)
+            {
+                stage3GroundDetailCount = 90;
+                stage3GroundDetailCountInitialized = true;
+            }
+            if (!stage3GroundBaseScaleInitialized)
+            {
+                stage3GroundBaseScale = 0.45f;
+                stage3GroundBaseScaleInitialized = true;
+            }
+        }
+
         [Range(0f, 8f)] public float stage3FloatHeight = 2.2f;
         [Range(0f, 1f)] public float stage3FloatVariation = 0.75f;
         [Range(0f, 3f)] public float stage3FloatSmall = 1.4f;
@@ -1002,6 +1495,121 @@ public sealed partial class BurstSequenceController
             stage3FloatFlatRatio = 0.3f;
             stage3FloatFlatWidth = 1.65f;
             stage3FloatFlatThickness = 0.32f;
+        }
+
+        //--------------------第三镜起飞粒子与胶片颗粒--------------------
+        public static int RisingCount(int count, float multiplier) =>
+            Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp(count, 40, 900) * Mathf.Clamp(multiplier, 0.1f, 4f)), 40, 3600);
+
+        [Range(0.1f, 4f)] public float stage3RisingDensityMultiplier = 1f;
+        [Range(0f, 1.5f)] public float stage3RisingRockSizeRandom = 0.65f;
+        [Range(0f, 1.5f)] public float stage3RisingStarSizeRandom = 0.50f;
+        [Range(0f, 1.2f)] public float stage3RisingSpeedRandom = 0.37f;
+        [Range(0f, 1f)] public float stage3RisingHeightRandom = 0.42f;
+        [Range(0.35f, 2.5f)] public float stage3RisingRisePower = 0.86f;
+        [SerializeField, HideInInspector] private bool stage3RisingExtrasInitialized;
+
+        public void EnsureStage3RisingExtras(bool reset = false)
+        {
+            if (stage3RisingExtrasInitialized && !reset) return;
+            stage3RisingDensityMultiplier = 1f;
+            stage3RisingRockSizeRandom = 0.65f;
+            stage3RisingStarSizeRandom = 0.50f;
+            stage3RisingSpeedRandom = 0.37f;
+            stage3RisingHeightRandom = 0.42f;
+            stage3RisingRisePower = 0.86f;
+            stage3RisingExtrasInitialized = true;
+        }
+
+        public bool stage3RisingParticlesEnabled = true;
+        public bool stage3RisingParticlesContinuousFlow = true;
+        public int stage3RisingParticleCount = 360;
+        public int stage3RisingParticleSeed = 2026;
+        public float stage3RisingVisibleRatio = 1f;
+        public Vector3 stage3RisingOriginOffset = Vector3.zero;
+        public float stage3RisingRockRatio = 0.34f;
+        public Vector2 stage3RisingRockDepth = new Vector2(5f, 28f);
+        public Vector2 stage3RisingStarDepth = new Vector2(5.5f, 44f);
+        public float stage3RisingRockSpreadX = 11f;
+        public float stage3RisingRockHeight = 5.8f;
+        public float stage3RisingRockSpeed = 0.28f;
+        public float stage3RisingRockSize = 0.13f;
+        public float stage3RisingRockSpin = 1.8f;
+        public float stage3RisingRockRimStrength = 0.85f;
+        public float stage3RisingRockOpacity = 0.95f;
+        public Color stage3RisingRockShadowColor = new Color(0.13f, 0.085f, 0.065f, 1f);
+        public Color stage3RisingRockLitColor = new Color(0.36f, 0.23f, 0.14f, 1f);
+        [ColorUsage(false, true)] public Color stage3RisingRockRimColor = new Color(1.45f, 0.78f, 0.28f, 1f);
+        public float stage3RisingStarSpreadX = 20f;
+        public float stage3RisingStarHeight = 14.5f;
+        public float stage3RisingStarSpeed = 0.36f;
+        public float stage3RisingStarSize = 0.16f;
+        public float stage3RisingStarCrossRatio = 0.38f;
+        public float stage3RisingStarDiamondRatio = 0.34f;
+        public float stage3RisingStarTwinkle = 0.42f;
+        public float stage3RisingSparkStretch = 3.2f;
+        public float stage3RisingStarBrightness = 1.35f;
+        public float stage3RisingOutwardDrift = 2.4f;
+        public float stage3RisingSwayAmp = 0.65f;
+        public float stage3RisingSoftDepth = 0.35f;
+        public float stage3RisingNearFade = 6.5f;
+        [ColorUsage(false, true)] public Color stage3RisingStarCoreColor = new Color(2.9f, 2.25f, 1.35f, 1f);
+        [ColorUsage(false, true)] public Color stage3RisingStarOuterColor = new Color(2.25f, 1.05f, 0.28f, 1f);
+        [ColorUsage(false, true)] public Color stage3RisingSparkColor = new Color(2.55f, 1.3f, 0.36f, 1f);
+        public bool stage3FilmGrainEnabled = true;
+        public UnityEngine.Rendering.Universal.FilmGrainLookup stage3FilmGrainType = UnityEngine.Rendering.Universal.FilmGrainLookup.Medium1;
+        [Range(0f, 1f)] public float stage3FilmGrainIntensity = 0.28f, stage3FilmGrainResponse = 0.45f;
+        public bool UseStage3Grain => stage3FilmGrainEnabled && stage3FilmGrainIntensity > 0.001f;
+
+        public void EnsureStage3ParticlesAndGrain()
+        {
+            EnsureStage3RisingExtras();
+            if (stage3RisingParticleCount > 0) return;
+            ResetStage3RisingParticles();
+            stage3FilmGrainEnabled = true;
+            stage3FilmGrainType = UnityEngine.Rendering.Universal.FilmGrainLookup.Medium1;
+            stage3FilmGrainIntensity = 0.28f;
+            stage3FilmGrainResponse = 0.45f;
+        }
+
+        public void ResetStage3RisingParticles()
+        {
+            EnsureStage3RisingExtras(true);
+            stage3RisingParticlesEnabled = true;
+            stage3RisingParticlesContinuousFlow = true;
+            stage3RisingParticleCount = 360;
+            stage3RisingParticleSeed = 2026;
+            stage3RisingVisibleRatio = 1f;
+            stage3RisingOriginOffset = Vector3.zero;
+            stage3RisingRockRatio = 0.34f;
+            stage3RisingRockDepth = new Vector2(5f, 28f);
+            stage3RisingStarDepth = new Vector2(5.5f, 44f);
+            stage3RisingRockSpreadX = 11f;
+            stage3RisingRockHeight = 5.8f;
+            stage3RisingRockSpeed = 0.28f;
+            stage3RisingRockSize = 0.13f;
+            stage3RisingRockSpin = 1.8f;
+            stage3RisingRockRimStrength = 0.85f;
+            stage3RisingRockOpacity = 0.95f;
+            stage3RisingRockShadowColor = new Color(0.13f, 0.085f, 0.065f, 1f);
+            stage3RisingRockLitColor = new Color(0.36f, 0.23f, 0.14f, 1f);
+            stage3RisingRockRimColor = new Color(1.45f, 0.78f, 0.28f, 1f);
+            stage3RisingStarSpreadX = 20f;
+            stage3RisingStarHeight = 14.5f;
+            stage3RisingStarSpeed = 0.36f;
+            stage3RisingStarSize = 0.16f;
+            stage3RisingStarCrossRatio = 0.38f;
+            stage3RisingStarDiamondRatio = 0.34f;
+            stage3RisingStarTwinkle = 0.42f;
+            stage3RisingSparkStretch = 3.2f;
+            stage3RisingStarBrightness = 1.35f;
+            stage3RisingOutwardDrift = 2.4f;
+            stage3RisingSwayAmp = 0.65f;
+            stage3RisingSoftDepth = 0.35f;
+            stage3RisingNearFade = 6.5f;
+            stage3RisingStarCoreColor = new Color(2.9f, 2.25f, 1.35f, 1f);
+            stage3RisingStarOuterColor = new Color(2.25f, 1.05f, 0.28f, 1f);
+            stage3RisingSparkColor = new Color(2.55f, 1.3f, 0.36f, 1f);
         }
 
         public bool stage3WindEnabled = true;
@@ -1157,6 +1765,23 @@ public sealed partial class BurstSequenceController
         [Range(0.8f, 6f)] public float stage3BgRainTrailFireScale = 2.4f;
         [Min(0f)] public float stage3StartTime = 5.07f;
         [Min(0f)] public float stage3EndTime = 7.0f;
+        [Range(0.05f, 4f)] public float stage3TimeScale = 1f;
+        public bool stage3TimeScaleAffectStage4 = false;
+        public bool stage3TimeScaleAffectsContinuousFlow = true;
+        [SerializeField, HideInInspector] private bool stage3TimeScaleInitialized;
+
+        public void EnsureStage3TimeScale(bool reset = false)
+        {
+            if (!stage3TimeScaleInitialized || reset)
+            {
+                stage3TimeScale = 1f;
+                stage3TimeScaleAffectStage4 = false;
+                stage3TimeScaleAffectsContinuousFlow = true;
+                stage3TimeScaleInitialized = true;
+            }
+            stage3TimeScale = Mathf.Clamp(stage3TimeScale, 0.05f, 4f);
+        }
+
         [Range(5f, 130f)] public float stage3ElevationStartDeg = 88f;
         [Range(5f, 130f)] public float stage3ElevationEndDeg = 80f;
         [Range(8f, 66f)] public float stage3AngularRadiusStartDeg = 54f;
@@ -1168,6 +1793,581 @@ public sealed partial class BurstSequenceController
         [Range(-45f, 45f)] public float stage3CameraYawOffsetDeg = 0f;
         [Range(20f, 135f)] public float stage3CameraFov = 90f;
         public Vector3 stage3CameraOffset = Vector3.zero; // 水平局部偏移，X 右、Y 上、Z 前
+
+        //--------------------第四镜气浪--------------------
+        public bool stage4ShowRadialRays = true, stage4ShowLatitudeRings = true;
+        //--------------------第四镜碎裂地面与远景雾--------------------
+        [SerializeField, HideInInspector] private bool stage4GroundUnifiedInitialized;
+        [Range(0.2f, 2f)] public float stage4NearBaseDensity = 1.0f; // 近处基础板块密度
+        [Range(0.15f, 1.5f)] public float stage4FarBaseDensity = 0.40f; // 远处基础板块密度
+        [Range(0, 500)] public int stage4NearDetailCount = 240; // 近处细碎石数量
+        [Range(0, 300)] public int stage4FarDetailCount = 15; // 远处细碎石数量
+        public Vector2 stage4DepthTransitionRange = new Vector2(20f, 125f); // 近景→远景平滑渐变距离（米，相对第四镜相机前方）
+        [Range(0f, 1.5f)] public float stage4NearCrackScale = 1.0f; // 近处碎裂程度倍率
+        [Range(0f, 1.5f)] public float stage4FarCrackScale = 0.85f; // 远处碎裂程度倍率
+        [Range(0f, 3f)] public float stage4NearFloatScale = 1.25f; // 近处起飞高度倍率
+        [Range(0f, 3f)] public float stage4FarFloatScale = 0.45f; // 远处起飞高度倍率
+        [Range(-0.5f, 0.5f)] public float stage4FloatDepthDelay = 0f; // 远近起飞错峰（>0 近先远后，<0 远先近后，0 不按远近延迟）
+
+        public void EnsureStage4UnifiedGround(bool reset = false)
+        {
+            if (stage4GroundUnifiedInitialized && !reset) return;
+            stage4NearBaseDensity = 1.0f;
+            stage4FarBaseDensity = 0.40f;
+            stage4NearDetailCount = 240;
+            stage4FarDetailCount = 15;
+            stage4DepthTransitionRange = new Vector2(20f, 125f);
+            stage4NearCrackScale = 1.0f;
+            stage4FarCrackScale = 0.85f;
+            stage4NearFloatScale = 1.25f;
+            stage4FarFloatScale = 0.45f;
+            stage4FloatDepthDelay = 0f;
+            if (reset || stage4GroundFarExtend < 75f) stage4GroundFarExtend = 85f;
+            stage4GroundUnifiedInitialized = true;
+        }
+
+        [SerializeField, HideInInspector] private bool stage4GroundInitialized;
+        public bool stage4GroundEnabled;
+        [Range(0, 500)] public int stage4GroundDetailCount = 280;
+        [SerializeField, HideInInspector] private bool stage4GroundDetailCountInitialized;
+        [Range(0.15f, 1f)] public float stage4GroundFarBaseScale = 0.35f;
+        [SerializeField, HideInInspector] private bool stage4GroundFarBaseScaleInitialized;
+
+        public void EnsureStage4GroundDetail(bool reset = false)
+        {
+            if (!stage4GroundDetailCountInitialized || reset)
+            {
+                stage4GroundDetailCount = 280;
+                stage4GroundDetailCountInitialized = true;
+            }
+            if (!stage4GroundFarBaseScaleInitialized || reset)
+            {
+                stage4GroundFarBaseScale = 0.35f;
+                stage4GroundFarBaseScaleInitialized = true;
+            }
+        }
+
+        public float stage4GroundBackExtend;
+        public float stage4GroundSideExtend;
+        public float stage4GroundFarExtend = 85f;
+        public float stage4GroundMinCrack;
+        public float stage4GroundMinLavaHeat;
+        public float stage4GroundFloatHeightMul;
+        public float stage4GroundSlabLiftMul;
+        public float stage4GroundChunkScaleMul;
+        public float stage4GroundLavaGlowMul;
+        public float stage4GroundFloatGuard;
+        public Vector2 stage4HorizonFogRange;
+        public Color stage4HorizonFogColor;
+        public float stage4GroundWarmStrength;
+        public float stage4GroundSunRim;
+
+        [SerializeField, HideInInspector] private bool stage4GroundTimingInitialized;
+        [SerializeField, HideInInspector] private bool stage4GroundIntactDefaultsInitialized;
+        public bool stage4GroundStartIntactAll = false;
+        [Range(0f, 1f)] public float stage4GroundStartCrack = 0f;
+        [Range(0f, 2f)] public float stage4GroundStartLavaHeat = 0f;
+        [Range(0f, 3f)] public float stage4GroundStartSlabLift = 1f;
+        public float stage4GroundCrackStartTime = 6.38f;
+        public float stage4GroundCrackEndTime = 7.15f;
+        [Range(0.3f, 4f)] public float stage4GroundCrackPower = 1.25f;
+        [Range(0f, 0.75f)] public float stage4GroundCrackSpreadDelay = 0.35f;
+        public float stage4GroundFloatStartTime = 6.60f;
+        public float stage4GroundFloatEndTime = 7.72f;
+        [Range(0.3f, 4f)] public float stage4GroundFloatPower = 1.35f;
+        [Range(0f, 0.8f)] public float stage4GroundFloatDelay = 0.45f;
+        [SerializeField, HideInInspector] private bool stage4GroundSideFloatInitialized;
+        [Range(0f, 0.75f)] public float stage4GroundSideFirstDelay = 0.45f; // 中间延迟起飞幅度（>0 时两侧先起、中间后起）
+        [Range(0.2f, 1.8f)] public float stage4GroundCenterWidth = 0.78f; // 中间让道走廊宽度（按相机水平透视张角 dx/dz）
+        [Range(0f, 1.5f)] public float stage4GroundCenterHeightScale = 0.22f; // 中间走廊浮空高度倍率（压低防挡主陨石，0=中间不起飞）
+        [Range(0.5f, 2.5f)] public float stage4GroundSideHeightBoost = 1.35f; // 左右两侧浮空高度倍率（先抬高形成前景框）
+
+        public void EnsureStage4GroundTiming(bool reset = false)
+        {
+            if (!stage4GroundIntactDefaultsInitialized || reset)
+            {
+                stage4GroundStartCrack = 0f;
+                stage4GroundStartLavaHeat = 0f;
+                stage4GroundStartSlabLift = 1f;
+                stage4GroundStartIntactAll = false;
+                stage4GroundIntactDefaultsInitialized = true;
+            }
+            if (!stage4GroundSideFloatInitialized || reset)
+            {
+                stage4GroundSideFirstDelay = 0.45f;
+                stage4GroundCenterWidth = 0.78f;
+                stage4GroundCenterHeightScale = 0.22f;
+                stage4GroundSideHeightBoost = 1.35f;
+                stage4GroundSideFloatInitialized = true;
+            }
+            if (stage4GroundTimingInitialized && !reset) return;
+            stage4GroundCrackStartTime = 6.38f;
+            stage4GroundCrackEndTime = 7.15f;
+            stage4GroundCrackPower = 1.25f;
+            stage4GroundCrackSpreadDelay = 0.35f;
+            stage4GroundFloatStartTime = 6.60f;
+            stage4GroundFloatEndTime = 7.72f;
+            stage4GroundFloatPower = 1.35f;
+            stage4GroundFloatDelay = 0.45f;
+            stage4GroundTimingInitialized = true;
+        }
+
+        [SerializeField, HideInInspector] private bool stage4ShatterInitialized;
+        public bool stage4ShatterEnabled = true; // 开启后开场呈大岩板，随时间动态裂开崩解成子块
+        [Range(1, 6)] public int stage4ShatterNearPieces = 4; // 近处每块母大板最多崩解成的子块数
+        [Range(1, 4)] public int stage4ShatterFarPieces = 2; // 远处每块母大板最多崩解成的子块数
+        [Range(0f, 1f)] public float stage4ShatterRatio = 0.82f; // 会发生二次崩解的母大板占比
+        public float stage4ShatterStartTime = 6.48f; // 开始动态裂开崩解时间（秒）
+        public float stage4ShatterEndTime = 7.55f; // 完成崩解时间（秒）
+        [Range(0.3f, 4f)] public float stage4ShatterPower = 1.25f; // 崩解曲线幂次
+        [Range(0f, 0.8f)] public float stage4ShatterDelay = 0.40f; // 母块间崩解错峰幅度
+        [Range(0f, 2.5f)] public float stage4ShatterGap = 1.0f; // 次级裂缝张开倍率
+        [Range(0f, 6f)] public float stage4ShatterBurstSpread = 1.65f; // 崩解时子块向外弹散距离（米）
+        [Range(0f, 90f)] public float stage4ShatterTumbleDeg = 36f; // 崩解时子块额外打散翻滚角（°）
+        [Range(0f, 4f)] public float stage4ShatterGlowBoost = 0.50f; // 新裂口瞬间灼热熔岩闪光强度
+        public Vector2 stage4ThicknessRange = new Vector2(1.25f, 4.50f); // 第四镜石头厚度范围（最薄 / 最厚，米）
+        [Range(0f, 1f)] public float stage4ThicknessRandom = 0.72f; // 石头厚度随机差异度（0=按块大小，1=强随机）
+        [SerializeField, HideInInspector] private bool stage4ShatterV2Initialized;
+        [Range(0.3f, 2.0f)] public float stage4FloatThicknessScale = 1.05f; // 第四镜浮空厚度保持倍率（取代原硬编码 0.392 压扁）
+        [Range(0f, 1f)] public float stage4RockRootJag = 0.45f; // 石块底面粗糙岩根与龙骨起伏强度（0=平底，越大底面越嶙峋立体）
+        [Range(1.5f, 10f)] public float stage4BedDepth = 4.5f; // 第四镜底部岩浆床下沉深度（米，给厚石块留出深渊断崖空间）
+        [Range(0f, 0.65f)] public float stage4ShatterCascade = 0.36f; // 同母块内子块逐块剥离错峰（边缘小块先崩，重块后倾倒）
+        [Range(0f, 60f)] public float stage4ShatterPryDeg = 28f; // 崩解瞬间沿裂缝反向撬动掰开角（°）
+        [Range(0f, 2f)] public float stage4ShatterHeave = 0.65f; // 裂前应力拱起与碎块高低错落起伏强度
+        [Range(0f, 0.85f)] public float stage4ShatterMidAirRatio = 0.40f; // 先整块离地、在半空二次崩解的母板占比
+        [Range(0f, 1f)] public float stage4MassInertia = 0.75f; // 轻重块惯性差异（轻薄碎角高飞快翻，厚重巨块沉稳滞后）
+        [Range(0.15f, 1.5f)] public float stage4RockBrightness = 0.48f; // 第四镜石块整体明度（压暗成厚重焦岩，拉开与主陨石对比）
+        [Range(0.1f, 1.0f)] public float stage4WallDarkness = 0.32f; // 第四镜断崖侧壁暗度
+        [Range(0f, 2.0f)] public float stage4SlabEmberScale = 0.32f; // 第四镜碎石裂口/底边自发光倍率
+        [Range(0.1f, 2.0f)] public float stage4BedBrightness = 0.48f; // 第四镜底部岩浆床亮度倍率（压掉发白过曝）
+
+        public void EnsureStage4Shatter(bool reset = false)
+        {
+            if (!stage4ShatterInitialized || reset)
+            {
+                stage4ShatterEnabled = true;
+                stage4ShatterNearPieces = 4;
+                stage4ShatterFarPieces = 2;
+                stage4ShatterRatio = 0.82f;
+                stage4ShatterStartTime = 6.48f;
+                stage4ShatterPower = 1.25f;
+                stage4ShatterDelay = 0.40f;
+                stage4ShatterGap = 1.0f;
+                stage4ShatterInitialized = true;
+            }
+            if (stage4ShatterV2Initialized && !reset) return;
+            stage4ThicknessRange = new Vector2(1.25f, 4.50f);
+            stage4ThicknessRandom = 0.72f;
+            stage4FloatThicknessScale = 1.05f;
+            stage4RockRootJag = 0.45f;
+            stage4BedDepth = 4.5f;
+            stage4ShatterEndTime = 7.55f;
+            stage4ShatterBurstSpread = 1.65f;
+            stage4ShatterTumbleDeg = 36f;
+            stage4ShatterGlowBoost = 0.50f;
+            stage4ShatterCascade = 0.36f;
+            stage4ShatterPryDeg = 28f;
+            stage4ShatterHeave = 0.65f;
+            stage4ShatterMidAirRatio = 0.40f;
+            stage4MassInertia = 0.75f;
+            stage4RockBrightness = 0.48f;
+            stage4WallDarkness = 0.32f;
+            stage4SlabEmberScale = 0.32f;
+            stage4BedBrightness = 0.48f;
+            stage4ShatterV2Initialized = true;
+        }
+
+        public void EnsureStage4Ground(bool reset = false)
+        {
+            EnsureStage4Shatter(reset);
+            EnsureStage4UnifiedGround(reset);
+            EnsureStage4GroundDetail(reset);
+            EnsureStage4GroundTiming(reset);
+            if (stage4GroundInitialized && !reset) return;
+            stage4GroundEnabled = true;
+            stage4GroundBackExtend = 78f;
+            stage4GroundSideExtend = 64f;
+            stage4GroundFarExtend = 85f;
+            stage4GroundMinCrack = .78f;
+            stage4GroundMinLavaHeat = .68f;
+            stage4GroundFloatHeightMul = 2f;
+            stage4GroundSlabLiftMul = 1.25f;
+            stage4GroundChunkScaleMul = 1.18f;
+            stage4GroundLavaGlowMul = 1.2f;
+            stage4GroundFloatGuard = 8.5f;
+            stage4HorizonFogRange = new Vector2(65f, 220f);
+            stage4HorizonFogColor = stage3HorizonFogColor;
+            stage4GroundWarmStrength = stage3GroundWarmStrength;
+            stage4GroundSunRim = stage3GroundSunRim;
+            stage4GroundInitialized = true;
+        }
+
+        //--------------------第四镜底部金色气浪--------------------
+        public Stage4SmokeWaveLayer stage4SmokeWaveMid = new Stage4SmokeWaveLayer();
+        public Stage4SmokeWaveLayer stage4SmokeWaveEdge = new Stage4SmokeWaveLayer();
+        [SerializeField, HideInInspector] private bool stage4SmokeWavesInitialized;
+
+        public void ResetStage4SmokeWave(bool edgeLayer)
+        {
+            var layer = new Stage4SmokeWaveLayer();
+            layer.ApplyPreset(edgeLayer);
+            if (edgeLayer) stage4SmokeWaveEdge = layer;
+            else stage4SmokeWaveMid = layer;
+        }
+
+        public void EnsureStage4SmokeWaves(bool reset = false)
+        {
+            if (!stage4SmokeWavesInitialized || reset || stage4SmokeWaveMid == null) ResetStage4SmokeWave(false);
+            if (!stage4SmokeWavesInitialized || reset || stage4SmokeWaveEdge == null) ResetStage4SmokeWave(true);
+            stage4SmokeWavesInitialized = true;
+        }
+
+        [SerializeField, HideInInspector] private bool stage4GroundWaveInitialized;
+        public bool stage4GroundWaveEnabled;
+        public float stage4GroundWaveFollowCamera;
+        public Vector3 stage4GroundWaveOriginOffset;
+        public float stage4GroundWaveCenterGap;
+        public float stage4GroundWaveWingWidth;
+        public float stage4GroundWaveSweepForward;
+        public float stage4GroundWaveInnerHeight;
+        public float stage4GroundWaveOuterHeight;
+        public float stage4GroundWaveBaseLift;
+        public float stage4GroundWaveUpCurvePower;
+        public float stage4GroundWaveCurlBack;
+        public float stage4GroundWaveBackLayerDepth;
+        [Range(0.1f, 1f)] public float stage4GroundWaveTailFadeStart = 0.56f;
+        [Range(0.05f, 0.8f)] public float stage4GroundWaveTailFadeSoftness = 0.36f;
+        [Range(0f, 1.5f)] public float stage4GroundWaveTailFadeNoiseAmp = 0.55f;
+        [Range(0f, 1.5f)] public float stage4GroundWaveTailFadeErode = 0.75f;
+        [SerializeField, HideInInspector] private bool stage4GroundWaveTailFadeInitialized;
+        public float stage4GroundWaveOpacity;
+        public float stage4GroundWaveSoftDepthFade;
+        public Color stage4GroundWaveSunLightColor;
+        public float stage4GroundWaveSunLightIntensity;
+        public float stage4GroundWaveSunRimStrength;
+        public float stage4GroundWaveMaxBrightness;
+
+        public void SyncStage4GroundWaveColor()
+        {
+            EnsureStage3GroundWaveLighting();
+            stage4GroundWaveSunLightColor = stage3GroundWaveSunLightColor;
+            stage4GroundWaveSunLightIntensity = stage3GroundWaveSunLightIntensity;
+            stage4GroundWaveSunRimStrength = stage3GroundWaveSunRimStrength;
+            stage4GroundWaveMaxBrightness = stage3GroundWaveMaxBrightness;
+        }
+
+        public void EnsureStage4GroundWaveTailFade(bool reset = false)
+        {
+            if (stage4GroundWaveTailFadeInitialized && !reset) return;
+            stage4GroundWaveTailFadeStart = 0.56f;
+            stage4GroundWaveTailFadeSoftness = 0.36f;
+            stage4GroundWaveTailFadeNoiseAmp = 0.55f;
+            stage4GroundWaveTailFadeErode = 0.75f;
+            stage4GroundWaveTailFadeInitialized = true;
+        }
+
+        public void EnsureStage4GroundWave(bool reset = false)
+        {
+            EnsureStage4GroundWaveTailFade(reset);
+            if (stage4GroundWaveInitialized && !reset) return;
+            stage4GroundWaveEnabled = true;
+            stage4GroundWaveFollowCamera = 1f;
+            stage4GroundWaveOriginOffset = new Vector3(0f, -4.5f, 72f);
+            stage4GroundWaveCenterGap = 16f;
+            stage4GroundWaveWingWidth = 36f;
+            stage4GroundWaveSweepForward = 64f;
+            stage4GroundWaveInnerHeight = 3.6f;
+            stage4GroundWaveOuterHeight = 23f;
+            stage4GroundWaveBaseLift = -2f;
+            stage4GroundWaveUpCurvePower = 2.2f;
+            stage4GroundWaveCurlBack = -3.2f;
+            stage4GroundWaveBackLayerDepth = 2.6f;
+            stage4GroundWaveOpacity = .96f;
+            stage4GroundWaveSoftDepthFade = 4f;
+            SyncStage4GroundWaveColor();
+            stage4GroundWaveInitialized = true;
+        }
+
+        //--------------------第四镜起飞小碎石与星点粒子--------------------
+        [Range(0.1f, 4f)] public float stage4RisingDensityMultiplier = 1f;
+        [Range(0f, 3f)] public float stage4RisingRockSpeed = 0.28f;
+        [Range(0f, 3f)] public float stage4RisingStarSpeed = 0.36f;
+        [Range(0f, 1.5f)] public float stage4RisingRockSizeRandom = 0.65f;
+        [Range(0f, 1.5f)] public float stage4RisingStarSizeRandom = 0.50f;
+        [Range(0f, 1.2f)] public float stage4RisingSpeedRandom = 0.37f;
+        [Range(0f, 1f)] public float stage4RisingHeightRandom = 0.42f;
+        [Range(0.35f, 2.5f)] public float stage4RisingRisePower = 0.86f;
+        [SerializeField, HideInInspector] private bool stage4RisingExtrasInitialized;
+
+        public void EnsureStage4RisingExtras(bool reset = false)
+        {
+            EnsureStage3RisingExtras();
+            if (stage4RisingExtrasInitialized && !reset) return;
+            stage4RisingDensityMultiplier = 1f;
+            stage4RisingRockSpeed = stage3RisingRockSpeed;
+            stage4RisingStarSpeed = stage3RisingStarSpeed;
+            stage4RisingRockSizeRandom = stage3RisingRockSizeRandom;
+            stage4RisingStarSizeRandom = stage3RisingStarSizeRandom;
+            stage4RisingSpeedRandom = stage3RisingSpeedRandom;
+            stage4RisingHeightRandom = stage3RisingHeightRandom;
+            stage4RisingRisePower = stage3RisingRisePower;
+            stage4RisingExtrasInitialized = true;
+        }
+
+        [SerializeField, HideInInspector] private bool stage4RisingParticlesInitialized;
+        public bool stage4RisingParticlesEnabled;
+        public float stage4RisingFollowCamera;
+        public Vector3 stage4RisingOriginOffset;
+        public float stage4RisingVisibleRatio;
+        public float stage4RisingRockRatio;
+        public Vector2 stage4RisingRockDepth;
+        public Vector2 stage4RisingStarDepth;
+        public float stage4RisingRockSpreadX;
+        public float stage4RisingRockHeight;
+        public float stage4RisingStarSpreadX;
+        public float stage4RisingStarHeight;
+        public float stage4RisingRockSize;
+        public float stage4RisingStarSize;
+        public float stage4RisingOutwardDrift;
+        public float stage4RisingSwayAmp;
+        public float stage4RisingNearFade;
+        public float stage4RisingStarBrightness;
+        public float stage4RisingRockOpacity;
+
+        public void EnsureStage4RisingParticles(bool reset = false)
+        {
+            EnsureStage4RisingExtras(reset);
+            if (stage4RisingParticlesInitialized && !reset) return;
+            stage4RisingParticlesEnabled = true;
+            stage4RisingFollowCamera = 1f;
+            stage4RisingOriginOffset = new Vector3(0f, 0f, 0f);
+            stage4RisingVisibleRatio = 1f;
+            stage4RisingRockRatio = .36f;
+            stage4RisingRockDepth = new Vector2(8f, 58f);
+            stage4RisingStarDepth = new Vector2(9f, 88f);
+            stage4RisingRockSpreadX = 32f;
+            stage4RisingRockHeight = 15f;
+            stage4RisingStarSpreadX = 58f;
+            stage4RisingStarHeight = 36f;
+            stage4RisingRockSize = .28f;
+            stage4RisingStarSize = .32f;
+            stage4RisingOutwardDrift = 5.5f;
+            stage4RisingSwayAmp = 1.2f;
+            stage4RisingNearFade = 8.5f;
+            stage4RisingStarBrightness = 1.55f;
+            stage4RisingRockOpacity = .95f;
+            stage4RisingParticlesInitialized = true;
+        }
+
+        //--------------------第四镜辐射风带--------------------
+        [SerializeField, HideInInspector] private bool stage4RadialWindInitialized;
+        public bool stage4WindEnabled;
+        public float stage4WindFollowCamera;
+        public float stage4WindPitchDeg;
+        public Vector3 stage4WindOriginOffset;
+        public float stage4WindBottomRadius;
+        public float stage4WindInnerJitter;
+        public float stage4WindCenterDepth;
+        public float stage4WindTopRadius;
+        public float stage4WindHeight;
+        public float stage4WindArcAngleDeg;
+        public float stage4WindDepthScale;
+        public float stage4WindFlattenAmount;
+        public float stage4WindWideTileU;
+        public float stage4WindOpacity;
+        public float stage4WindWideStrength;
+        public float stage4WindCloudStrength;
+        public float stage4WindDetailStrength;
+        public float stage4WindFineStrength;
+        public float stage4WindMistStrength;
+        public float stage4WindCutThreshold;
+        public Color stage4WindNearColor;
+        public Color stage4WindFarColor;
+
+        public void SyncStage4RadialWindColor()
+        {
+            stage4WindWideStrength = stage3WindWideStrength;
+            stage4WindCloudStrength = stage3WindCloudStrength;
+            stage4WindDetailStrength = stage3WindDetailStrength;
+            stage4WindFineStrength = stage3WindFineStrength;
+            stage4WindMistStrength = stage3WindMistStrength;
+            stage4WindCutThreshold = stage3WindCutThreshold;
+            stage4WindNearColor = stage3WindNearColor;
+            stage4WindFarColor = stage3WindFarColor;
+        }
+
+        public void EnsureStage4RadialWind(bool reset = false)
+        {
+            if (stage4RadialWindInitialized && !reset) return;
+            stage4WindEnabled = true;
+            stage4WindFollowCamera = 1f;
+            stage4WindPitchDeg = -10f;
+            stage4WindOriginOffset = new Vector3(0f, 4f, 38f);
+            stage4WindBottomRadius = 11f;
+            stage4WindInnerJitter = stage3WindInnerJitter;
+            stage4WindCenterDepth = 95f;
+            stage4WindTopRadius = 185f;
+            stage4WindHeight = 92f;
+            stage4WindArcAngleDeg = 355f;
+            stage4WindDepthScale = .60f;
+            stage4WindFlattenAmount = .16f;
+            stage4WindWideTileU = 1.75f;
+            stage4WindOpacity = .36f;
+            SyncStage4RadialWindColor();
+            stage4RadialWindInitialized = true;
+        }
+
+        [Range(0f, 2f)] public float stage4VaporGlowMul = 0.22f;
+        [Range(0f, 2f)] public float stage4VaporBaseMul = 0.45f;
+        [Range(0f, 3f)] public float stage4VaporRibbonMul = 1.30f;
+        [Range(0.3f, 8f)] public float stage4VaporRibbonCap = 2f;
+        public Color stage4VaporTint = new Color(1f, 0.72f, 0.56f, 1f);
+        [SerializeField, HideInInspector] private bool stage4VaporInitialized;
+
+        public void EnsureStage4Vapor()
+        {
+            if (stage4VaporInitialized) return;
+            stage4VaporGlowMul = 0.22f;
+            stage4VaporBaseMul = 0.45f;
+            stage4VaporRibbonMul = 1.30f;
+            stage4VaporRibbonCap = 2f;
+            stage4VaporTint = new Color(1f, 0.72f, 0.56f, 1f);
+            stage4VaporInitialized = true;
+        }
+
+        [Range(0f, 98f)] public float stage4RayUpperStart = 52f;
+        [Range(2f, 100f)] public float stage4RayUpperEnd = 80f;
+        [Range(0f, 80f)] public float stage4VaporFadeStart = 32f;
+        [Range(2f, 45f)] public float stage4VaporFadeWidth = 18f;
+        [Range(0f, 40f)] public float stage4VaporFadeNoiseAmp = 14f;
+        [Range(1f, 16f)] public float stage4VaporFadeNoiseFreq = 5f;
+        [SerializeField, HideInInspector] private bool stage4VaporFadeInitialized;
+
+        public void EnsureStage4VaporFade()
+        {
+            if (stage4VaporFadeInitialized) return;
+            stage4VaporFadeStart = 32f;
+            stage4VaporFadeWidth = 18f;
+            stage4VaporFadeNoiseAmp = 14f;
+            stage4VaporFadeNoiseFreq = 5f;
+            stage4VaporFadeInitialized = true;
+        }
+
+        [Range(40f, 130f)] public float stage4RingFadeStart = 88f;
+        [Range(5f, 45f)] public float stage4RingFadeWidth = 18f;
+        [Range(0f, 0.5f)] public float stage4RingTopFadeLift = 0.25f;
+        [SerializeField, HideInInspector] private bool stage4RingRangeInitialized;
+
+        public void EnsureStage4RingRange()
+        {
+            if (stage4RingRangeInitialized) return;
+            stage4RingFadeStart = 88f;
+            stage4RingFadeWidth = 18f;
+            stage4RingTopFadeLift = 0.25f;
+            stage4RingRangeInitialized = true;
+        }
+
+        [Range(-1f, 0.6f)] public float stage4BowlMinPy = -0.45f;
+        [SerializeField, HideInInspector] private bool stage4BowlCeilingInitialized;
+
+        public void EnsureStage4BowlCeiling()
+        {
+            if (stage4BowlCeilingInitialized) return;
+            stage4BowlMinPy = -0.45f;
+            stage4BowlCeilingInitialized = true;
+        }
+
+        //--------------------第四镜泛光与底光范围--------------------
+        [Range(0f, 3f)] public float stage4BloomIntensity = 1.485f;
+        [Range(0.3f, 0.96f)] public float stage4BloomScatter = 0.8211f;
+        [Range(0f, 5f)] public float stage4BottomGlowStrength;
+        [Range(6.5f, 32f)] public float stage4BottomGlowBellyPower = 12f;
+        [Range(20f, 60f)] public float stage4BottomGlowCorePower = 28f;
+        [Range(-0.35f, 0.85f)] public float stage4BottomGlowRimStart = 0.30f;
+        [Range(0.10f, 0.80f)] public float stage4BottomGlowRimFeather = 0.45f;
+        [SerializeField, HideInInspector] private bool stage4LookInitialized;
+        [SerializeField, HideInInspector] private bool stage4GlowStrengthInitialized;
+
+        public void EnsureStage4Look()
+        {
+            if (!stage4GlowStrengthInitialized) // 兼容已经初始化第四镜泛光的场景
+            {
+                stage4BottomGlowStrength = stage3BottomGlowStrength;
+                stage4GlowStrengthInitialized = true;
+            }
+            if (stage4LookInitialized) return;
+            stage4BloomIntensity = stage3BloomIntensity;
+            stage4BloomScatter = stage3BloomScatter;
+            stage4BottomGlowBellyPower = 12f;
+            stage4BottomGlowCorePower = 28f;
+            stage4BottomGlowRimStart = 0.30f;
+            stage4BottomGlowRimFeather = 0.45f;
+            stage4LookInitialized = true;
+        }
+
+        //--------------------第三镜后退展现陨石（6.2s 后）--------------------
+        public bool stage3PullbackEnabled = true;
+        [Min(0f)] public float stage3PullbackStartTime = 6.2f;
+        [Min(0f)] public float stage3PullbackEndTime = 7.0f;
+        [Range(0.25f, 6f)] public float stage3PullbackPower = 2.6f; // >1 快拉缓停
+        public Vector3 stage3PullbackCameraOffset = new Vector3(0f, 0.5f, -22f); // 相对第三镜机位（X右 Y上 Z前，负值后退）
+        [Range(-85f, 45f)] public float stage3PullbackCameraPitchDeg = -20f;
+        [Range(20f, 140f)] public float stage3PullbackCameraFov = 104f;
+        [Range(5f, 130f)] public float stage3PullbackElevationDeg = 60.7f;
+        [Range(8f, 66f)] public float stage3PullbackAngularRadiusDeg = 50.95f;
+        [Range(1f, 3f)] public float stage3PullbackWidthScale = 1.65f; // 横向撑宽倍率，保持原球体高度与机位参数不变
+        [SerializeField, HideInInspector] private bool stage3PullbackInitialized;
+
+        public Stage4CameraShakeConfig stage4CameraShake = new Stage4CameraShakeConfig();
+        [SerializeField, HideInInspector] private bool stage4CameraShakeInitialized;
+
+        public void EnsureStage4CameraShake(bool reset = false, CameraBumpySwayTrack sourceSway = null)
+        {
+            if (stage4CameraShakeInitialized && !reset && stage4CameraShake != null) return;
+            if (stage4CameraShake == null) stage4CameraShake = new Stage4CameraShakeConfig();
+            stage4CameraShake.ApplyDefaults(stage3ReuseCameraShake, stage3CameraShakeMultiplier, stage3CameraShakeRamp);
+            if (sourceSway != null) stage4CameraShake.CopyFrom(sourceSway, stage3CameraShakeMultiplier, stage3CameraShakeRamp);
+            stage4CameraShakeInitialized = true;
+        }
+
+        public void EnsureStage3Pullback()
+        {
+            if (stage3PullbackInitialized) return;
+            stage3PullbackEnabled = true;
+            stage3PullbackStartTime = 6.2f;
+            stage3PullbackEndTime = Mathf.Max(6.25f, stage3EndTime);
+            stage3PullbackPower = 2.6f;
+            stage3PullbackCameraOffset = new Vector3(0f, 0.5f, -22f);
+            stage3PullbackCameraPitchDeg = -20f;
+            stage3PullbackCameraFov = 104f;
+            stage3PullbackElevationDeg = 60.7f;
+            stage3PullbackAngularRadiusDeg = 50.95f;
+            stage3PullbackWidthScale = 1.65f;
+            stage3PullbackInitialized = true;
+        }
+
+        //--------------------第四镜主陨石持续下降--------------------
+        public bool stage4MeteorDescentEnabled = true;
+        [Min(0f)] public float stage4MeteorDescentDelay = 0f; // 相对第四镜起点的延迟秒数（0=入镜即起步，避免 6.52s 停顿）
+        public bool stage4MeteorDescentFollowShotEnd = true; // 自动跟随第三/四镜结束时间（拖长镜头自动延续）
+        [Min(0f)] public float stage4MeteorDescentEndTime = 7.8f; // 关闭自动跟随时使用的自定义结束时间
+        [Range(0f, 35f)] public float stage4MeteorDescentDegrees = 7.5f; // 第四镜期间额外下压的球心仰角（°）
+        [Range(-10f, 15f)] public float stage4MeteorAngularRadiusGrowDeg = 2.0f; // 第四镜期间逼近变大的半张角（°）
+        [Range(0.25f, 4f)] public float stage4MeteorDescentPower = 1.25f; // 1=匀速，>1=越近越加速压顶，<1=先快后慢
+        [SerializeField, HideInInspector] private bool stage4MeteorDescentInitialized;
+
+        public void EnsureStage4MeteorDescent(bool reset = false)
+        {
+            if (stage4MeteorDescentInitialized && !reset) return;
+            stage4MeteorDescentEnabled = true;
+            stage4MeteorDescentDelay = 0f;
+            stage4MeteorDescentFollowShotEnd = true;
+            stage4MeteorDescentEndTime = Mathf.Max(stage3EndTime, stage3PullbackEndTime, stage3PullbackStartTime + 0.05f);
+            stage4MeteorDescentDegrees = 7.5f;
+            stage4MeteorAngularRadiusGrowDeg = 2.0f;
+            stage4MeteorDescentPower = 1.25f;
+            stage4MeteorDescentInitialized = true;
+        }
 
         public void ApplyStage2PressDownPreset(float cutTime = 3.05f)
         {
@@ -1216,6 +2416,62 @@ public sealed partial class BurstSequenceController
                 new Keyframe(0.35f, 1.00f, 0f, 0f),
                 new Keyframe(1.00f, 1.00f, 0f, 0f)
             );
+        }
+    }
+
+    [Serializable]
+    public sealed class Stage4CameraShakeConfig
+    {
+        public bool enabled = true;
+        public bool previewInEditMode = true;
+        [Range(0f, 3f)] public float strength = 0.65f;
+        [Range(0f, 2f)] public float startScale = 0.85f;
+        [Range(0f, 3f)] public float endScale = 1.45f;
+        [Range(0f, 2f)] public float pullbackKick = 0f; // 拉镜期间额外冲击震感
+        [Range(0.2f, 8f)] public float swayFrequency = 2.2f;
+        [Range(0.5f, 16f)] public float bumpFrequency = 7.2f;
+        [Range(0f, 2f)] public float potholeIntensity = 0.72f;
+        [Range(0f, 15f)] public float rollDegrees = 1.45f;
+        [Range(0f, 12f)] public float pitchDegrees = 1.25f;
+        [Range(0f, 10f)] public float yawDegrees = 0.80f;
+        [Range(0f, 2f)] public float verticalBounce = 0.085f;
+        [Range(0f, 2f)] public float lateralLurch = 0.065f;
+        [Range(0f, 200f)] public float noiseSeed = 73.5f;
+
+        public void ApplyDefaults(bool stage3Reuse = true, float stage3Mul = 0.55f, float stage3Ramp = 1.35f)
+        {
+            enabled = stage3Reuse;
+            previewInEditMode = true;
+            strength = Mathf.Clamp(stage3Mul, 0f, 3f);
+            startScale = 0.85f;
+            endScale = Mathf.Clamp(stage3Ramp, 0f, 3f);
+            pullbackKick = 0f;
+            swayFrequency = 2.2f;
+            bumpFrequency = 7.2f;
+            potholeIntensity = 0.72f;
+            rollDegrees = 1.45f;
+            pitchDegrees = 1.25f;
+            yawDegrees = 0.80f;
+            verticalBounce = 0.085f;
+            lateralLurch = 0.065f;
+            noiseSeed = 73.5f;
+        }
+
+        public void CopyFrom(CameraBumpySwayTrack sway, float mul = 1f, float ramp = 1.35f)
+        {
+            if (sway == null) return;
+            strength = Mathf.Clamp(sway.overallStrength * mul, 0f, 3f);
+            startScale = 0.85f;
+            endScale = Mathf.Clamp(ramp, 0f, 3f);
+            swayFrequency = sway.swayFrequency;
+            bumpFrequency = sway.bumpFrequency;
+            potholeIntensity = sway.potholeIntensity;
+            rollDegrees = sway.rollDegrees;
+            pitchDegrees = sway.pitchDegrees;
+            yawDegrees = sway.yawDegrees;
+            verticalBounce = sway.verticalBounce;
+            lateralLurch = sway.lateralLurch;
+            noiseSeed = sway.noiseSeed;
         }
     }
 

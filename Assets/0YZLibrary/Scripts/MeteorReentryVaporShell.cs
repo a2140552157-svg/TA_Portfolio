@@ -236,6 +236,7 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
                 shells[i].receiveShadows = false;
                 shells[i].lightProbeUsage = LightProbeUsage.Off;
                 shells[i].reflectionProbeUsage = ReflectionProbeUsage.Off;
+                shells[i].motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
                 materials[i] = new Material(vaporShader) { hideFlags = Flags, renderQueue = 3001 + i };
                 shells[i].sharedMaterial = materials[i];
                 shapes[i] = Vector4.zero;
@@ -250,11 +251,10 @@ public sealed class MeteorReentryVaporShell : MonoBehaviour
                 fadeStarts[i] = Mathf.Min(range.x,range.y - 0.01f);
                 Vector4 shape = new Vector4(c.radiusScale,c.flareAmount,c.flarePower,c.maxPolarAngleDeg);
                 if (shape != shapes[i]) BuildMesh(meshes[i],c);
-                // 索引按高度逐行排列。保留跨过淡出终点的整行，避免改变下方三角形的插值。
+                // 提交完整壳面，顶部淡出交给 Shader，给第四镜环波留出上移空间。
                 Mesh mesh = meshes[i];
-                int rows = Mathf.CeilToInt(Mathf.Clamp(range.y,0.01f,1f) * V);
                 SubMeshDescriptor sub = mesh.GetSubMesh(0);
-                int count = U * (2 * rows - 1) * 3;
+                int count = U * (2 * V - 1) * 3;
                 if (sub.indexCount != count)
                 {
                     sub.indexCount = count;

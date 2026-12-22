@@ -281,8 +281,14 @@ Shader "Custom/URP/MeteorBowShock"
                 half localAdditive = saturate((half)_AdditiveMix + noseCompression * 0.38h + isInner * 0.16h);
                 half alphaScale    = 1.0h - localAdditive;
 
-                float eyeDepth    = -TransformWorldToView(posWS).z;
-                float invSoftFade = rcp(max(_SoftFadeDistance, 0.05));
+                float eyeDepth = 0, invSoftFade = 0;
+                #if defined(_SOFT_DEPTH_FADE)
+                    if (lodTier < 1.5)
+                    {
+                        eyeDepth = -TransformWorldToView(posWS).z;
+                        invSoftFade = rcp(max(_SoftFadeDistance, 0.05));
+                    }
+                #endif
                 half  effectiveDistort = (half)_DistortStrength * shearMask * (1.0h - fade01);
 
                 o.uvPacked    = float4(turbUV, baseStreakUV);
@@ -407,7 +413,7 @@ Shader "Custom/URP/MeteorBowShock"
             #pragma fragment Frag
             #pragma target 3.0
             #pragma multi_compile_instancing
-            #pragma shader_feature_local_fragment _SOFT_DEPTH_FADE
+            #pragma shader_feature_local _SOFT_DEPTH_FADE
             Varyings ForwardVert(Attributes v)
             {
                 if (_BurstDeferStage3Rain > 0.5 && _Stage3RainAfterPost > 0.5) return (Varyings)0;
@@ -428,7 +434,7 @@ Shader "Custom/URP/MeteorBowShock"
             #pragma fragment Frag
             #pragma target 3.0
             #pragma multi_compile_instancing
-            #pragma shader_feature_local_fragment _SOFT_DEPTH_FADE
+            #pragma shader_feature_local _SOFT_DEPTH_FADE
             Varyings LateRainVert(Attributes v)
             {
                 if (_Stage3RainAfterPost < 0.5) return (Varyings)0;
