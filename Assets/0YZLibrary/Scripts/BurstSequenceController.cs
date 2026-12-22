@@ -773,6 +773,8 @@ public sealed partial class BurstSequenceController : MonoBehaviour
                 if (r != null && r.enabled) r.enabled = false;
             }
             ClearImpactPostIfActive();
+            EvaluateStage4EndExposure(timeSec); // 隐藏其他轨道时保留镜尾白闪
+            EvaluateStage4EndExplosionFrames(timeSec);
             if (yhSmokeTrack != null && yhSmokeTrack.enabled && yhSmokeTrack.hideOutsideWindow)
             {
                 Transform smokeRoot = ResolveYHSmokeRoot();
@@ -916,6 +918,8 @@ public sealed partial class BurstSequenceController : MonoBehaviour
         EvaluateCameraRecoil(timeSec);
         // 屏幕空间巨型陨石在相机震退之后刷新，确保震退/FOV变化时依旧 0 延迟死锁云洞正中
         EvaluateGiantMeteor(timeSec);
+        EvaluateStage4EndExposure(timeSec);
+        EvaluateStage4EndExplosionFrames(timeSec);
         bool suppressAirflow = EvaluateStage4ImpactFrame6(timeSec);
         UpdateStage3MeteorStretch(timeSec, inStage3Window, pb, lookPb);
         if (inStage3Window)
@@ -1801,6 +1805,8 @@ public sealed partial class BurstSequenceController : MonoBehaviour
         stage4BoomCrown.Hide();
         stage4BoomCrownFlowTime = 0f;
         ClearStage4ImpactFrame6();
+        ClearStage4EndExposure();
+        ClearStage4EndExplosionFrames();
         stage4RetreatAirflow.Hide();
         stage4RetreatFlowTime = 0f;
         stage3RadialWind.Hide();

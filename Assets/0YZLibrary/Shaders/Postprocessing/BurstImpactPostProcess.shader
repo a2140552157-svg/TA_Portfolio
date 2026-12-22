@@ -18,7 +18,7 @@ Shader "Hidden/Custom/URP/BurstImpactPostProcess"
         Cull Off
 
         // =========================================================================
-        // 公共顶点与 Blit 坐标工具（6 个 Pass 共享）：
+        // 公共顶点与 Blit 坐标工具（8 个 Pass 共享）：
         // - 在 3 个顶点内完成 _BlitScaleBias 逆映射与安全采样边界计算（自动兼容 DX11 Y 翻转）
         // - 片元彻底消除每像素 abs / rcp(safeScale) 以及模糊/色散循环内的重复乘加
         // =========================================================================
@@ -892,6 +892,99 @@ Shader "Hidden/Custom/URP/BurstImpactPostProcess"
                     styled = lerp(styled, _IF6LightColor.rgb, star);
                 }
                 return half4(lerp(src, styled, (half)_IF6Main.x), 1.0h);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "Stage4EndExposure"
+            HLSLPROGRAM
+            #pragma vertex BurstVert
+            #pragma fragment FragEndExposure
+
+            float4 _EEMain, _EEShape, _EEExposure, _EERays;
+            float4 _EEGlow;
+            half4 _EECoreColor, _EEMidColor, _EEOuterColor;
+
+            half4 FragEndExposure(BurstVaryings i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float p = saturate(_EEMain.x);
+                float2 delta = i.vpUV - _EEMain.zw;
+                float yScale = delta.y > 0.0 ? max(0.35, 1.0 - _EEShape.z * 0.40) : (1.0 + _EEShape.z * 0.25);
+                float2 corr = float2(delta.x * _EEMain.y / max(0.35, _EEShape.y), delta.y * yScale);
+                float r = length(corr);
+                float curR = max(0.05, _EEShape.x);
+                float coreR = max(0.02, _EEShape.w);
+                half3 src = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, clamp(i.blitUV, i.uvBounds.xy, i.uvBounds.zw), 0).rgb;
+                float3 radialScatter = 0;
+                float reach = _EEExposure.y * p;
+                [branch] if (reach > 0.001)
+                {
+                    float2 strideUV = delta * i.blitScaleBias.xy * (reach / 6.0);
+                    [unroll] for (int k = 1; k <= 6; k++)
+                    {
+                        float2 uv = clamp(i.blitUV - strideUV * k, i.uvBounds.xy, i.uvBounds.zw);
+                        float3 tap = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, uv, 0).rgb;
+                        float luma = dot(tap, float3(0.2126, 0.7152, 0.0722));
+                        float highlight = lerp(1.0, smoothstep(0.15, 1.5, luma), _EEExposure.z);
+                        radialScatter += tap * (highlight * (7.0 - k) / 21.0);
+                    }
+                }
+
+                float ang = atan2(delta.y, delta.x * _EEMain.y + 1e-7);
+                float count = max(2.0, round(_EERays.x));
+                float phase = ang - _EERays.z;
+                float rays = 0.5 + 0.32 * cos(phase * count) + 0.18 * cos(phase * (count * 2.0 + 3.0) + 1.2);
+                float rayVal = pow(saturate(rays), max(0.1, _EERays.y)) * smoothstep(0.0, coreR * 0.5, r) * exp(-r / (curR * 2.0));
+                float expWave = exp(-(r * r) / (curR * curR));
+                float expGain = 1.0 + (expWave * _EEExposure.x + rayVal * _EEExposure.w * exp(-r / (curR * 1.15)) * 1.2) * p;
+                float3 col = src * expGain + radialScatter * reach;
+
+                float coreMask = exp(-(r * r) / (coreR * coreR));
+                float midMask = exp(-r / (curR * 0.52));
+                float outerMask = exp(-r / (curR * 1.10));
+                float3 flare = _EECoreColor.rgb * (coreMask * _EEGlow.x) + _EEMidColor.rgb * (midMask * _EEGlow.y) + _EEOuterColor.rgb * (outerMask * _EEGlow.z);
+                // HDR 颜色转线性后峰值很高。按亮度限制泛光，让暗部保留剪影，白核仍可穿透。
+                float sceneLight = dot(src, float3(0.2126, 0.7152, 0.0722));
+                float backlight = dot(radialScatter, float3(0.2126, 0.7152, 0.0722));
+                float transmission = smoothstep(0.005, 0.28, sceneLight + backlight * 0.48);
+                float throughCore = smoothstep(0.62, 1.0, coreMask);
+                float visibility = lerp(0.012 + 0.16 * transmission, 0.38, throughCore);
+                col += flare * (visibility * p * (1.0 + rayVal * _EEExposure.w * 0.65));
+                float3 whiteCol = lerp(_EEMidColor.rgb, _EECoreColor.rgb, saturate(0.55 + coreMask * 0.45));
+                float whiteGain = lerp(0.035, 0.11, max(transmission, throughCore));
+                col += whiteCol * (whiteGain * _EERays.w * lerp(0.62, 1.35, outerMask));
+                return half4(clamp(col, 0.0, _EEGlow.w), 1.0h);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "Stage4EndExplosionFrames"
+            HLSLPROGRAM
+            #pragma vertex BurstVert
+            #pragma fragment FragEndExplosionFrames
+            TEXTURE2D(_EE8FrameTex);
+            SAMPLER(sampler_EE8_Linear_Clamp);
+            float4 _EE8Main, _EE8Style, _EE8Jitter;
+
+            half4 FragEndExplosionFrames(BurstVaryings i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float2 coverScale = 1.0;
+                if (_EE8Main.w > 0.5)
+                    coverScale = min(1.0, _EE8Main.yz / max(0.0001, _EE8Main.zy));
+                float2 texUV = (i.vpUV - 0.5) * coverScale / max(0.1, _EE8Style.z) + 0.5 + _EE8Jitter.xy;
+                half3 frameCol = SAMPLE_TEXTURE2D_LOD(_EE8FrameTex, sampler_EE8_Linear_Clamp, saturate(texUV), 0).rgb;
+                if (abs(_EE8Style.y - 1.0) > 0.001) frameCol = (frameCol - 0.18) * _EE8Style.y + 0.18;
+                frameCol = max(0.0, frameCol * _EE8Style.x);
+                UNITY_BRANCH
+                if (_EE8Main.x >= 0.999) return half4(frameCol, 1.0h);
+                half3 scene = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, clamp(i.blitUV, i.uvBounds.xy, i.uvBounds.zw), 0).rgb;
+                return half4(lerp(scene, frameCol, _EE8Main.x), 1.0h);
             }
             ENDHLSL
         }

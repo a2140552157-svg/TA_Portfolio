@@ -1294,8 +1294,141 @@ public sealed partial class BurstSequenceController
     }
 
     [Serializable]
+    public sealed class Stage4EndExposureLayer
+    {
+        public bool enabled, followShotEnd, trackMeteorBottom;
+        public float leadTimeBeforeEnd, customStartTime, customEndTime;
+        public float masterIntensity, surgePower, holdEndFadeOut, bottomRadiusRatio;
+        public Vector2 centerOffsetUV, fallbackCenterUV;
+        public float startRadius, endRadius, startCoreRadius, endCoreRadius;
+        public float widthScale, upwardBias, maxExposureBoost;
+        public float radialBlurStrength, radialHighlightBias;
+        public float rayStrength, rayCount, raySharpness, raySpinSpeed;
+        public float coreGlow, midGlow, outerGlow;
+        public float whiteoutStart, whiteoutPower, whiteoutStrength, maxHdrClamp;
+        [ColorUsage(false, true)] public Color coreColor, midColor, outerColor;
+
+        public Stage4EndExposureLayer() => ApplyDefaults();
+
+        public void ApplyDefaults()
+        {
+            enabled = true;
+            followShotEnd = true;
+            leadTimeBeforeEnd = 0.62f;
+            customStartTime = 7.18f;
+            customEndTime = 7.80f;
+            surgePower = 1.95f;
+            holdEndFadeOut = 0f;
+            trackMeteorBottom = true;
+            bottomRadiusRatio = 0.94f;
+            centerOffsetUV = new Vector2(0f, -0.02f);
+            fallbackCenterUV = new Vector2(0.5f, 0.28f);
+            startRadius = 0.28f;
+            endRadius = 2.15f;
+            startCoreRadius = 0.11f;
+            endCoreRadius = 0.88f;
+            widthScale = 1.48f;
+            upwardBias = 0.42f;
+            maxExposureBoost = 5.2f;
+            radialBlurStrength = 0.22f;
+            radialHighlightBias = 0.55f;
+            rayStrength = 0.85f;
+            rayCount = 14f;
+            raySharpness = 2.2f;
+            raySpinSpeed = 0.35f;
+            coreGlow = 2.4f;
+            midGlow = 1.55f;
+            outerGlow = 0.95f;
+            whiteoutStart = 0.58f;
+            whiteoutPower = 1.65f;
+            whiteoutStrength = 2.6f;
+            maxHdrClamp = 24f;
+            masterIntensity = 1.0f;
+            coreColor = new Color(4.8f, 4.35f, 3.25f, 1f);
+            midColor = new Color(3.35f, 1.95f, 0.68f, 1f);
+            outerColor = new Color(2.25f, 0.78f, 0.15f, 1f);
+        }
+
+        public void GetWindow(float shotEnd, out float start, out float end)
+        {
+            start = followShotEnd ? Mathf.Max(0f, shotEnd - Mathf.Max(0.05f, leadTimeBeforeEnd)) : customStartTime;
+            end = followShotEnd ? shotEnd : Mathf.Max(start + 0.05f, customEndTime);
+        }
+    }
+
+    [Serializable]
+    public sealed class Stage4EndExplosionFramesLayer
+    {
+        public bool enabled = true, followShotEnd = true, holdLastFrame = true, coverAspect = true;
+        public float frameRate = 24f, endOffset, customStartTime = 7.46f;
+        public float opacity = 1f, brightness = 1f, contrast = 1f;
+        public float fadeInDuration, fadeOutDuration, zoomPerFrame, jitterAmplitude;
+        public Texture2D[] frames = new Texture2D[8];
+        public int ActiveFrameCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < Mathf.Min(8, frames?.Length ?? 0); i++)
+                    if (frames[i]) count++;
+                return count;
+            }
+        }
+
+        public Texture2D GetActiveFrame(int index)
+        {
+            for (int i = 0; i < Mathf.Min(8, frames?.Length ?? 0); i++)
+            {
+                if (!frames[i]) continue;
+                if (index == 0) return frames[i];
+                index--;
+            }
+            return null;
+        }
+
+        public void GetWindow(float shotEnd, out float start, out float end)
+        {
+            float span = ActiveFrameCount / Mathf.Clamp(frameRate, 4f, 60f);
+            if (followShotEnd)
+            {
+                end = Mathf.Max(0.05f, shotEnd + endOffset);
+                start = Mathf.Max(0f, end - span);
+            }
+            else
+            {
+                start = Mathf.Max(0f, customStartTime);
+                end = start + span;
+            }
+        }
+    }
+
+    [Serializable]
     public sealed class GiantMeteorTrack
     {
+        public Stage4EndExplosionFramesLayer stage4EndExplosionFrames = new Stage4EndExplosionFramesLayer();
+        [SerializeField, HideInInspector] private bool stage4EndExplosionFramesInitialized;
+
+        public void EnsureStage4EndExplosionFrames(bool reset = false)
+        {
+            if (stage4EndExplosionFrames == null || !stage4EndExplosionFramesInitialized || reset)
+            {
+                var oldFrames = stage4EndExplosionFrames?.frames;
+                stage4EndExplosionFrames = new Stage4EndExplosionFramesLayer();
+                if (oldFrames != null) stage4EndExplosionFrames.frames = oldFrames;
+                stage4EndExplosionFramesInitialized = true;
+            }
+        }
+
+        public Stage4EndExposureLayer stage4EndExposure = new Stage4EndExposureLayer();
+        [SerializeField, HideInInspector] private bool stage4EndExposureInitialized;
+
+        public void EnsureStage4EndExposure(bool reset = false)
+        {
+            if (stage4EndExposure == null) stage4EndExposure = new Stage4EndExposureLayer();
+            else if (!stage4EndExposureInitialized || reset) stage4EndExposure.ApplyDefaults();
+            stage4EndExposureInitialized = true;
+        }
+
         public Stage4BoomCrownLayer stage4BoomCrown = new Stage4BoomCrownLayer();
         [SerializeField, HideInInspector] private bool stage4BoomCrownInitialized;
         [SerializeField, HideInInspector] private bool stage4BoomCrownV2Initialized;

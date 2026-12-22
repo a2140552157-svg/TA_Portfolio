@@ -93,6 +93,66 @@ public sealed class BurstImpactVolumeComponent : VolumeComponent, IPostProcessCo
 /// </summary>
 public static class BurstImpactOverrideState
 {
+    public struct EndExplosionFramesSettings
+    {
+        public bool active, coverAspect;
+        public float opacity, brightness, contrast, zoomScale;
+        public Vector2 jitterUV;
+        public Texture frameTexture;
+    }
+
+    private static UnityEngine.Object endExplosionFramesOwner;
+    private static EndExplosionFramesSettings currentEndExplosionFrames;
+    public static bool HasActiveEndExplosionFrames => endExplosionFramesOwner && currentEndExplosionFrames.active &&
+        currentEndExplosionFrames.opacity > 0.001f && currentEndExplosionFrames.frameTexture;
+    public static EndExplosionFramesSettings CurrentEndExplosionFrames => currentEndExplosionFrames;
+
+    public static void SetEndExplosionFrames(UnityEngine.Object owner, in EndExplosionFramesSettings settings)
+    {
+        endExplosionFramesOwner = owner;
+        currentEndExplosionFrames = settings;
+    }
+
+    public static void ClearEndExplosionFrames(UnityEngine.Object owner)
+    {
+        if (endExplosionFramesOwner != owner) return;
+        endExplosionFramesOwner = null;
+        currentEndExplosionFrames = default;
+    }
+
+    public struct EndExposureSettings
+    {
+        public bool active, trackMeteorBottom;
+        public float progress, whiteoutProgress;
+        public Vector3 meteorCenterWS;
+        public float meteorRadius, bottomRadiusRatio;
+        public Vector2 centerOffsetUV, fallbackCenterUV;
+        public float curRadius, coreRadius, widthScale, upwardBias;
+        public float exposureBoost, radialBlurStrength, radialHighlightBias;
+        public float rayStrength, rayCount, raySharpness, rayTime;
+        public float coreGlow, midGlow, outerGlow;
+        public float whiteoutStrength, maxHdrClamp;
+        public Color coreColor, midColor, outerColor;
+    }
+
+    private static UnityEngine.Object endExposureOwner;
+    private static EndExposureSettings currentEndExposure;
+    public static bool HasActiveEndExposure => endExposureOwner && currentEndExposure.active && currentEndExposure.progress > 0.0005f;
+    public static EndExposureSettings CurrentEndExposure => currentEndExposure;
+
+    public static void SetEndExposure(UnityEngine.Object owner, in EndExposureSettings settings)
+    {
+        endExposureOwner = owner;
+        currentEndExposure = settings;
+    }
+
+    public static void ClearEndExposure(UnityEngine.Object owner)
+    {
+        if (endExposureOwner != owner) return;
+        endExposureOwner = null;
+        currentEndExposure = default;
+    }
+
     public struct ImpactFrame6Settings
     {
         public bool active, useWorldOrigin, twoToneOnly;

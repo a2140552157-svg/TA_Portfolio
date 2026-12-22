@@ -4595,6 +4595,154 @@ internal sealed class BurstTimelineGUI
                 if (GUILayout.Button("重置推荐值")) { Record(); gm.EnsureStage4BoomCrown(true); }
             }
 
+            if (Stage3Fold("Stage4EndExposure", "镜尾陨石底爆发曝光（HDR 渐爆白闪）"))
+            {
+                ctrl.GetStage4EndExposureWindow(out float exposureStart, out float exposureEnd);
+                var exposure = gm.stage4EndExposure;
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    void PreviewExposure(string title, float fraction)
+                    {
+                        if (!GUILayout.Button(title, EditorStyles.miniButton)) return;
+                        ctrl.Pause();
+                        if (!ctrl.previewInEditMode || !gm.previewInEditMode) Record();
+                        ctrl.previewInEditMode = gm.previewInEditMode = true;
+                        ctrl.currentTime = Mathf.Clamp(Mathf.Lerp(exposureStart, exposureEnd, fraction), 0f, ctrl.totalDuration);
+                        ctrl.Evaluate(ctrl.currentTime);
+                        SceneView.RepaintAll();
+                        EditorApplication.QueuePlayerLoopUpdate();
+                        repaint?.Invoke();
+                    }
+                    PreviewExposure("底核起爆（图1）", 0.25f);
+                    PreviewExposure("强光涌出（图2）", 0.58f);
+                    PreviewExposure("吞屏白闪（图3）", 0.94f);
+                }
+                EditorGUILayout.LabelField($"开关与时间窗  {exposureStart:0.00} ～ {exposureEnd:0.00} 秒", EditorStyles.boldLabel);
+                EditorGUI.BeginChangeCheck();
+                Apply(ref exposure.enabled, EditorGUILayout.Toggle("启用镜尾爆发曝光", exposure.enabled));
+                EditorGUI.BeginChangeCheck();
+                Apply(ref exposure.followShotEnd, EditorGUILayout.Toggle("自动吸附镜尾", exposure.followShotEnd));
+                if (exposure.followShotEnd) Slider("提前爆发时长（秒）", ref exposure.leadTimeBeforeEnd, 0.05f, 5f);
+                else
+                {
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref exposure.customStartTime, Mathf.Max(0f, EditorGUILayout.FloatField("开始时间（秒）", exposure.customStartTime)));
+                    if (exposure.customEndTime < exposure.customStartTime + 0.05f) { Record(); exposure.customEndTime = exposure.customStartTime + 0.05f; }
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref exposure.customEndTime, Mathf.Max(exposure.customStartTime + 0.05f, EditorGUILayout.FloatField("结束时间（秒）", exposure.customEndTime)));
+                }
+                Slider("总强度", ref exposure.masterIntensity, 0f, 1f);
+                Slider("爆发加速幂次", ref exposure.surgePower, 0.25f, 5f);
+                Slider("镜尾淡出秒数（0 保留白闪）", ref exposure.holdEndFadeOut, 0f, 2f);
+
+                EditorGUILayout.LabelField("爆心追踪", EditorStyles.boldLabel);
+                EditorGUI.BeginChangeCheck();
+                Apply(ref exposure.trackMeteorBottom, EditorGUILayout.Toggle("自动锁定陨石底部", exposure.trackMeteorBottom));
+                Slider("底边半径系数", ref exposure.bottomRadiusRatio, 0f, 1.5f);
+                EditorGUI.BeginChangeCheck();
+                Apply(ref exposure.centerOffsetUV, EditorGUILayout.Vector2Field("屏幕 UV 微调偏移", exposure.centerOffsetUV));
+                EditorGUI.BeginChangeCheck();
+                Apply(ref exposure.fallbackCenterUV, EditorGUILayout.Vector2Field("备用爆心位置（UV）", exposure.fallbackCenterUV));
+
+                EditorGUILayout.LabelField("光场扩张与曝光", EditorStyles.boldLabel);
+                Slider("起始半径", ref exposure.startRadius, 0.05f, 4f);
+                Slider("终止半径", ref exposure.endRadius, 0.05f, 6f);
+                Slider("白核起始半径", ref exposure.startCoreRadius, 0.02f, 2f);
+                Slider("白核终止半径", ref exposure.endCoreRadius, 0.02f, 3f);
+                Slider("横向展宽", ref exposure.widthScale, 0.35f, 4f);
+                Slider("上偏权重", ref exposure.upwardBias, 0f, 1.5f);
+                Slider("HDR曝光倍增", ref exposure.maxExposureBoost, 0f, 16f);
+                Slider("径向逆光拉丝", ref exposure.radialBlurStrength, 0f, 1f);
+                Slider("高光权重", ref exposure.radialHighlightBias, 0f, 1f);
+                Slider("爆发射线强度", ref exposure.rayStrength, 0f, 4f);
+                EditorGUI.BeginChangeCheck();
+                Apply(ref exposure.rayCount, (float)EditorGUILayout.IntSlider("射线条数", Mathf.RoundToInt(exposure.rayCount), 2, 64));
+                Slider("射线锐度", ref exposure.raySharpness, 0.1f, 12f);
+                Slider("射线旋转速度", ref exposure.raySpinSpeed, -4f, 4f);
+
+                EditorGUILayout.LabelField("三段 HDR 光色与白闪吞没", EditorStyles.boldLabel);
+                EditorGUI.BeginChangeCheck();
+                Apply(ref exposure.coreColor, EditorGUILayout.ColorField(new GUIContent("核心白金（HDR）"), exposure.coreColor, true, false, true));
+                EditorGUI.BeginChangeCheck();
+                Apply(ref exposure.midColor, EditorGUILayout.ColorField(new GUIContent("中段奶金（HDR）"), exposure.midColor, true, false, true));
+                EditorGUI.BeginChangeCheck();
+                Apply(ref exposure.outerColor, EditorGUILayout.ColorField(new GUIContent("外沿暖橙（HDR）"), exposure.outerColor, true, false, true));
+                Slider("核心辉光强度", ref exposure.coreGlow, 0f, 8f);
+                Slider("中段辉光强度", ref exposure.midGlow, 0f, 8f);
+                Slider("外沿辉光强度", ref exposure.outerGlow, 0f, 8f);
+                Slider("白闪起点", ref exposure.whiteoutStart, 0f, 0.98f);
+                Slider("白闪幂次", ref exposure.whiteoutPower, 0.25f, 4f);
+                Slider("白闪强度", ref exposure.whiteoutStrength, 0f, 8f);
+                Slider("HDR亮度上限", ref exposure.maxHdrClamp, 1f, 64f);
+                if (GUILayout.Button("重置推荐值")) { Record(); gm.EnsureStage4EndExposure(true); }
+            }
+
+            if (Stage3Fold("Stage4EndExplosionFrames", "镜尾八帧爆炸冲击图（直出序列）"))
+            {
+                gm.EnsureStage4EndExplosionFrames();
+                var sequence = gm.stage4EndExplosionFrames;
+                if (sequence.frames == null || sequence.frames.Length != 8) System.Array.Resize(ref sequence.frames, 8);
+                int filled = sequence.ActiveFrameCount, playIndex = 0;
+                ctrl.GetStage4EndExplosionFramesWindow(out float seqStart, out float seqEnd);
+                float seqFps = Mathf.Clamp(sequence.frameRate, 4f, 60f);
+                for (int row = 0; row < 2; row++)
+                {
+                    using (new EditorGUILayout.HorizontalScope())
+                    for (int col = 0; col < 4; col++)
+                    {
+                        int index = row * 4 + col;
+                        float frameTime = seqStart + (playIndex + 0.5f) / seqFps;
+                        if (sequence.frames[index]) playIndex++;
+                        using (new EditorGUI.DisabledScope(!sequence.frames[index] || !sequence.enabled || frameTime > Mathf.Min(seqEnd, ctrl.totalDuration)))
+                            if (!GUILayout.Button($"图{index + 1}", EditorStyles.miniButton)) continue;
+                        ctrl.Pause();
+                        if (!ctrl.previewInEditMode || !gm.previewInEditMode) Record();
+                        ctrl.previewInEditMode = gm.previewInEditMode = true;
+                        ctrl.currentTime = frameTime;
+                        ctrl.Evaluate(frameTime);
+                        SceneView.RepaintAll();
+                        EditorApplication.QueuePlayerLoopUpdate();
+                        repaint?.Invoke();
+                    }
+                }
+                EditorGUILayout.LabelField(filled == 0 ? "未指定图片，不播放" :
+                    $"播放区间 {seqStart:0.00} ～ {seqEnd:0.00} 秒（{filled} 张 · {seqEnd - seqStart:0.000} 秒，跳过空槽）", EditorStyles.boldLabel);
+                if (filled > 0 && (seqEnd > ctrl.totalDuration || seqEnd - seqStart < filled / seqFps - 0.0001f))
+                    EditorGUILayout.HelpBox("部分帧超出时间轴，请调整开始时间、镜尾偏移或帧率。", MessageType.Warning);
+                void SeqToggle(string title, ref bool value)
+                {
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref value, EditorGUILayout.Toggle(title, value));
+                }
+                SeqToggle("启用八帧爆炸图", ref sequence.enabled);
+                SeqToggle("吸附镜尾（取消可自定开始时间）", ref sequence.followShotEnd);
+                EditorGUI.BeginChangeCheck();
+                if (sequence.followShotEnd)
+                    Apply(ref sequence.endOffset, EditorGUILayout.FloatField("镜尾偏移（秒）", sequence.endOffset));
+                else
+                    Apply(ref sequence.customStartTime, Mathf.Max(0f, EditorGUILayout.FloatField("自定义开始时间（秒）", sequence.customStartTime)));
+                Slider("播放帧率 FPS", ref sequence.frameRate, 4f, 60f);
+                SeqToggle("末帧保持防闪回", ref sequence.holdLastFrame);
+                SeqToggle("等比铺满（防拉伸）", ref sequence.coverAspect);
+                Slider("整体透明度", ref sequence.opacity, 0f, 1f);
+                Slider("亮度", ref sequence.brightness, 0f, 3f);
+                Slider("对比度", ref sequence.contrast, 0f, 3f);
+                Slider("淡入时长（秒）", ref sequence.fadeInDuration, 0f, 8f / seqFps);
+                Slider("淡出时长（秒）", ref sequence.fadeOutDuration, 0f, 8f / seqFps);
+                Slider("逐帧推进", ref sequence.zoomPerFrame, 0f, 0.1f);
+                Slider("逐帧抖动（UV）", ref sequence.jitterAmplitude, 0f, 0.05f);
+                for (int i = 0; i < sequence.frames.Length; i++)
+                {
+                    EditorGUI.BeginChangeCheck();
+                    Apply(ref sequence.frames[i], (Texture2D)EditorGUILayout.ObjectField($"图{i + 1}", sequence.frames[i], typeof(Texture2D), false));
+                }
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button("清空全部图片")) { Record(); System.Array.Clear(sequence.frames, 0, sequence.frames.Length); }
+                    if (GUILayout.Button("重置推荐值")) { Record(); gm.EnsureStage4EndExplosionFrames(true); }
+                }
+            }
+
             if (Stage3Fold("Stage4ImpactFrame6", "三→四镜六帧冲击帧（Impact Frame）"))
             {
                 gm.EnsureStage4ImpactFrame6();

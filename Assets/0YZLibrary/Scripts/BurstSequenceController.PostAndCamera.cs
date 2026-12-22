@@ -5,6 +5,124 @@ using UnityEngine.SceneManagement;
 
 public sealed partial class BurstSequenceController
 {
+    private bool stage4EndExplosionFramesActive;
+
+    public void GetStage4EndExplosionFramesWindow(out float start, out float end)
+    {
+        start = end = 0f;
+        if (giantMeteor == null) return;
+        giantMeteor.EnsureStage4EndExplosionFrames();
+        giantMeteor.stage4EndExplosionFrames.GetWindow(Mathf.Min(totalDuration, Stage3VisualEndTime()), out start, out end);
+    }
+
+    private void ClearStage4EndExplosionFrames()
+    {
+        if (!stage4EndExplosionFramesActive) return;
+        BurstImpactOverrideState.ClearEndExplosionFrames(this);
+        stage4EndExplosionFramesActive = false;
+    }
+
+    private void EvaluateStage4EndExplosionFrames(float timeSec)
+    {
+        GetStage4EndExplosionFramesWindow(out float start, out float end);
+        var layer = giantMeteor?.stage4EndExplosionFrames;
+        if (layer == null || !layer.enabled || !giantMeteor.enabled || layer.opacity <= 0.001f ||
+            (!Application.isPlaying && (!previewInEditMode || !giantMeteor.previewInEditMode)) ||
+            (layer.followShotEnd && (!giantMeteor.stage3Enabled || !giantMeteor.stage3PullbackEnabled)) ||
+            timeSec < start || (layer.holdLastFrame ? timeSec > end + 0.0001f : timeSec >= end))
+        {
+            ClearStage4EndExplosionFrames();
+            return;
+        }
+
+        int count = layer.ActiveFrameCount;
+        if (count == 0)
+        {
+            ClearStage4EndExplosionFrames();
+            return;
+        }
+        float fps = Mathf.Clamp(layer.frameRate, 4f, 60f);
+        int idx = Mathf.Clamp(Mathf.FloorToInt((timeSec - start) * fps - 0.000001f), 0, count - 1);
+        var tex = layer.GetActiveFrame(idx);
+        float alpha = Mathf.Clamp01(layer.opacity);
+        if (layer.fadeInDuration > 0f) alpha *= Mathf.Clamp01((timeSec - start) / layer.fadeInDuration);
+        if (layer.fadeOutDuration > 0f) alpha *= Mathf.Clamp01((end - timeSec) / layer.fadeOutDuration);
+        if (!tex || alpha <= 0.001f)
+        {
+            ClearStage4EndExplosionFrames();
+            return;
+        }
+
+        var settings = new BurstImpactOverrideState.EndExplosionFramesSettings
+        {
+            active = true, coverAspect = layer.coverAspect, frameTexture = tex,
+            opacity = alpha, brightness = layer.brightness, contrast = layer.contrast,
+            zoomScale = 1f + idx * layer.zoomPerFrame,
+            jitterUV = layer.jitterAmplitude * new Vector2(Mathf.Sin(idx * 17.3f), Mathf.Sin(idx * 31.7f))
+        };
+        BurstImpactOverrideState.SetEndExplosionFrames(this, settings);
+        stage4EndExplosionFramesActive = true;
+    }
+
+    private bool stage4EndExposureActive;
+
+    public void GetStage4EndExposureWindow(out float start, out float end)
+    {
+        start = end = 0f;
+        if (giantMeteor == null) return;
+        giantMeteor.EnsureStage4EndExposure();
+        giantMeteor.stage4EndExposure.GetWindow(Mathf.Min(totalDuration, Stage3VisualEndTime()), out start, out end);
+    }
+
+    private void ClearStage4EndExposure()
+    {
+        if (!stage4EndExposureActive) return;
+        BurstImpactOverrideState.ClearEndExposure(this);
+        stage4EndExposureActive = false;
+    }
+
+    private void EvaluateStage4EndExposure(float timeSec)
+    {
+        GetStage4EndExposureWindow(out float start, out float end);
+        var layer = giantMeteor?.stage4EndExposure;
+        if (layer == null || !layer.enabled || !giantMeteor.enabled || layer.masterIntensity <= 0f ||
+            (!Application.isPlaying && (!previewInEditMode || !giantMeteor.previewInEditMode)) ||
+            (layer.followShotEnd && (!giantMeteor.stage3Enabled || !giantMeteor.stage3PullbackEnabled)) ||
+            timeSec < start || timeSec > end + 0.0001f)
+        {
+            ClearStage4EndExposure();
+            return;
+        }
+
+        float u = Mathf.Clamp01((timeSec - start) / Mathf.Max(0.05f, end - start));
+        float intensity = Mathf.Clamp01(layer.masterIntensity);
+        if (layer.holdEndFadeOut > 0.001f) intensity *= Mathf.SmoothStep(0f, 1f, (end - timeSec) / layer.holdEndFadeOut);
+        float p = Mathf.Pow(u, Mathf.Clamp(layer.surgePower, 0.25f, 5f)) * intensity;
+        if (p <= 0.0005f)
+        {
+            ClearStage4EndExposure();
+            return;
+        }
+        float whiteoutP = Mathf.Pow(Mathf.InverseLerp(Mathf.Clamp(layer.whiteoutStart, 0f, 0.98f), 1f, u), Mathf.Clamp(layer.whiteoutPower, 0.25f, 4f));
+        var meteor = appliedGiantMeteor;
+        if (layer.trackMeteorBottom && !meteor) meteor = ResolveGiantMeteor();
+        bool track = layer.trackMeteorBottom && meteor;
+        BurstImpactOverrideState.SetEndExposure(this, new BurstImpactOverrideState.EndExposureSettings
+        {
+            active = true, progress = p, whiteoutProgress = whiteoutP, trackMeteorBottom = track,
+            meteorCenterWS = track ? meteor.CurrentWorldCenter : default, meteorRadius = track ? meteor.CurrentWorldRadius : 0f,
+            bottomRadiusRatio = layer.bottomRadiusRatio, centerOffsetUV = layer.centerOffsetUV, fallbackCenterUV = layer.fallbackCenterUV,
+            curRadius = Mathf.Lerp(layer.startRadius, layer.endRadius, p), coreRadius = Mathf.Lerp(layer.startCoreRadius, layer.endCoreRadius, p),
+            widthScale = layer.widthScale, upwardBias = layer.upwardBias, exposureBoost = layer.maxExposureBoost,
+            radialBlurStrength = layer.radialBlurStrength, radialHighlightBias = layer.radialHighlightBias,
+            rayStrength = layer.rayStrength, rayCount = layer.rayCount, raySharpness = layer.raySharpness, rayTime = (timeSec - start) * layer.raySpinSpeed,
+            coreGlow = layer.coreGlow, midGlow = layer.midGlow, outerGlow = layer.outerGlow,
+            whiteoutStrength = layer.whiteoutStrength * intensity, maxHdrClamp = layer.maxHdrClamp,
+            coreColor = layer.coreColor, midColor = layer.midColor, outerColor = layer.outerColor
+        });
+        stage4EndExposureActive = true;
+    }
+
     private bool stage4ImpactFrame6Active;
 
     private void ClearStage4ImpactFrame6()

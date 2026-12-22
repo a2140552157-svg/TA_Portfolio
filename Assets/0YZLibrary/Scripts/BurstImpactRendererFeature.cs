@@ -92,6 +92,132 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
         public override void OnCameraCleanup(CommandBuffer cmd) => cmd.SetGlobalFloat(DeferRainId, 0f);
     }
 
+    private int endExplosionFramesPass = -1;
+    private Stage4EndExplosionFramesRenderPass endExplosionFramesRenderPass;
+
+    private static bool TryResolveEndExplosionFramesSettings(out BurstImpactOverrideState.EndExplosionFramesSettings resolved)
+    {
+        resolved = BurstImpactOverrideState.CurrentEndExplosionFrames;
+        return BurstImpactOverrideState.HasActiveEndExplosionFrames;
+    }
+
+    private sealed class Stage4EndExplosionFramesRenderPass : ScriptableRenderPass
+    {
+        private static readonly int FrameId = Shader.PropertyToID("_EE8FrameTex"), MainId = Shader.PropertyToID("_EE8Main");
+        private static readonly int StyleId = Shader.PropertyToID("_EE8Style"), JitterId = Shader.PropertyToID("_EE8Jitter");
+        private Material material;
+        private int passIndex;
+        private BurstImpactOverrideState.EndExplosionFramesSettings data;
+
+        public Stage4EndExplosionFramesRenderPass(RenderPassEvent evt) => renderPassEvent = evt;
+
+        public void SetupData(Material mat, int index, in BurstImpactOverrideState.EndExplosionFramesSettings settings)
+        {
+            material = mat;
+            passIndex = index;
+            data = settings;
+        }
+
+        public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
+        {
+            var tex = data.frameTexture;
+            if (!material || passIndex < 0 || !tex || data.opacity <= 0.001f) return;
+            var desc = renderingData.cameraData.cameraTargetDescriptor;
+            float screenAspect = desc.width / (float)Mathf.Max(1, desc.height), texAspect = tex.width / (float)Mathf.Max(1, tex.height);
+            material.SetTexture(FrameId, tex);
+            material.SetVector(MainId, new Vector4(data.opacity, screenAspect, texAspect, data.coverAspect ? 1f : 0f));
+            material.SetVector(StyleId, new Vector4(data.brightness, data.contrast, data.zoomScale, 0f));
+            material.SetVector(JitterId, new Vector4(data.jitterUV.x, data.jitterUV.y, 0f, 0f));
+            var cmd = CommandBufferPool.Get("Stage4EndExplosionFrames");
+            Blit(cmd, ref renderingData, material, passIndex);
+            context.ExecuteCommandBuffer(cmd);
+            cmd.Clear();
+            CommandBufferPool.Release(cmd);
+        }
+    }
+
+    private int endExposurePass = -1;
+    private Stage4EndExposureRenderPass endExposureRenderPass;
+
+    private static bool TryResolveEndExposureSettings(out BurstImpactOverrideState.EndExposureSettings resolved)
+    {
+        resolved = default;
+        if (!BurstImpactOverrideState.HasActiveEndExposure) return false;
+        resolved = BurstImpactOverrideState.CurrentEndExposure;
+        return true;
+    }
+
+    private sealed class Stage4EndExposureRenderPass : ScriptableRenderPass
+    {
+        private static readonly int MainId = Shader.PropertyToID("_EEMain");
+        private static readonly int ShapeId = Shader.PropertyToID("_EEShape");
+        private static readonly int ExposureId = Shader.PropertyToID("_EEExposure");
+        private static readonly int RaysId = Shader.PropertyToID("_EERays");
+        private static readonly int GlowId = Shader.PropertyToID("_EEGlow");
+        private static readonly int CoreColorId = Shader.PropertyToID("_EECoreColor");
+        private static readonly int MidColorId = Shader.PropertyToID("_EEMidColor");
+        private static readonly int OuterColorId = Shader.PropertyToID("_EEOuterColor");
+        private Material material;
+        private int passIndex;
+        private BurstImpactOverrideState.EndExposureSettings data;
+
+        public Stage4EndExposureRenderPass(RenderPassEvent evt) => renderPassEvent = evt;
+
+        public void SetupData(Material mat, int index, in BurstImpactOverrideState.EndExposureSettings settings)
+        {
+            material = mat;
+            passIndex = index;
+            data = settings;
+        }
+
+        private static Vector2 ProjectBottom(Camera cam, in BurstImpactOverrideState.EndExposureSettings d)
+        {
+            Vector2 uv = d.fallbackCenterUV;
+            if (!cam || !d.trackMeteorBottom || d.meteorRadius <= 0f) return uv + d.centerOffsetUV;
+            Vector3 c = cam.transform.InverseTransformDirection(d.meteorCenterWS - cam.transform.position);
+            if (c.z <= 0.001f) return uv + d.centerOffsetUV;
+            float radius = d.meteorRadius * d.bottomRadiusRatio;
+            uv.x = cam.WorldToViewportPoint(d.meteorCenterWS).x;
+            if (cam.orthographic) uv.y = 0.5f + (c.y - radius) / Mathf.Max(0.0001f, 2f * cam.orthographicSize);
+            else
+            {
+                // 与贴地气浪共用球体下切线的投影方式，爆心随每个视口的机位更新。
+                float distYZ = Mathf.Max(0.0001f, new Vector2(c.y, c.z).magnitude);
+                float angle = Mathf.Atan2(c.y, c.z) - Mathf.Asin(Mathf.Clamp01(radius / distYZ));
+                float halfFov = cam.fieldOfView * 0.5f * Mathf.Deg2Rad;
+                float limit = Mathf.Min(halfFov * 1.25f, 1.56f);
+                uv.y = 0.5f + Mathf.Tan(Mathf.Clamp(angle, -limit, limit)) / Mathf.Max(0.0001f, 2f * Mathf.Tan(halfFov));
+            }
+            return uv + d.centerOffsetUV;
+        }
+
+        private static void Upload(Material material, Camera cam, float aspect, in BurstImpactOverrideState.EndExposureSettings d)
+        {
+            Vector2 center = ProjectBottom(cam, d);
+            material.SetVector(MainId, new Vector4(d.progress, aspect, center.x, center.y));
+            material.SetVector(ShapeId, new Vector4(d.curRadius, d.widthScale, d.upwardBias, d.coreRadius));
+            material.SetVector(ExposureId, new Vector4(d.exposureBoost, d.radialBlurStrength, d.radialHighlightBias, d.rayStrength));
+            material.SetVector(RaysId, new Vector4(d.rayCount, d.raySharpness, d.rayTime, d.whiteoutProgress * d.whiteoutStrength));
+            material.SetVector(GlowId, new Vector4(d.coreGlow, d.midGlow, d.outerGlow, d.maxHdrClamp));
+            bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
+            material.SetVector(CoreColorId, linear ? d.coreColor.linear : d.coreColor);
+            material.SetVector(MidColorId, linear ? d.midColor.linear : d.midColor);
+            material.SetVector(OuterColorId, linear ? d.outerColor.linear : d.outerColor);
+        }
+
+        public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
+        {
+            if (!material || passIndex < 0) return;
+            var desc = renderingData.cameraData.cameraTargetDescriptor;
+            Upload(material, renderingData.cameraData.camera, desc.width / (float)Mathf.Max(1, desc.height), data);
+            var cmd = CommandBufferPool.Get("Stage4EndExposure");
+            Blit(cmd, ref renderingData, material, passIndex);
+            context.ExecuteCommandBuffer(cmd);
+            cmd.Clear();
+            CommandBufferPool.Release(cmd);
+        }
+    }
+
     private int impactFrame6Pass = -1;
     private Stage4ImpactFrameRenderPass impactFramePass;
 
@@ -163,6 +289,8 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
         rainPass = new Stage3RainPass();
         pass = new BurstImpactRenderPass(injectionPoint);
         impactFramePass = new Stage4ImpactFrameRenderPass(RenderPassEvent.AfterRenderingPostProcessing);
+        endExplosionFramesRenderPass = new Stage4EndExplosionFramesRenderPass(RenderPassEvent.AfterRenderingPostProcessing);
+        endExposureRenderPass = new Stage4EndExposureRenderPass(injectionPoint);
     }
 
     public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
@@ -198,7 +326,9 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
             renderer.EnqueuePass(rainPass);
         }
         bool hasImpactFrame6 = TryResolveImpactFrame6Settings(out var resolvedImpactFrame6);
-        if (!hasCollapseWarp && !hasCollapseOptics && !hasImpact && !hasBlackHole && !hasMeteorPost && !hasImpactFrame6)
+        bool hasEndExposure = TryResolveEndExposureSettings(out var resolvedEndExposure);
+        bool hasEndFrames = TryResolveEndExplosionFramesSettings(out var resolvedEndFrames);
+        if (!hasCollapseWarp && !hasCollapseOptics && !hasImpact && !hasBlackHole && !hasMeteorPost && !hasImpactFrame6 && !hasEndExposure && !hasEndFrames)
         {
             return;
         }
@@ -232,16 +362,31 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
                 renderer.EnqueuePass(rainPass);
             }
         }
+        if (hasEndExposure && endExposurePass >= 0)
+        {
+            endExposureRenderPass.renderPassEvent = injectionPoint;
+            endExposureRenderPass.SetupData(material, endExposurePass, resolvedEndExposure);
+            renderer.EnqueuePass(endExposureRenderPass);
+        }
         if (hasImpactFrame6 && impactFrame6Pass >= 0)
         {
             impactFramePass.SetupData(material, impactFrame6Pass, resolvedImpactFrame6);
             renderer.EnqueuePass(impactFramePass);
+        }
+        if (hasEndFrames && endExplosionFramesPass >= 0)
+        {
+            endExplosionFramesRenderPass.SetupData(material, endExplosionFramesPass, resolvedEndFrames);
+            renderer.EnqueuePass(endExplosionFramesRenderPass);
         }
     }
 
     protected override void Dispose(bool disposing)
     {
         impactFramePass = null;
+        endExplosionFramesRenderPass = null;
+        endExplosionFramesPass = -1;
+        endExposureRenderPass = null;
+        endExposurePass = -1;
         impactFrame6Pass = -1;
         rainPass?.Dispose();
         collapsePass = null;
@@ -259,6 +404,8 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
     {
         // Shader 热重载可能晚于材质创建，入队前重新查找上次缺失的 Pass。
         if (material != null && impactFrame6Pass < 0) impactFrame6Pass = material.FindPass("Stage4ImpactFrame6");
+        if (material != null && endExposurePass < 0) endExposurePass = material.FindPass("Stage4EndExposure");
+        if (material != null && endExplosionFramesPass < 0) endExplosionFramesPass = material.FindPass("Stage4EndExplosionFrames");
         if (meteorPostMaterial != null && rainComposite < 0) rainComposite = meteorPostMaterial.FindPass("Stage3RainComposite");
         if (material != null && meteorPostMaterial != null) return;
 
@@ -272,6 +419,8 @@ public sealed class BurstImpactRendererFeature : ScriptableRendererFeature
             {
                 material = CoreUtils.CreateEngineMaterial(s);
                 impactFrame6Pass = material.FindPass("Stage4ImpactFrame6");
+                endExposurePass = material.FindPass("Stage4EndExposure");
+                endExplosionFramesPass = material.FindPass("Stage4EndExplosionFrames");
             }
             if (meteorPostMaterial == null)
             {
